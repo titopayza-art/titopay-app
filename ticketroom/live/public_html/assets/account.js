@@ -1,5 +1,5 @@
 // Attendee portal: tickets wallet, transfers, tags, cashless, refunds, privacy.
-import { html, raw, render, $, $$, get, post, patch, put, api, money, moneyExact, plural, fmtDate, fmtTime, fmtDateTime, header, authDialog, me, emailLinkPage, wrongAccountPage, accountType, toast, onSubmit, idem, badge, empty, spinner, dialog, confirmDialog, parseRand, poster, router, gate, matchPasswords, features, ticketPng, calendarFile, walletBadges, phoneVerifyDialog, accountDeletionDialog, svgIcon, installPrompt, pullToRefresh } from "/assets/core.js?build=2026-10-22-phases";
+import { printTickets, html, raw, render, $, $$, get, post, patch, put, api, money, moneyExact, plural, fmtDate, fmtTime, fmtDateTime, header, authDialog, me, emailLinkPage, wrongAccountPage, accountType, toast, onSubmit, idem, badge, empty, spinner, dialog, confirmDialog, parseRand, poster, router, gate, matchPasswords, features, ticketPng, calendarFile, walletBadges, phoneVerifyDialog, accountDeletionDialog, svgIcon, installPrompt, pullToRefresh } from "/assets/core.js?build=2026-10-22-phases";
 
 const main = $("#main");
 const CACHE_KEY = "tr_wallet_v1";
@@ -40,7 +40,7 @@ function ticketCard(t, offline = false) {
   const live = t.status === "valid";
   const qrSrc = offline ? t.qrData : `/api/me/tickets/${t.id}/qr.svg?v=${encodeURIComponent(t.qrPayload || t.status)}`;
   const place = [t.venue_name, t.city].filter(Boolean).join(", ");
-  return html`<div class="tk-wrap"><div class="tk-brand print-only"><img src="/assets/logo-mark-dark.svg" alt="" width="48" height="36"><span class="wordmark">TICKET<b>ROOM</b></span></div><article class="ticket ${t.status === "used" ? "used" : live ? "" : "void"} ${Number(t.test) === 1 ? "is-test" : ""}" aria-label="${Number(t.test) === 1 ? "Test ticket" : "Ticket"} ${t.code}">
+  return html`<div class="tk-wrap" data-event="${t.slug || ""}"><div class="tk-brand print-only"><img src="/assets/logo-mark-dark.svg" alt="" width="48" height="36"><span class="wordmark">TICKET<b>ROOM</b></span></div><article class="ticket ${t.status === "used" ? "used" : live ? "" : "void"} ${Number(t.test) === 1 ? "is-test" : ""}" aria-label="${Number(t.test) === 1 ? "Test ticket" : "Ticket"} ${t.code}">
     ${Number(t.test) === 1 ? html`<p class="tk-test" role="note">TEST TICKET · not valid for entry</p>` : Number(t.test_event) === 1 ? html`<p class="tk-test" role="note" data-test-event>TEST EVENT · not a real event</p>` : ""}
     <header class="tk-head"><span class="tk-label">TicketRoom ticket</span><h3>${t.title}</h3>
       <p class="tk-when">${fmtDate(t.starts_at, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${fmtTime(t.starts_at)}</p><p class="tk-where">${place}</p></header>
@@ -58,7 +58,7 @@ function ticketCard(t, offline = false) {
   ${t.pending_transfer ? html`<p class="callout warn small no-print">Transfer to <strong>${t.pending_transfer.toEmail}</strong> is waiting to be accepted. <a href="#/transfers">Manage</a></p>` : ""}
   ${!offline && live ? html`<div class="tk-actions no-print"><div class="row">${t.transfers_enabled && !t.pending_transfer && !t.refund_open && new Date(t.starts_at) > new Date() ? html`<button class="btn btn-ghost btn-sm" data-transfer="${t.id}">Transfer</button>` : ""}
       ${t.resale?.open && t.resale.faceValueCents > 0 && !t.resale.listing && !t.pending_transfer && !t.refund_open ? html`<button class="btn btn-ghost btn-sm" data-sell="${t.id}">Sell</button>` : ""}
-      <button class="btn btn-ghost btn-sm" data-rename="${t.id}" data-name="${t.holder_name || ""}">Change holder name</button><button class="btn btn-ghost btn-sm" data-print>Print</button></div>
+      <button class="btn btn-ghost btn-sm" data-rename="${t.id}" data-name="${t.holder_name || ""}">Change holder name</button><button class="btn btn-ghost btn-sm" data-print>Print</button>${t.sameEvent > 1 ? html`<button class="btn btn-ghost btn-sm" data-print-event="${t.slug}">Print all ${t.sameEvent}</button>` : ""}</div>
     <div class="wallet-row" data-wallet="${t.id}" data-code="${t.code}" data-title="${t.title}" data-starts="${t.starts_at}" data-ends="${t.ends_at}" data-place="${place}" data-slug="${t.slug}"
       data-type="${t.ticket_type}" data-seat="${t.seat_label || ""}" data-holder="${t.holder_name || ""}" data-order="${t.order_reference}" data-admits="${t.admits || 1}" data-test="${Number(t.test) === 1 ? "1" : ""}" data-test-event="${Number(t.test_event) === 1 ? "1" : ""}"></div></div>` : ""}
   </div>`;
@@ -106,6 +106,8 @@ async function tickets() {
   const upcoming = list.filter((t) => new Date(t.ends_at) > now && !["refunded", "revoked"].includes(t.status)).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
   const past = list.filter((t) => !upcoming.includes(t));
   const many = upcoming.length > 1;
+  // How many tickets each event has, for "Print all".
+  for (const t of upcoming) t.sameEvent = upcoming.filter((x) => x.slug === t.slug && x.status === "valid").length;
   render(main, html`${head("My tickets", "Your QR code gets you in. Keep it to yourself, because the first scan wins.", html`<a class="btn btn-primary" href="/">Find events</a>`)}
     ${offline ? html`<p class="callout warn">You're offline. These are the tickets saved on this phone, and they still scan at the gate.</p>` : ""}
     ${upcoming.some((t) => t.status === "valid") ? html`<p class="tk-bright no-print">${svgIcon("sun", 18)}<span>At the gate, turn your screen brightness up so the code scans first time.</span></p>` : ""}
@@ -121,7 +123,9 @@ async function tickets() {
     $$(".tk-dots .dots i").forEach((d, n) => d.classList.toggle("on", n === i));
     $(".tk-dots [data-pos]").textContent = `Ticket ${i + 1} of ${upcoming.length}.${i + 1 < upcoming.length ? " Swipe for the next one." : ""}`;
   }, { passive: true });
-  $$("[data-print]").forEach((b) => b.addEventListener("click", () => window.print()));
+  // Print: this ticket alone; "Print all" puts every ticket for that event in one document.
+  $$("[data-print]").forEach((b) => b.addEventListener("click", () => printTickets([b.closest(".tk-wrap")])));
+  $$("[data-print-event]").forEach((b) => b.addEventListener("click", () => printTickets($$(`[data-swipe] > .tk-wrap[data-event="${CSS.escape(b.dataset.printEvent)}"]`))));
   walletButtons();
   $$("[data-transfer]").forEach((b) => b.addEventListener("click", () => transferDialog(b.dataset.transfer)));
   $$("[data-sell]").forEach((b) => b.addEventListener("click", () => sellDialog(list.find((t) => t.id === b.dataset.sell))));

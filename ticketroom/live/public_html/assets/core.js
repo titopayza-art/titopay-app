@@ -488,6 +488,26 @@ export function showErrors(form, err) {
 // fill it in), and the Cloudflare Turnstile check when it is switched on
 // (Admin portal, Site settings, Security). mountHuman(form) draws the check.
 // Both end up in the form's values, which the form sends as they are.
+// Printing tickets: one clean document with only the tickets, each on its own
+// page, and nothing else from the screen (menus, buttons, other tickets).
+export function printTickets(wraps) {
+  wraps = [...wraps].filter(Boolean);
+  if (!wraps.length) return;
+  document.getElementById("print-doc")?.remove();
+  const doc = document.createElement("div");
+  doc.id = "print-doc";
+  for (const w of wraps) {
+    const c = w.cloneNode(true);
+    c.querySelectorAll(".no-print, .tk-actions, .wallet-row").forEach((n) => n.remove());
+    doc.append(c);
+  }
+  document.body.append(doc);
+  document.body.classList.add("printing-doc");
+  const done = () => { document.body.classList.remove("printing-doc"); doc.remove(); removeEventListener("afterprint", done); };
+  addEventListener("afterprint", done);
+  // The QR codes must be loaded before the print preview is made.
+  Promise.all([...doc.querySelectorAll("img")].map((i) => (i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })))).then(() => window.print());
+}
 export function humanFields() {
   return html`<div class="hp-trap" aria-hidden="true"><label>Leave this empty <input name="fax_number" type="text" tabindex="-1" autocomplete="off"></label></div><div class="ts-box" data-turnstile hidden></div>`;
 }

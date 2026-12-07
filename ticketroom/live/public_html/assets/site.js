@@ -1,4 +1,4 @@
-import { humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
+import { printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
 import { documents, ORDER, VERSION, EFFECTIVE } from "/assets/legal.js?build=2026-10-22-phases";
 
 const main = $("#main");
@@ -1006,10 +1006,12 @@ async function orderPage(ref) {
         <div class="line"><span>Service fee</span><span>${moneyExact(o.feeCents)}</span></div><div class="line total"><span>Total</span><span>${moneyExact(o.totalCents)}</span></div>
         ${o.refundedCents ? html`<div class="line"><span>Refunded</span><span>−${moneyExact(o.refundedCents)}</span></div>` : ""}</div></div>
     </div>
-    ${paid && (guest || k) && tickets.length ? html`<div class="stack-lg">${tickets.map((t) => orderTicket(t, o, f, q))}</div>` : ""}</div>`);
+    ${paid && (guest || k) && tickets.length ? html`${tickets.length > 1 ? html`<div class="row between no-print print-all-bar"><span class="small muted">${tickets.length} tickets</span><button class="btn btn-dark btn-sm" data-print-all>Print all ${tickets.length} tickets</button></div>` : ""}<div class="stack-lg" data-order-tickets>${tickets.map((t) => orderTicket(t, o, f, q))}</div>` : ""}</div>`);
     $("[data-share]")?.append(shareBar(`${location.origin}/events/${o.event.slug}`, o.event.title, { text: `I'm going to ${o.event.title}. Get your ticket` }));
     $("[data-make-account]")?.addEventListener("click", () => authDialog("signup", { portal: "customer" }));
-    $$("[data-print]").forEach((b) => b.addEventListener("click", () => window.print()));
+    // Print: that ticket alone, or every ticket of the order, as one document.
+    $$("[data-print]").forEach((b) => b.addEventListener("click", () => printTickets([b.closest(".tk-wrap")])));
+    $("[data-print-all]")?.addEventListener("click", () => printTickets($$("[data-order-tickets] > .tk-wrap")));
     $$("[data-gw]").forEach((b) => b.addEventListener("click", async () => {
       const id = b.closest(".tk-wrap").querySelector("[data-img]").dataset.img;
       try { location.href = (await get(`/api/public/orders/${encodeURIComponent(o.reference)}/tickets/${id}/wallet/google${q}`)).url; } catch (err) { toast(err.message, "bad"); }
@@ -1575,7 +1577,7 @@ async function passPage() {
     </article>
     ${live ? html`<div class="tk-actions no-print"><div class="row"><button class="btn btn-ghost btn-sm" data-img>Save pass image</button><button class="btn btn-ghost btn-sm" data-print>Print</button></div></div>` : ""}
   </div></div>`);
-  $("[data-print]")?.addEventListener("click", () => window.print());
+  $("[data-print]")?.addEventListener("click", (ev) => printTickets([ev.target.closest(".tk-wrap") || $(".tk-wrap")]));
   $("[data-img]")?.addEventListener("click", async () => {
     try {
       const png = await ticketPng(svg, { label: "GATE PASS", title: e.title, when, place, rows, code: g.code, codeLabel: "PASS CODE", note: "Show this pass at the gate. Keep it private." });

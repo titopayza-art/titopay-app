@@ -936,7 +936,8 @@ body.venue .desk .field label, body.venue .desk .check span { color: #C8D4EA; }
 .cashout-pick button { text-align: left; min-height: 64px; border-radius: 16px; border: 2px solid var(--line); background: #fff; padding: 12px 16px; font: inherit; cursor: pointer; }
 .cashout-pick button[aria-pressed="true"] { border-color: var(--navy-900); box-shadow: 0 0 0 2px var(--navy-900) inset; }
 .cashout-pick button:disabled { opacity: .45; cursor: not-allowed; }
-@media print { body * { visibility: hidden; } #slip, #slip * { visibility: visible; } #slip { position: absolute; inset: 0; } }
+/* The cash-up slip prints on its own; only on the page that has it. */
+@media print { body:has(#slip) * { visibility: hidden; } body:has(#slip) #slip, body:has(#slip) #slip * { visibility: visible; } #slip { position: absolute; inset: 0; } }
 /* Event filters: one sheet, big touch targets, TicketRoom navy and amber */
 .events-head { gap: 12px; flex-wrap: wrap; }
 .filter-btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 9px 16px; font-weight: 700; }
@@ -1689,3 +1690,13 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .report-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line-2); }
 .report-item:first-child { border-top: 0; padding-top: 4px; }
 .report-item .btn { flex: none; }
+#print-doc { display: none; }
+.print-all-bar { margin-bottom: -8px; }
+@media print {
+  body.printing-doc > *:not(#print-doc) { display: none !important; }
+  body.printing-doc #print-doc, body.printing-doc #print-doc * { visibility: visible; }
+  body.printing-doc #print-doc { display: block; }
+  #print-doc .tk-wrap { display: block; max-width: 420px; margin: 0 auto; break-after: page; page-break-after: always; break-inside: avoid; }
+  #print-doc .tk-wrap:last-child { break-after: auto; page-break-after: auto; }
+  #print-doc .tk-brand.print-only { display: flex; }
+}
