@@ -235,7 +235,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 59;
+const SCHEMA_VERSION = 60;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -625,6 +625,14 @@ const UPGRADES = [
         'ALTER TABLE users ADD COLUMN totp_last_step INTEGER',
         'mysql' => [
             'ALTER TABLE users ADD COLUMN totp_secret MEDIUMTEXT, ADD COLUMN totp_pending MEDIUMTEXT, ADD COLUMN totp_enabled_at VARCHAR(40), ADD COLUMN totp_last_step BIGINT',
+        ],
+    ],
+    60 => [
+        'ALTER TABLE promo_codes ADD COLUMN ticket_type_id TEXT REFERENCES ticket_types(id)',
+        'ALTER TABLE promo_codes ADD COLUMN tickets_per_use INTEGER',
+        'ALTER TABLE promo_codes ADD COLUMN batch_label TEXT',
+        'mysql' => [
+            'ALTER TABLE promo_codes ADD COLUMN ticket_type_id VARCHAR(64) NULL, ADD COLUMN tickets_per_use BIGINT NULL, ADD COLUMN batch_label VARCHAR(191) NULL',
         ],
     ],
     // Linked devices: handhelds and phones at a gate or top-up desk.

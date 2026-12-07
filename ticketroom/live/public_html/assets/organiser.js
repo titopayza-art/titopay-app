@@ -731,13 +731,43 @@ async function boxOfficeTab(el, d) {
   return boxOfficeApp(el, d.event.id);
 }
 
+// Guest codes: a private single-use code per guest, for one ticket type. Make
+// the VIP or guest list ticket type Hidden and only people with a code see it.
+function guestCodesCard(d) {
+  const types = d.ticketTypes;
+  const hidden = types.filter((t) => t.status === "hidden");
+  const issued = d.promoCodes.filter((p) => p.ticket_type_id);
+  const used = issued.filter((p) => Number(p.used_count) > 0).length;
+  return html`<section class="card mt" aria-labelledby="gc-h"><div class="card-title"><h3 id="gc-h">VIP and guest codes</h3>${issued.length ? html`<button type="button" class="btn btn-ghost btn-sm" data-gc-export>Download all codes</button>` : ""}</div>
+    <p class="small muted">Make a private code for each guest. Each code works once, for one email address, and only for the ticket you choose. The ticket is free with the code. Set that ticket type to <strong>Hidden</strong> on Tickets & pricing so nobody can take it without a code. If a code is shared, only the first person can use it, and you can disable any code below.</p>
+    ${issued.length ? html`<p class="small">${issued.length} ${issued.length === 1 ? "code" : "codes"} made · ${used} used · ${issued.length - used} not used yet</p>` : ""}
+    ${!types.length ? html`<p class="muted mb-0">Add a ticket type first.</p>` : html`<form class="stack" id="gcf">
+      ${!hidden.length ? html`<p class="callout warn mb-0">None of your ticket types is Hidden. Codes still work, but anyone can also buy the ticket from the event page.</p>` : ""}
+      <div class="grid-2"><div class="field"><label for="gc-tt">Ticket</label><select id="gc-tt" name="ticketTypeId" required>${[...hidden, ...types.filter((t) => t.status !== "hidden")].map((t) => html`<option value="${t.id}">${t.name}${t.status === "hidden" ? " (hidden)" : ""}</option>`)}</select></div>
+        <div class="field"><label for="gc-n">How many codes</label><input id="gc-n" name="count" type="number" min="1" max="500" value="10" required><span class="hint">Up to 500 at a time.</span></div></div>
+      <div class="grid-2"><div class="field"><label for="gc-per">Tickets per code</label><input id="gc-per" name="ticketsPerCode" type="number" min="1" max="10" value="1" required><span class="hint">2 lets a guest bring a plus-one.</span></div>
+        <div class="field"><label for="gc-l">Batch name <span class="muted">(optional)</span></label><input id="gc-l" name="label" maxlength="80" placeholder="e.g. Sponsors"></div></div>
+      <div class="field"><label for="gc-to">Codes expire <span class="muted">(optional)</span></label><input id="gc-to" name="validTo" type="datetime-local"></div>
+      <button class="btn btn-dark">Make codes and download</button></form>`}</section>`;
+}
+function downloadCsv(name, rows) {
+  const cell = (v) => { const t = String(v ?? ""); return /^[=+\-@]/.test(t) ? `"'${t.replace(/"/g, '""')}"` : /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
+  a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function downloadGuestCodes(d, r) {
+  downloadCsv(`${d.event.slug || "event"}-${(r.label || "guest").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-codes.csv`,
+    [["Code", "Ticket", "Batch", "Tickets per code"], ...r.codes.map((c) => [c, r.ticketType, r.label, r.ticketsPerCode])]);
+}
 async function promosTab(el, d, reload) {
   const editable = can("owner", "manager", "marketing");
   render(el, html`<div class="grid-2">
     <section class="card"><div class="card-title"><h3>Promo codes & vouchers</h3></div>
       <p class="small muted">Codes are checked by the server at checkout. Vouchers default to one redemption total and one use per email. Date windows, minimum spend and use limits are enforced on every order.</p>
       ${d.promoCodes.length ? html`<div class="table-wrap"><table><thead><tr><th>Code</th><th>Discount</th><th>Usage rules</th><th>Valid dates</th><th></th></tr></thead><tbody>
-        ${d.promoCodes.map((p) => html`<tr><td class="mono">${p.code}<div class="tiny muted">${p.code_type === "voucher" ? "Voucher" : "Promo code"}</div></td><td>${p.kind === "percent" ? `${p.value}%` : moneyExact(p.value)}${Number(p.minimum_subtotal_cents) ? html`<div class="tiny muted">Min. spend ${moneyExact(p.minimum_subtotal_cents)}</div>` : ""}</td><td>${p.used_count}${p.max_uses ? `/${p.max_uses}` : " · unlimited"}<div class="tiny muted">${p.max_uses_per_email ? `${p.max_uses_per_email} per email` : "No per-email limit"}</div></td><td class="small">${p.valid_from ? fmtDateTime(p.valid_from) : "Now"}<br>${p.valid_to ? `until ${fmtDateTime(p.valid_to)}` : "No expiry"}</td>
+        ${d.promoCodes.map((p) => html`<tr><td class="mono">${p.code}<div class="tiny muted">${p.ticket_type_id ? `Guest code · ${p.ticket_type_name || "ticket"}${p.tickets_per_use ? ` · ${p.tickets_per_use} per code` : ""}` : p.code_type === "voucher" ? "Voucher" : "Promo code"}</div>${p.used_by ? html`<div class="tiny">Used by ${p.used_by}${p.used_at ? ` · ${fmtDateTime(p.used_at)}` : ""}</div>` : ""}</td><td>${p.kind === "percent" ? `${p.value}%` : moneyExact(p.value)}${Number(p.minimum_subtotal_cents) ? html`<div class="tiny muted">Min. spend ${moneyExact(p.minimum_subtotal_cents)}</div>` : ""}</td><td>${p.used_count}${p.max_uses ? `/${p.max_uses}` : " · unlimited"}<div class="tiny muted">${p.max_uses_per_email ? `${p.max_uses_per_email} per email` : "No per-email limit"}</div></td><td class="small">${p.valid_from ? fmtDateTime(p.valid_from) : "Now"}<br>${p.valid_to ? `until ${fmtDateTime(p.valid_to)}` : "No expiry"}</td>
           <td>${editable ? html`<button class="btn btn-ghost btn-sm" data-toggle="${p.id}" data-active="${p.active}">${p.active ? "Disable" : "Enable"}</button>` : badge(p.active ? "active" : "disabled")}</td></tr>`)}</tbody></table></div>` : html`<p class="muted">No promo codes yet.</p>`}
       ${editable ? html`<form class="stack mt" id="pf"><div class="grid-2"><div class="field"><label for="pct">Code type</label><select id="pct" name="codeType"><option value="promo">Promo code</option><option value="voucher">Voucher</option></select></div><div class="field"><label for="pc">Code</label><div class="row"><input id="pc" name="code" required minlength="3" maxlength="30" class="mono grow" placeholder="EARLY10" autocomplete="off"><button type="button" class="btn btn-ghost btn-sm" data-gen-voucher>Generate</button></div><span class="hint">Voucher codes need at least 14 characters. Generate makes a private random code.</span></div></div>
         <div class="grid-2"><div class="field"><label for="pk">Discount type</label><select id="pk" name="kind"><option value="percent">Percentage off</option><option value="fixed">Rand amount off</option></select></div><div class="field"><label for="pv">Value</label><input id="pv" name="value" inputmode="decimal" required placeholder="10"></div></div>
@@ -747,7 +777,19 @@ async function promosTab(el, d, reload) {
         <button class="btn btn-dark">Create code</button></form>` : ""}</section>
     <section class="card"><div class="card-title"><h3>Tracking links</h3></div><p class="small muted">Share a different link per channel (Instagram, WhatsApp, radio) to see which one sells.</p>
       ${d.trackingLinks.length ? html`<div class="stack">${d.trackingLinks.map((l) => html`<div class="card flat"><div class="row between"><strong>${l.label}</strong><span class="small muted">${l.clicks} clicks</span></div><div class="row"><input readonly value="${l.url}" class="mono small grow" aria-label="Link for ${l.label}"><button class="btn btn-ghost btn-sm" data-copy="${l.url}">Copy</button></div></div>`)}</div>` : ""}
-      ${editable ? html`<form class="row mt" id="lf"><label class="sr-only" for="ll">Label</label><input id="ll" name="label" required placeholder="e.g. Instagram story" class="grow"><button class="btn btn-dark">Create link</button></form>` : ""}</section></div>`);
+      ${editable ? html`<form class="row mt" id="lf"><label class="sr-only" for="ll">Label</label><input id="ll" name="label" required placeholder="e.g. Instagram story" class="grow"><button class="btn btn-dark">Create link</button></form>` : ""}</section></div>
+    ${editable ? guestCodesCard(d) : ""}`);
+  if ($("#gcf")) onSubmit($("#gcf"), async (v) => {
+    const r = await post(`${base()}/events/${d.event.id}/promo-codes/guest`, { ticketTypeId: v.ticketTypeId, count: Number(v.count), ticketsPerCode: Number(v.ticketsPerCode) || 1,
+      label: v.label || undefined, validTo: toIso(v.validTo) });
+    downloadGuestCodes(d, r);
+    toast(`${r.codes.length} guest ${r.codes.length === 1 ? "code" : "codes"} made and downloaded.`, "good"); reload();
+  });
+  $("[data-gc-export]", el)?.addEventListener("click", () => {
+    const rows = d.promoCodes.filter((p) => p.ticket_type_id);
+    downloadCsv(`${d.event.slug || "event"}-guest-codes.csv`, [["Code", "Ticket", "Batch", "Tickets per code", "Status", "Used by", "Used at"],
+      ...rows.map((p) => [p.code, p.ticket_type_name || "", p.batch_label || "", p.tickets_per_use || 1, !p.active ? "Disabled" : Number(p.used_count) >= Number(p.max_uses || Infinity) ? "Used" : "Not used", p.used_by || "", p.used_at || ""])]);
+  });
   if ($("#pf")) onSubmit($("#pf"), async (v) => {
     const value = v.kind === "percent" ? Number(v.value) : parseRand(v.value);
     const minimumSubtotalCents = v.minimumSubtotal ? parseRand(v.minimumSubtotal) : undefined;

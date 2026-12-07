@@ -769,7 +769,10 @@ route('GET', '/api/organiser/:orgId/events/:eventId', function ($a) {
         'event' => $event, 'role' => $role,
         'ticketTypes' => rows("SELECT tt.*, (SELECT count(*) FROM waitlist_entries w WHERE w.ticket_type_id = tt.id AND w.status IN ('waiting','offered')) AS waiting
                                  FROM ticket_types tt WHERE tt.event_id = ? ORDER BY tt.sort_order, tt.price_cents", [$event['id']]),
-        'promoCodes' => rows('SELECT * FROM promo_codes WHERE event_id = ? ORDER BY created_at DESC', [$event['id']]),
+        'promoCodes' => rows("SELECT p.*, tt.name AS ticket_type_name,
+                                     (SELECT o.buyer_email FROM orders o WHERE o.promo_code_id = p.id AND o.status IN ('pending_payment','paid','paid_unfulfilled','partially_refunded') ORDER BY o.created_at DESC LIMIT 1) AS used_by,
+                                     (SELECT o.created_at FROM orders o WHERE o.promo_code_id = p.id AND o.status IN ('pending_payment','paid','paid_unfulfilled','partially_refunded') ORDER BY o.created_at DESC LIMIT 1) AS used_at
+                                FROM promo_codes p LEFT JOIN ticket_types tt ON tt.id = p.ticket_type_id WHERE p.event_id = ? ORDER BY p.created_at DESC", [$event['id']]),
         'trackingLinks' => $links,
         'eventChangeRequests' => $changeRequests,
     ];
@@ -1023,6 +1026,16 @@ route('POST', '/api/organiser/:orgId/events/:eventId/promo-codes', function ($a)
     ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ORG_MKT);
     $b = check(body(), promo_code_shape());
     return json_out(['promoCode' => promo_code_create($event, $u, $b)], 201);
+});
+
+// Guest codes: many private single-use codes for one ticket type, usually a hidden VIP or guest list type.
+route('POST', '/api/organiser/:orgId/events/:eventId/promo-codes/guest', function ($a) {
+    $u = require_auth();
+    ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ORG_MKT);
+    limit('guest_codes', 20, 3600, $u['id']);
+    $b = check(body(), ['ticketTypeId' => R::uuid(), 'count' => R::int(['min' => 1, 'max' => 500]), 'ticketsPerCode' => R::int(['optional' => true, 'min' => 1, 'max' => 10]),
+        'label' => R::str(['optional' => true, 'max' => 80]), 'validTo' => R::date(['optional' => true])]);
+    return json_out(guest_codes_create($event, $u, $b), 201);
 });
 
 route('PATCH', '/api/organiser/:orgId/events/:eventId/promo-codes/:id', function ($a) {

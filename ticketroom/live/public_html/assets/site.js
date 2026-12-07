@@ -423,6 +423,8 @@ async function eventPage(slug, opts = {}) {
   // The organiser link that brought the buyer here: kept for later visits only with functional consent.
   if (ref) { if (consent("functional")) { try { sessionStorage.setItem(`tr_ref_${slug}`, ref); } catch { /* private mode */ } } post(`/api/public/events/${slug}/click`, { ref }).catch(() => {}); }
   const qty = Object.fromEntries(ticketTypes.map((t) => [t.id, 0]));
+  // A VIP or guest code unlocks a ticket type that is not on the public list.
+  let guestCode = "";
   // Extras sold with tickets (parking, merchandise, upgrades), and seats picked on the seat map.
   const extras = e.addons || [];
   const xqty = Object.fromEntries(extras.map((x) => [x.id, 0]));
@@ -690,6 +692,7 @@ async function eventPage(slug, opts = {}) {
           ${!buyable(t) ? html`<div class="meta">${phaseNote(t)}</div>` : ""}
           ${t.admits > 1 || TICKET_KINDS[t.kind]?.note ? html`<div class="meta">${[t.admits > 1 ? `Admits ${t.admits} people` : "", TICKET_KINDS[t.kind]?.note || ""].filter(Boolean).join(" · ")}</div>` : ""}
           ${t.description ? html`<div class="meta">${t.description}</div>` : ""}
+          ${t.unlocked ? html`<div class="meta"><span class="tt-next">Unlocked with your code</span></div>` : ""}
           ${t.seated && buyable(t) && !closed && t.remaining > 0 ? html`<div class="tt-seats">${seatPick[t.id]?.length && qty[t.id] ? html`<span class="small">Seats ${seatPick[t.id].map((st) => st.short).join(", ")}</span>` : qty[t.id] ? html`<span class="small muted">Best available seats</span>` : ""}
             <button type="button" class="btn btn-ghost btn-sm" data-seats="${t.id}">${seatPick[t.id]?.length && qty[t.id] ? "Change seats" : "Choose seats"}</button></div>` : ""}
           ${t.remaining === 0 && buyable(t) && !closed && !succeeded(t) ? (t.on_waitlist ? html`<p class="wl-on" role="status">You're on the waitlist. We'll email you when one comes up.</p>`
@@ -711,6 +714,8 @@ async function eventPage(slug, opts = {}) {
               <span class="tix-group-side"><span class="tix-group-status">${groupStatus(g)}</span>${icon("chevron")}</span></span></summary>
           <div class="tix-group-body">${g.types.map(row)}</div></details>`)
         : html`<section class="card tix-plain">${ticketTypes.map(row)}</section>`}
+      ${closed ? "" : guestCode ? html`<p class="callout good mb-0" role="status">Code <span class="mono">${guestCode}</span> is applied. It works once, so finish your booking now.</p>`
+        : html`<details class="card guest-code"><summary>Have a VIP or guest code?</summary><form class="row mt" id="gc"><label class="sr-only" for="gc-in">VIP or guest code</label><input id="gc-in" name="code" class="grow mono" minlength="3" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" required><button class="btn btn-ghost btn-sm">Unlock</button></form></details>`}
       ${extras.length && !closed ? html`<section class="card tix-extras" aria-labelledby="ex-h"><h3 id="ex-h">Extras</h3>
         <p class="small muted">Add them to your order. Show any ticket from the order to collect them at the event.</p>
         ${extras.map((x) => html`<div class="tt"><div class="info"><div class="name">${x.name}</div>
@@ -746,7 +751,21 @@ async function eventPage(slug, opts = {}) {
     $$("[data-xinc]", box).forEach((b) => b.addEventListener("click", () => { xqty[b.dataset.xinc]++; drawSelect(); $(`[data-xinc="${b.dataset.xinc}"]`, box)?.focus(); }));
     $$("[data-xdec]", box).forEach((b) => b.addEventListener("click", () => { xqty[b.dataset.xdec]--; drawSelect(); $(`[data-xdec="${b.dataset.xdec}"]`, box)?.focus(); }));
     // No account needed: signed-in people check out as themselves, anyone else as a guest.
-    $$("[data-continue]", box).forEach((b) => b.addEventListener("click", async () => drawCheckout(await me())));
+    $$("[data-continue]", box).forEach((b) => b.addEventListener("click", async () => drawCheckout(await me(), guestCode)));
+    $("#gc", box)?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const btn = $("button", ev.target); btn.disabled = true;
+      try {
+        const r = await post(`/api/public/events/${encodeURIComponent(slug)}/unlock`, { code: $("#gc-in", box).value.trim() });
+        const have = ticketTypes.find((t) => t.id === r.ticketType.id);
+        if (have) Object.assign(have, r.ticketType); else ticketTypes.unshift(r.ticketType);
+        qty[r.ticketType.id] = r.ticketType.remaining > 0 ? 1 : 0;
+        guestCode = r.code;
+        openGroups?.add(r.ticketType.group_name || "");
+        drawSelect();
+        toast(`${r.ticketType.name} unlocked.`, "good");
+      } catch (err) { btn.disabled = false; toast(err.message, "bad"); }
+    });
     $$("[data-wl]", box).forEach((b) => b.addEventListener("click", () => joinWaitlist(ticketTypes.find((t) => t.id === b.dataset.wl))));
     $$("[data-resale]", box).forEach((b) => b.addEventListener("click", async () => drawResale(e.resale.find((l) => l.id === b.dataset.resale), await me())));
   };

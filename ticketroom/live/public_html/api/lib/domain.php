@@ -198,7 +198,50 @@ function promo_code_shape(): array
         'maxUsesPerEmail' => R::int(['optional' => true, 'min' => 1, 'max' => 100000]),
         'minimumSubtotalCents' => R::int(['optional' => true, 'min' => 0, 'max' => 100000000]),
         'validFrom' => R::date(['optional' => true]), 'validTo' => R::date(['optional' => true]),
+        'ticketTypeId' => R::uuid(['optional' => true]), 'ticketsPerUse' => R::int(['optional' => true, 'min' => 1, 'max' => 50]),
     ];
+}
+// The ticket type a guest code is for, from this event only.
+function promo_ticket_type(array $event, ?string $id): ?array
+{
+    if (!$id) return null;
+    $tt = row('SELECT id, name, status FROM ticket_types WHERE id = ? AND event_id = ?', [$id, $event['id']]);
+    if (!$tt) throw bad('Choose a ticket type from this event.', ['ticketTypeId' => 'Choose a ticket type from this event.']);
+    return $tt;
+}
+// A live code for this event (active, in its dates, uses left), or null.
+function promo_find(array $event, string $code): ?array
+{
+    return row('SELECT * FROM promo_codes WHERE event_id = ? AND upper(code) = upper(?) AND active = 1 AND (valid_from IS NULL OR valid_from <= ?) AND (valid_to IS NULL OR valid_to > ?)
+                 AND (max_uses IS NULL OR used_count < max_uses)', [$event['id'], $code, now_iso(), now_iso()]);
+}
+// Guest codes in bulk: each one private, single use, one per email, and free
+// for the chosen ticket type only. Returned once so they can be sent out.
+const GUEST_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function guest_code(): string
+{
+    $out = '';
+    foreach (str_split(random_bytes(12)) as $i => $c) $out .= ($i && $i % 4 === 0 ? '-' : '') . GUEST_CODE_ALPHABET[ord($c) & 31];
+    return $out;
+}
+function guest_codes_create(array $event, array $actor, array $b): array
+{
+    $tt = promo_ticket_type($event, $b['ticketTypeId']);
+    $label = trim((string) ($b['label'] ?? '')) ?: $tt['name'];
+    $per = (int) ($b['ticketsPerCode'] ?? 1);
+    $codes = [];
+    tx(function () use ($event, $tt, $label, $per, $b, &$codes) {
+        for ($i = 0; $i < $b['count']; $i++) {
+            do { $code = guest_code(); } while (val('SELECT 1 FROM promo_codes WHERE event_id = ? AND upper(code) = ?', [$event['id'], $code]));
+            insert('promo_codes', ['id' => uuid(), 'event_id' => $event['id'], 'code' => $code, 'code_type' => 'voucher', 'kind' => 'percent', 'value' => 100,
+                'max_uses' => 1, 'max_uses_per_email' => 1, 'minimum_subtotal_cents' => 0, 'valid_from' => null, 'valid_to' => $b['validTo'] ?? null,
+                'used_count' => 0, 'active' => 1, 'created_at' => now_iso(), 'ticket_type_id' => $tt['id'], 'tickets_per_use' => $per, 'batch_label' => mb_substr($label, 0, 80)]);
+            $codes[] = $code;
+        }
+    });
+    audit('promo.guest_codes_created', ['actor' => $actor, 'entityType' => 'ticket_type', 'entityId' => $tt['id'], 'organiserId' => $event['organiser_id'],
+        'details' => ['count' => count($codes), 'ticketsPerCode' => $per, 'label' => $label]]);
+    return ['codes' => $codes, 'ticketType' => $tt['name'], 'label' => $label, 'ticketsPerCode' => $per];
 }
 function promo_code_create(array $event, array $actor, array $b): array
 {
@@ -210,10 +253,12 @@ function promo_code_create(array $event, array $actor, array $b): array
     if ($codeType === 'voucher' && strlen($code) < 14) throw bad('Voucher codes must be at least 14 characters.', ['code' => 'Use Generate code or enter at least 14 characters.']);
     $maxUses = $b['maxUses'] ?? ($codeType === 'voucher' ? 1 : null);
     $maxPerEmail = $b['maxUsesPerEmail'] ?? ($codeType === 'voucher' ? 1 : null);
+    $tt = promo_ticket_type($event, $b['ticketTypeId'] ?? null);
     try {
         insert('promo_codes', ['id' => $id, 'event_id' => $event['id'], 'code' => $code, 'code_type' => $codeType, 'kind' => $b['kind'], 'value' => $b['value'],
             'max_uses' => $maxUses, 'max_uses_per_email' => $maxPerEmail, 'minimum_subtotal_cents' => $b['minimumSubtotalCents'] ?? 0,
-            'valid_from' => $b['validFrom'] ?? null, 'valid_to' => $b['validTo'] ?? null, 'used_count' => 0, 'active' => 1, 'created_at' => now_iso()]);
+            'valid_from' => $b['validFrom'] ?? null, 'valid_to' => $b['validTo'] ?? null, 'used_count' => 0, 'active' => 1, 'created_at' => now_iso(),
+            'ticket_type_id' => $tt['id'] ?? null, 'tickets_per_use' => $tt ? ($b['ticketsPerUse'] ?? null) : null]);
     } catch (PDOException $e) {
         if (str_contains($e->getMessage(), 'promo_codes.event_id') || str_contains($e->getMessage(), 'promo_codes_event_code_uq')) throw conflict('That code already exists for this event.', 'promo_code_exists');
         throw $e;
@@ -241,6 +286,12 @@ function tt_release_state(array $tt): array
 function order_quote(array $event, array $items, ?string $promoCode, array $addons = []): array
 {
     if (!sales_open($event)) throw conflict('Ticket sales for this event are closed.', 'sales_closed');
+    $promo = null;
+    if ($promoCode) {
+        $promo = promo_find($event, $promoCode);
+        if (!$promo) throw conflict('That promo code is not valid for this event.', 'promo_invalid');
+    }
+    $forType = $promo['ticket_type_id'] ?? null;
     $seen = [];
     $count = 0;
     $lines = [];
@@ -248,7 +299,10 @@ function order_quote(array $event, array $items, ?string $promoCode, array $addo
         if (isset($seen[$it['ticketTypeId']])) throw bad('Each ticket type may appear once.');
         $seen[$it['ticketTypeId']] = true;
         $tt = row('SELECT * FROM ticket_types WHERE id = ? AND event_id = ?', [$it['ticketTypeId'], $event['id']]);
-        if (!$tt || $tt['status'] !== 'on_sale') throw conflict('A selected ticket type is not on sale.', 'ticket_type_unavailable');
+        // A hidden type is sold only with a guest code made for it.
+        if (!$tt || !($tt['status'] === 'on_sale' || ($tt['status'] === 'hidden' && $forType === $tt['id']))) throw conflict('A selected ticket type is not on sale.', 'ticket_type_unavailable');
+        if ($forType === $tt['id'] && !empty($promo['tickets_per_use']) && $it['quantity'] > (int) $promo['tickets_per_use'])
+            throw conflict("This code is for at most {$promo['tickets_per_use']} × {$tt['name']}.", 'limit_exceeded');
         $release = tt_release_state($tt);
         if ($release['state'] === 'next') throw conflict("{$tt['name']} goes on sale when {$release['after']} sells out.", 'ticket_type_unavailable');
         if ($release['state'] !== 'on_sale') throw conflict("{$tt['name']} is not on sale right now.", 'ticket_type_unavailable');
@@ -265,13 +319,15 @@ function order_quote(array $event, array $items, ?string $promoCode, array $addo
     $addonLines = addon_lines($event, $addons, $count);
     $addonsCents = array_sum(array_map(fn($l) => $l['unitPrice'] * $l['quantity'], $addonLines));
     $discount = 0;
-    $promo = null;
-    if ($promoCode) {
-        $promo = row('SELECT * FROM promo_codes WHERE event_id = ? AND upper(code) = upper(?) AND active = 1 AND (valid_from IS NULL OR valid_from <= ?) AND (valid_to IS NULL OR valid_to > ?)
-                       AND (max_uses IS NULL OR used_count < max_uses)', [$event['id'], $promoCode, now_iso(), now_iso()]);
-        if (!$promo) throw conflict('That promo code is not valid for this event.', 'promo_invalid');
+    if ($promo) {
         if ((int) ($promo['minimum_subtotal_cents'] ?? 0) > $subtotal) throw conflict('The minimum ticket subtotal for this code is ' . format_zar((int) $promo['minimum_subtotal_cents']) . '.', 'promo_minimum_not_met');
-        $discount = $promo['kind'] === 'percent' ? bps_of($subtotal, (int) $promo['value'] * 100) : min((int) $promo['value'], $subtotal);
+        // A code for one ticket type counts only that type's tickets.
+        $base = $forType ? array_sum(array_map(fn($l) => $l['ticketType']['id'] === $forType ? $l['unitPrice'] * $l['quantity'] : 0, $lines)) : $subtotal;
+        if ($forType && !array_filter($lines, fn($l) => $l['ticketType']['id'] === $forType)) throw conflict('This code is for a different ticket. Add that ticket to use it.', 'promo_wrong_ticket');
+        $discount = $promo['kind'] === 'percent' ? bps_of($base, (int) $promo['value'] * 100) : min((int) $promo['value'], $base);
+        // Tickets the code makes free carry no fees.
+        if ($forType && $discount >= $base) foreach ($lines as &$l) if ($l['ticketType']['id'] === $forType) { $l['unitFee'] = 0; $l['unitOrganiserServiceFee'] = 0; }
+        unset($l);
     }
     $fee = array_sum(array_map(fn($l) => $l['unitFee'] * $l['quantity'], $lines));
     $organiserServiceFee = array_sum(array_map(fn($l) => $l['unitOrganiserServiceFee'] * $l['quantity'], $lines));
@@ -368,7 +424,8 @@ function create_order(array $user, array $in): array
                 throw conflict("Not enough {$l['ticketType']['name']} tickets left.", 'sold_out');
             }
         }
-        if ($qt['promo']) q('UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ?', [$qt['promo']['id']]);
+        if ($qt['promo'] && affected('UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ? AND active = 1 AND (max_uses IS NULL OR used_count < max_uses)', [$qt['promo']['id']]) === 0)
+            throw conflict('That code has just been used. Each code works once.', 'promo_invalid');
         $trackingId = !empty($in['ref']) ? val('SELECT id FROM tracking_links WHERE event_id = ? AND code = ?', [$event['id'], $in['ref']]) : null;
         $orgBps = val('SELECT commission_bps FROM organisers WHERE id = ?', [$event['organiser_id']]);
         $feeSettings = settings_all()['fees'] ?? [];

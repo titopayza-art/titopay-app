@@ -1665,3 +1665,6 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 /* Admin: two-step set-up. */
 .two-step-qr { display: inline-block; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 .two-step-key { letter-spacing: .06em; word-spacing: .25em; overflow-wrap: normal; }
+
+.guest-code summary{cursor:pointer;font-weight:600}
+.guest-code[open] summary{margin-bottom:.25rem}

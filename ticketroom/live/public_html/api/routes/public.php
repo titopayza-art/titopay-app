@@ -273,6 +273,28 @@ route('POST', '/api/public/checkout/quote', function () {
     return ['quote' => public_quote(order_quote($ev, $b['items'], $b['promoCode'] ?? null, $b['addons'] ?? []))];
 });
 
+// A guest code (VIP, guest list): shows the ticket type it is for, even when
+// that type is hidden from the public page. Tight rate limit against guessing.
+route('POST', '/api/public/events/:slug/unlock', function ($a) {
+    limit('unlock', 10, 600);
+    $b = check(body(), ['code' => R::str(['min' => 3, 'max' => 40])]);
+    $ev = row('SELECT * FROM events WHERE slug = ?', [$a['slug']]);
+    if (!$ev || $ev['status'] !== 'published') throw not_found('Event not found.');
+    $p = promo_find($ev, trim($b['code']));
+    if (!$p) throw conflict('That code is not valid for this event, or it has been used.', 'promo_invalid');
+    if (!$p['ticket_type_id']) throw conflict('This is a discount code. Choose your tickets and add it at checkout.', 'promo_not_guest');
+    $t = row("SELECT id, name, description, kind, admits, group_name, price_cents, per_order_limit, MAX(quantity_total - quantity_sold - quantity_held, 0) AS remaining
+                FROM ticket_types WHERE id = ? AND event_id = ? AND status IN ('on_sale','hidden')", [$p['ticket_type_id'], $ev['id']]);
+    if (!$t) throw conflict('The tickets for this code are not available any more.', 'ticket_type_unavailable');
+    $t['per_order_limit'] = min((int) $t['per_order_limit'], (int) ($p['tickets_per_use'] ?: $t['per_order_limit']));
+    // A code that makes the ticket free shows it at R0; the server works the real price out again at checkout.
+    $free = $p['kind'] === 'percent' && (int) $p['value'] >= 100;
+    $t['full_price_cents'] = (int) $t['price_cents'];
+    if ($free) $t['price_cents'] = 0;
+    $t['fee_cents'] = $free ? 0 : event_ticket_fee($ev, (int) $t['price_cents']); $t['seated'] = false; $t['on_waitlist'] = false; $t['release_state'] = 'on_sale'; $t['release_after'] = null; $t['unlocked'] = true;
+    return ['ticketType' => $t, 'code' => strtoupper($p['code'])];
+});
+
 // Booking. Signed in, or as a guest with a name and email: no account needed.
 route('POST', '/api/public/orders', function () {
     $b = check(body(), [

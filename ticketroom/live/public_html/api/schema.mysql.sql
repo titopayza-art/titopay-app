@@ -391,15 +391,20 @@ CREATE TABLE promo_codes (
   valid_to VARCHAR(191),
   active BIGINT NOT NULL DEFAULT 1,
   created_at MEDIUMTEXT NOT NULL,
+  ticket_type_id VARCHAR(191),
+  tickets_per_use BIGINT,
+  batch_label MEDIUMTEXT,
   PRIMARY KEY (id),
   g_promo_codes_event_code_uq_1 VARCHAR(191) GENERATED ALWAYS AS (upper(code)) STORED INVISIBLE,
+  FOREIGN KEY (ticket_type_id) REFERENCES ticket_types (id),
   FOREIGN KEY (event_id) REFERENCES events (id),
   CHECK (code_type IN ('promo','voucher')),
   CHECK (kind IN ('percent','fixed')),
   CHECK (value > 0),
   CHECK (max_uses IS NULL OR max_uses > 0),
   CHECK (max_uses_per_email IS NULL OR max_uses_per_email > 0),
-  CHECK (minimum_subtotal_cents >= 0)
+  CHECK (minimum_subtotal_cents >= 0),
+  CHECK (tickets_per_use IS NULL OR tickets_per_use > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
 CREATE UNIQUE INDEX promo_codes_event_code_uq ON promo_codes (event_id, g_promo_codes_event_code_uq_1)

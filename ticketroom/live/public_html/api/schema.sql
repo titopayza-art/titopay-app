@@ -322,7 +322,12 @@ CREATE TABLE promo_codes (
   valid_from TEXT,
   valid_to   TEXT,
   active     INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- Guest codes: a code tied to one ticket type unlocks it (even when the
+  -- type is hidden), discounts only that type, and caps how many it gives.
+  ticket_type_id   TEXT REFERENCES ticket_types(id),
+  tickets_per_use  INTEGER CHECK (tickets_per_use IS NULL OR tickets_per_use > 0),
+  batch_label      TEXT
 );
 CREATE UNIQUE INDEX promo_codes_event_code_uq ON promo_codes (event_id, upper(code));
 CREATE INDEX promo_codes_event_active_idx ON promo_codes (event_id, active, valid_from, valid_to);
