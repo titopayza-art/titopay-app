@@ -818,7 +818,14 @@ CREATE TABLE chat_messages (
   source       TEXT NOT NULL CHECK (source IN ('kb','ai','fallback')),
   article_id   TEXT REFERENCES kb_articles(id) ON DELETE SET NULL,
   helpful      INTEGER,
-  created_at   TEXT NOT NULL
+  created_at   TEXT NOT NULL,
+  ai_model     TEXT,
+  tokens_in    INTEGER,
+  tokens_out   INTEGER,
+  ai_tools     TEXT,
+  escalated    INTEGER NOT NULL DEFAULT 0,
+  latency_ms   INTEGER,
+  ai_note      TEXT
 );
 CREATE INDEX chat_messages_created_idx ON chat_messages (created_at);
 

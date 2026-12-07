@@ -261,7 +261,7 @@ function nav(counts = {}) {
   render($("#sidenav"), html`<a href="#/">Overview</a>
     <div class="sect">Operations</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a><a href="#/events">All events${c(counts.events)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/tags" data-feature="tags">Tags</a><a href="#/terminals" data-feature="pos">Terminals</a><a href="#/wallets" data-feature="cashDesk">Wristbands & wallets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a>
     <div class="sect" data-feature="finance" data-role-need="admin finance">Finance</div><a href="#/refunds" data-feature="finance" data-role-need="admin finance">Refunds${c(counts.refunds)}</a><a href="#/payouts" data-feature="finance" data-role-need="admin finance">Payouts${c(counts.payouts)}</a><a href="#/payments" data-feature="finance" data-role-need="admin finance">Payments & webhooks</a><a href="#/reconciliation" data-feature="finance" data-role-need="admin finance">Reconciliation${c(counts.recon)}</a><a href="#/ledger" data-feature="finance" data-role-need="admin finance">Ledger</a>
-    <div class="sect">Website</div><a href="#/visitors">Website visitors</a><a href="#/social">Social posts</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a><a href="#/site">Site settings</a><a href="#/posters">Advertising posters</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/test-event" data-role-need="admin">Test event</a><a href="#/assistant">Assistant</a><a href="#/emails">Email templates</a>
+    <div class="sect">Website</div><a href="#/visitors">Website visitors</a><a href="#/social">Social posts</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a><a href="#/site">Site settings</a><a href="#/posters">Advertising posters</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/test-event" data-role-need="admin">Test event</a><a href="#/assistant">AI Chatbot</a><a href="#/emails">Email templates</a>
     <div class="sect">Governance</div><a href="#/integrations" data-role-need="admin">Integrations</a><a href="#/backups" data-role-need="admin">Backups</a><a href="#/audit">Audit log</a><a href="#/outbox">Messages</a>
     <div class="sect">You</div><a href="#/staff">Staff & roles</a><a href="#/password">My password</a>`);
   // Each person sees only the sections their roles can open.
@@ -1129,10 +1129,10 @@ async function siteSettings() {
       <div class="field"><label for="sp-a">New organiser alerts <span class="muted">(optional)</span></label><input id="sp-a" name="signupAlerts" type="email" value="${s.support.signupAlerts || ""}" ${ro}><span class="hint">Each new organiser sign-up is emailed here. Leave blank to turn this off.</span></div>
       <button class="btn btn-dark" ${ro}>Save contact details</button></form></section>
 
-    <section class="card stack" aria-labelledby="ai-h"><h2 id="ai-h">Assistant (chatbot)</h2>
-      <p class="small muted mb-0">Answers come from the <a href="#/assistant">knowledge base</a>. ${aiConfigured ? html`Smart answers use Claude (<code>${assistantModel}</code>) and are grounded in the knowledge base.` : html`<strong>Smart answers are off</strong>: set <code>ANTHROPIC_API_KEY</code> in the app's .env to enable them. The knowledge base works without it.`}</p>
+    <section class="card stack" aria-labelledby="ai-h"><h2 id="ai-h">Website chat</h2>
+      <p class="small muted mb-0">Answers come from the knowledge base. Gemini smart answers, their limits and the emergency stop are under <a href="#/assistant">AI Chatbot</a>.${aiConfigured ? html` When Gemini is off, Claude (<code>${assistantModel}</code>) answers.` : ""}</p>
       <form class="stack" id="f-ai"><label class="check"><input type="checkbox" name="enabled" ${raw(s.chatbot.enabled ? "checked" : "")} ${ro}><span>Show the assistant on the website</span></label>
-        <label class="check"><input type="checkbox" name="aiEnabled" ${raw(s.chatbot.aiEnabled ? "checked" : "")} ${ro}><span>Use smart (AI) answers when configured</span></label>
+        <label class="check"><input type="checkbox" name="aiEnabled" ${raw(s.chatbot.aiEnabled ? "checked" : "")} ${ro}><span>Use Claude answers when Gemini is off and a Claude key is set</span></label>
         <div class="field"><label for="ai-g">Greeting</label><textarea id="ai-g" name="greeting" maxlength="300" ${ro}>${s.chatbot.greeting}</textarea></div>
         <button class="btn btn-dark" ${ro}>Save assistant</button></form></section>
     </div>
@@ -1192,7 +1192,7 @@ async function siteSettings() {
     save("hours", { week, holidays: holidays.sort((a, b) => a.date.localeCompare(b.date)), note: f.note.value }, "Hours saved.");
   });
   $("#f-sp").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); save("support", { email: v.email, phone: v.phone || undefined, responseTime: v.responseTime, signupAlerts: (v.signupAlerts || "").trim() }, "Contact details saved."); });
-  $("#f-ai").addEventListener("submit", (e) => { e.preventDefault(); save("chatbot", { enabled: e.target.enabled.checked, aiEnabled: e.target.aiEnabled.checked, greeting: e.target.greeting.value }, "Assistant saved."); });
+  $("#f-ai").addEventListener("submit", (e) => { e.preventDefault(); save("chatbot", { enabled: e.target.enabled.checked, aiEnabled: e.target.aiEnabled.checked, greeting: e.target.greeting.value }, "Website chat saved."); });
   $("#f-lg").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); for (const k of Object.keys(v)) if (!v[k]) delete v[k]; save("legal", v, "Legal details saved."); });
 }
 
@@ -1274,19 +1274,71 @@ async function careersAdmin() {
 }
 
 // ---------------- assistant: knowledge base + conversations ----------------
+const AI_NOTES = { timeout: "Gemini took too long", quota: "Google quota used up", key: "API key refused", model: "Unknown model", unavailable: "Gemini unavailable", network: "Could not reach Google", blocked: "Answer held back", empty: "Empty answer", error: "Gemini error", no_key: "No API key" };
+const AI_TOOL_NAMES = { search_events: "Event search", get_event_details: "Event details", get_ticket_categories: "Ticket prices", check_ticket_availability: "Availability", get_venue_information: "Venue", get_organiser_information: "Organiser", find_my_tickets: "Find my tickets", request_human_help: "Handed to the team" };
 async function assistantPage() {
   const tab = sessionStorage.getItem("adm_as") || "kb";
   const canEdit = isA() || isS();
-  const [{ articles }, { chats, stats }] = await Promise.all([get("/api/admin/kb"), get(`/api/admin/chats${tab === "gaps" ? "?filter=unanswered" : ""}`)]);
-  render(main, html`${head("Assistant", "The chatbot answers from this knowledge base (and, when enabled, uses it to ground smart answers). Fix gaps by adding articles.", canEdit ? html`<button class="btn btn-primary" data-new>New article</button>` : "")}
+  const filter = { gaps: "?filter=unanswered", handed: "?filter=escalated" }[tab] || "";
+  const [{ articles }, { chats, stats }, ai] = await Promise.all([get("/api/admin/kb"), get(`/api/admin/chats${filter}`), get("/api/admin/ai")]);
+  const st = ai.settings, r = ai.report, n = (v) => Number(v || 0).toLocaleString("en-ZA");
+  const usage = (used, max) => html`<div class="meter mt-sm"><i data-pct="${max ? Math.min(100, (used / max) * 100) : 100}"></i></div>`;
+  render(main, html`${head("AI Chatbot", "The assistant on the website. It answers from the knowledge base and, when Gemini smart answers are on, also finds events, prices and availability from TicketRoom's live listings.", canEdit ? html`<button class="btn btn-primary" data-new>New article</button>` : "")}
+    <section class="card stack ai-status"><div class="row between"><div><h2 class="mb-0">Gemini smart answers</h2>
+        <p class="mb-0 mt-sm">${st.stopped ? html`<span class="badge bad">Stopped</span>` : r.blocked === null ? html`<span class="badge good">On</span>` : html`<span class="badge plain">Off</span>`} <span class="small muted">${r.blockedText || `Answering with ${r.model}.`}</span></p></div>
+      <div class="row">${isA() && !st.stopped ? html`<button class="btn ${st.gemini ? "btn-ghost" : "btn-primary"}" data-ai-switch>${st.gemini ? "Turn off" : "Turn on"}</button>` : ""}
+        ${st.stopped ? (isA() ? html`<button class="btn btn-good" data-ai-start>Turn AI back on</button>` : "") : isA() || isS() ? html`<button class="btn btn-danger" data-ai-stop>Emergency stop</button>` : ""}</div></div>
+      ${st.stopped ? html`<p class="callout bad mb-0"><strong>Emergency stop is on</strong> since ${fmtDateTime(st.stoppedAt)}${st.stoppedBy ? ` (${st.stoppedBy})` : ""}. No question goes to any AI service; the knowledge base answers. Only an admin can turn AI back on.</p>` : ""}
+      ${!r.keySet ? html`<p class="callout warn mb-0">No Gemini API key yet. Create one in Google AI Studio (Get API key), then save it under <a href="#/integrations">Integrations</a>, Gemini. It is kept encrypted and never shown again.</p>` : ""}
+      ${r.problems.length ? html`<p class="small mb-0"><strong>Last 7 days:</strong> ${r.problems.map((p) => `${AI_NOTES[p.note] || p.note} (${p.n})`).join(", ")}. The knowledge base answered instead each time.</p>` : ""}</section>
+    <div class="kpis kpis-5 mt">
+      <div class="kpi"><div class="k">Smart answers today</div><div class="v">${n(r.usage.today)}</div><div class="s">of ${n(r.usage.dailyLimit)} a day</div>${usage(r.usage.today, r.usage.dailyLimit)}</div>
+      <div class="kpi"><div class="k">This month</div><div class="v">${n(r.usage.month)}</div><div class="s">of ${n(r.usage.monthlyLimit)} a month</div>${usage(r.usage.month, r.usage.monthlyLimit)}</div>
+      <div class="kpi"><div class="k">Tokens this month</div><div class="v">${n(r.month.tokensIn + r.month.tokensOut)}</div><div class="s">${n(r.month.tokensIn)} in, ${n(r.month.tokensOut)} out</div></div>
+      <div class="kpi"><div class="k">Estimated cost this month</div><div class="v">${moneyExact(r.month.costCents)}</div><div class="s">From the prices under Gemini settings</div></div>
+      <div class="kpi"><div class="k">Smart answers rated helpful</div><div class="v">${r.month.helpfulPct == null ? "No ratings" : `${r.month.helpfulPct}%`}</div><div class="s">${n(r.month.helpful)} yes, ${n(r.month.unhelpful)} no</div></div></div>
     <div class="kpis"><div class="kpi"><div class="k">Questions (30 days)</div><div class="v">${stats.total}</div><div class="s">${stats.ai} smart answers</div></div>
       <div class="kpi"><div class="k">Not answered</div><div class="v">${stats.unanswered}</div><div class="s">add articles for these</div></div>
       <div class="kpi"><div class="k">Helpful</div><div class="v">${stats.helpful}</div><div class="s">${stats.unhelpful} not helpful</div></div></div>
-    <div class="chips mt">${[["kb", "Knowledge base"], ["log", "All conversations"], ["gaps", "Gaps & unhelpful"]].map(([k, l]) => html`<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`)}</div>
-    <div class="mt">${tab === "kb" ? tbl(["Question", "Answer", "Link", "Status", ""], articles.map((a) => html`<tr><td><strong>${a.question}</strong><div class="tiny muted">${(a.keywords || []).join(", ")}</div></td><td class="small">${a.answer.slice(0, 220)}${a.answer.length > 220 ? "…" : ""}</td><td class="small mono">${a.link_url || ""}</td><td>${a.active ? badge("active") : html`<span class="badge">Off</span>`}</td>
+    <div class="chips mt">${[["kb", "Knowledge base"], ["log", "All conversations"], ["gaps", "Gaps & unhelpful"], ["handed", "Handed to the team"], ["gemini", "Gemini settings"]].map(([k, l]) => html`<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`)}</div>
+    <div class="mt">${tab === "gemini" ? aiSettingsForm(st, r) : tab === "kb" ? tbl(["Question", "Answer", "Link", "Status", ""], articles.map((a) => html`<tr><td><strong>${a.question}</strong><div class="tiny muted">${(a.keywords || []).join(", ")}</div></td><td class="small">${a.answer.slice(0, 220)}${a.answer.length > 220 ? "…" : ""}</td><td class="small mono">${a.link_url || ""}</td><td>${a.active ? badge("active") : html`<span class="badge">Off</span>`}</td>
         <td>${canEdit ? html`<button class="btn btn-ghost btn-sm" data-edit="${a.id}">Edit</button>` : ""}</td></tr>`))
-      : tbl(["When", "Question", "Answer", "Source", "Feedback"], chats.map((c) => html`<tr><td class="small">${fmtDateTime(c.created_at)}</td><td><strong>${c.question}</strong>${c.matched ? html`<div class="tiny muted">matched: ${c.matched}</div>` : ""}</td><td class="small">${c.answer.slice(0, 240)}</td><td>${c.source}</td><td>${c.helpful === true ? "Helpful" : c.helpful === false ? "Not helpful" : ""}${canEdit && tab === "gaps" ? html` <button class="btn btn-ghost btn-sm" data-from="${c.id}">Answer it</button>` : ""}</td></tr>`))}</div>`);
+      : tbl(["When", "Question", "Answer", "Source", "Feedback"], chats.map((c) => html`<tr><td class="small">${fmtDateTime(c.created_at)}</td><td><strong>${c.question}</strong>${c.matched ? html`<div class="tiny muted">matched: ${c.matched}</div>` : ""}</td><td class="small">${c.answer.slice(0, 240)}</td><td>${c.ai_model && !c.ai_note ? html`<span class="badge info">Gemini</span>` : c.source === "kb" ? "Knowledge base" : c.source === "ai" ? "Claude" : "Not answered"}${c.ai_note ? html`<div class="tiny muted">${AI_NOTES[c.ai_note] || c.ai_note}: knowledge base answered</div>` : ""}${c.ai_tools?.length ? html`<div class="tiny muted">${c.ai_tools.map((t) => AI_TOOL_NAMES[t] || t).join(", ")}</div>` : ""}${Number(c.escalated) ? html`<div class="tiny"><span class="badge warn">Handed to the team</span></div>` : ""}</td><td>${c.helpful === true ? "Helpful" : c.helpful === false ? "Not helpful" : ""}${canEdit && tab === "gaps" ? html` <button class="btn btn-ghost btn-sm" data-from="${c.id}">Answer it</button>` : ""}</td></tr>`))}</div>`);
   $$("[data-tab]").forEach((b) => b.addEventListener("click", () => { sessionStorage.setItem("adm_as", b.dataset.tab); assistantPage(); }));
+  paintMeters(main);
+  const saveAi = async (next, msg) => { try { await put("/api/admin/settings/ai", next); toast(msg, "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } };
+  const cur = () => ({ gemini: st.gemini, model: st.model, customModel: st.customModel || "", instructions: st.instructions || "", features: st.features, dailyLimit: st.dailyLimit, monthlyLimit: st.monthlyLimit,
+    maxOutputTokens: st.maxOutputTokens, timeoutSeconds: st.timeoutSeconds, stream: st.stream, inputCentsPerMillion: st.inputCentsPerMillion, outputCentsPerMillion: st.outputCentsPerMillion, randPerDollarCents: st.randPerDollarCents, retentionDays: st.retentionDays });
+  $("[data-ai-switch]", main)?.addEventListener("click", () => saveAi({ ...cur(), gemini: !st.gemini }, st.gemini ? "Gemini smart answers are off. The knowledge base answers." : "Gemini smart answers are on."));
+  $("[data-ai-stop]", main)?.addEventListener("click", async () => {
+    if (!(await confirmDialog("Stop all AI answers now?", "No question will go to Gemini or any other AI service until an admin turns AI back on. The knowledge base keeps answering.", { confirm: "Stop AI now", danger: true }))) return;
+    try { await post("/api/admin/ai/stop", {}); toast("AI answers are stopped.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); }
+  });
+  $("[data-ai-start]", main)?.addEventListener("click", async () => { try { await post("/api/admin/ai/start", {}); toast("AI answers can run again.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } });
+  $("[data-ai-test]", main)?.addEventListener("click", async (e) => {
+    const out = $("[data-ai-result]", main); e.target.disabled = true; render(out, html`<span class="muted">Checking…</span>`);
+    try { const t = await post("/api/admin/ai/test", {}); render(out, html`<p class="callout ${t.ok ? "good" : "bad"} mb-0">${t.detail}</p>`); } catch (err) { render(out, html`<p class="callout bad mb-0">${err.message}</p>`); }
+    e.target.disabled = false;
+  });
+  const f = $("#f-gem", main);
+  if (f) {
+    const other = () => { $("[data-custom]", f).hidden = f.elements.model.value !== "other"; };
+    // Choosing a listed model fills in its prices for the cost estimate.
+    f.elements.model.addEventListener("change", () => {
+      other();
+      const p = r.prices?.[f.elements.model.value];
+      if (p) { f.elements.inPrice.value = (p.in / 100).toFixed(2); f.elements.outPrice.value = (p.out / 100).toFixed(2); }
+    });
+    other();
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = f.elements, cents = (x) => Math.round(Number(String(x.value).replace(",", ".")) * 100);
+      saveAi({ ...cur(), model: v.model.value === "other" ? st.model : v.model.value, customModel: v.model.value === "other" ? v.customModel.value.trim() : "", instructions: v.instructions.value,
+        features: Object.fromEntries(Object.keys(r.features).map((k) => [k, v[`ft-${k}`].checked])), dailyLimit: +v.dailyLimit.value, monthlyLimit: +v.monthlyLimit.value,
+        maxOutputTokens: +v.maxOutputTokens.value, timeoutSeconds: +v.timeoutSeconds.value, stream: v.stream.checked, inputCentsPerMillion: cents(v.inPrice), outputCentsPerMillion: cents(v.outPrice),
+        randPerDollarCents: cents(v.rate), retentionDays: +v.retentionDays.value }, "Gemini settings saved.");
+    });
+  }
   const editor = (a = {}) => {
     const d = dialog(a.id ? "Edit article" : "New article", html`<form class="stack">
       <div class="field"><label for="kq">Question</label><input id="kq" name="question" required minlength="5" maxlength="200" value="${a.question || ""}"></div>
@@ -1483,6 +1535,7 @@ async function organiserDetail({ id }) {
 // Keys and passwords go to the server, encrypted, and never come back: the
 // page only shows whether each one is saved. Saving asks for your password.
 const INTEG_HELP = {
+  gemini: "Optional. The API key for Gemini smart answers in the website assistant. Turn them on, choose the model and set limits under AI Chatbot.",
   payments: "Choose your payment provider and save separate sandbox and production credentials. Start in Test mode, complete a Peach sandbox checkout, then switch to Live only after it is verified.",
   payouts: "Choose manual EFT or Peach Payments. Test approved payouts in Peach sandbox first; sandbox transfers never settle real organiser balances. Production transfers require a separate finance action after approval and cannot be recalled.",
   email: "The mailbox TicketRoom sends from: confirmations, tickets, password links and updates.",
@@ -1752,3 +1805,33 @@ function practiceTickets(e, tickets) {
   router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/promotions", promotions],
     ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; });
 })();
+
+// Gemini settings (AI Chatbot page). Admins edit; everyone else reads.
+function aiSettingsForm(st, r) {
+  const ro = raw(isA() ? "" : "disabled");
+  const custom = !!st.customModel;
+  const dollars = (c) => (Number(c || 0) / 100).toFixed(2);
+  return html`<section class="card stack"><form class="stack" id="f-gem">
+    <div class="grid-2"><div class="field"><label for="gm-m">Model</label><select id="gm-m" name="model" ${ro}>${Object.entries(r.models).map(([k, l]) => html`<option value="${k}" ${raw(!custom && k === st.model ? "selected" : "")}>${l}</option>`)}<option value="other" ${raw(custom ? "selected" : "")}>Another Gemini model</option></select>
+        <span class="hint">Flash-Lite is the fastest and costs least. Flash gives better answers to harder questions. Both have a free tier.</span></div>
+      <div class="field" data-custom><label for="gm-c">Model name</label><input id="gm-c" name="customModel" maxlength="60" value="${st.customModel || ""}" placeholder="gemini-3.8-flash" ${ro}><span class="hint">Exactly as Google AI Studio lists it.</span></div></div>
+    ${isA() ? html`<div class="row"><button type="button" class="btn btn-ghost" data-ai-test>Test connection</button><span class="small muted">Sends one short test question with the saved key and model.</span></div><div data-ai-result></div>` : ""}
+    <div class="field"><label for="gm-i">Instructions for the assistant <span class="muted">(optional)</span></label><textarea id="gm-i" name="instructions" rows="4" maxlength="2000" ${ro}>${st.instructions || ""}</textarea>
+      <span class="hint">Tone and extra guidance, for example: mention that festival tickets are non-transferable. TicketRoom's safety rules always come first: it never invents events or prices and never sees accounts or orders.</span></div>
+    <fieldset class="stack ai-fs"><legend class="label">What it may help with</legend><div class="ai-feats">${Object.entries(r.features).map(([k, l]) => html`<label class="check"><input type="checkbox" name="ft-${k}" ${raw(st.features?.[k] !== false ? "checked" : "")} ${ro}><span>${l}</span></label>`)}</div></fieldset>
+    <div class="grid-3"><div class="field"><label for="gm-d">Smart answers a day</label><input id="gm-d" name="dailyLimit" type="number" min="0" max="100000" value="${st.dailyLimit}" ${ro}></div>
+      <div class="field"><label for="gm-mo">Smart answers a month</label><input id="gm-mo" name="monthlyLimit" type="number" min="0" max="3000000" value="${st.monthlyLimit}" ${ro}></div>
+      <div class="field"><label for="gm-t">Wait for Gemini (seconds)</label><input id="gm-t" name="timeoutSeconds" type="number" min="5" max="60" value="${st.timeoutSeconds}" ${ro}></div></div>
+    <p class="small muted mb-0">Past a limit, or if Gemini does not answer in time, the knowledge base answers instead. Nobody is left without a reply.</p>
+    <div class="grid-3"><div class="field"><label for="gm-o">Longest answer (tokens)</label><input id="gm-o" name="maxOutputTokens" type="number" min="200" max="4000" value="${st.maxOutputTokens}" ${ro}></div>
+      <div class="field"><label for="gm-r">Keep chat history (days)</label><input id="gm-r" name="retentionDays" type="number" min="7" max="365" value="${st.retentionDays}" ${ro}><span class="hint">Then questions and answers are deleted (POPIA).</span></div>
+      <label class="check mt"><input type="checkbox" name="stream" ${raw(st.stream ? "checked" : "")} ${ro}><span>Show answers as they are written</span></label></div>
+    <fieldset class="stack ai-fs"><legend class="label">Prices for the cost estimate</legend><div class="grid-3">
+      <div class="field"><label for="gm-pi">US$ per million input tokens</label><input id="gm-pi" name="inPrice" inputmode="decimal" value="${dollars(st.inputCentsPerMillion)}" ${ro}></div>
+      <div class="field"><label for="gm-po">US$ per million output tokens</label><input id="gm-po" name="outPrice" inputmode="decimal" value="${dollars(st.outputCentsPerMillion)}" ${ro}></div>
+      <div class="field"><label for="gm-x">Rand per US$</label><input id="gm-x" name="rate" inputmode="decimal" value="${dollars(st.randPerDollarCents)}" ${ro}></div></div>
+      <span class="small muted">Filled in for the models listed when you choose one; check Google's Gemini price list as prices change. On the free tier there is no charge, so the real cost is R0.00.</span></fieldset>
+    ${r.tools.length ? html`<p class="small mb-0"><strong>Used this month:</strong> ${r.tools.map((t) => `${AI_TOOL_NAMES[t.name] || t.name} (${t.n})`).join(", ")}</p>` : ""}
+    <p class="small muted mb-0">Privacy: email addresses, phone, ID and card numbers, and order and ticket codes are removed before a question leaves TicketRoom. Gemini only sees public event information and the knowledge base. On the free tier Google may use questions to improve its products.</p>
+    ${isA() ? html`<div><button class="btn btn-dark">Save Gemini settings</button></div>` : ""}</form></section>`;
+}

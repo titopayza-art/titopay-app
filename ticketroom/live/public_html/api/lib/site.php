@@ -30,6 +30,11 @@ function setting_defaults(): array
         'legal' => ['entityName' => 'TicketRoom (Pty) Ltd', 'registrationNumber' => '2026/811077/07', 'vatNumber' => '', 'physicalAddress' => '', 'postalAddress' => '', 'informationOfficer' => '', 'website' => 'ticketroom.co.za'],
         'emails' => ['reminderDayBefore' => true, 'reminderSoon' => true, 'abandonedCheckout' => true, 'abandonedDelayHours' => 1, 'scannerGuide' => true],
         'chatbot' => ['enabled' => true, 'aiEnabled' => true, 'greeting' => "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or listing your own event."],
+        // AI Chatbot (lib/ai.php): Gemini is off until turned on. Prices are US cents per
+        // million tokens (Google's price list), for the cost estimate only.
+        'ai' => ['gemini' => false, 'stopped' => false, 'stoppedAt' => null, 'stoppedBy' => null, 'model' => AI_DEFAULT_MODEL, 'customModel' => '', 'instructions' => '',
+            'features' => array_fill_keys(array_keys(AI_FEATURES), true), 'dailyLimit' => 300, 'monthlyLimit' => 6000, 'maxOutputTokens' => 800, 'timeoutSeconds' => 20, 'stream' => true,
+            'inputCentsPerMillion' => 30, 'outputCentsPerMillion' => 250, 'randPerDollarCents' => 1850, 'retentionDays' => 90],
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
         // not records and go sooner.
@@ -88,6 +93,17 @@ function setting_clean(string $key, $v): array
                 'physicalAddress' => R::str(['optional' => true, 'max' => 300]), 'postalAddress' => R::str(['optional' => true, 'max' => 300]), 'informationOfficer' => R::str(['optional' => true, 'max' => 120]), 'website' => R::str(['max' => 120])]);
         case 'emails': return check($v, ['reminderDayBefore' => R::bool(), 'reminderSoon' => R::bool(), 'abandonedCheckout' => R::bool(), 'abandonedDelayHours' => R::int(['min' => 1, 'max' => 24]), 'scannerGuide' => R::bool(['optional' => true, 'fallback' => true])]);
         case 'chatbot': return check($v, ['enabled' => R::bool(), 'aiEnabled' => R::bool(), 'greeting' => R::str(['max' => 300])]);
+        case 'ai':
+            $c = check($v, ['gemini' => R::bool(), 'model' => R::oneOf(array_keys(AI_MODELS)),
+                'customModel' => R::str(['optional' => true, 'fallback' => '', 'max' => 60, 'pattern' => '/^([a-z0-9][a-z0-9.-]{2,59})?$/', 'message' => 'Use the model name exactly as Google lists it, for example gemini-3.8-flash.']),
+                'instructions' => R::text(['optional' => true, 'fallback' => '', 'max' => 2000]),
+                'features' => R::obj(array_map(fn() => R::bool(), AI_FEATURES)),
+                'dailyLimit' => R::int(['min' => 0, 'max' => 100000]), 'monthlyLimit' => R::int(['min' => 0, 'max' => 3000000]), 'maxOutputTokens' => R::int(['min' => 200, 'max' => 4000]),
+                'timeoutSeconds' => R::int(['min' => 5, 'max' => 60]), 'stream' => R::bool(), 'inputCentsPerMillion' => R::int(['min' => 0, 'max' => 100000]),
+                'outputCentsPerMillion' => R::int(['min' => 0, 'max' => 100000]), 'randPerDollarCents' => R::int(['min' => 100, 'max' => 10000]), 'retentionDays' => R::int(['min' => 7, 'max' => 365])]);
+            // Only the emergency stop buttons change the stop.
+            $cur = settings_all(true)['ai'];
+            return $c + ['stopped' => (bool) $cur['stopped'], 'stoppedAt' => $cur['stoppedAt'], 'stoppedBy' => $cur['stoppedBy']];
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }
     throw bad('Unknown setting.');
@@ -203,7 +219,7 @@ function assistant_hours_line(array $h): string
     if ($h['openNow']) return 'Our team is in the office now, so we may get to you sooner.';
     return 'Our office is closed right now' . ($h['holiday'] ? " for {$h['holiday']}" : '') . '. We work Monday to Friday, 9am to 5pm, and will pick it up on the next working day.';
 }
-function assistant_reply(string $question, array $history, string $conversation): array
+function assistant_reply(string $question, array $history, string $conversation, ?callable $onText = null): array
 {
     $cfg = settings_all();
     $hours = hours_status($cfg['hours']);
@@ -211,9 +227,17 @@ function assistant_reply(string $question, array $history, string $conversation)
     $ranked = kb_rank($list, $question);
     $top = $ranked[0] ?? null;
     $out = null;
-    if (preg_match('/\b(call ?back|call me|phone me|speak to|talk to|human|real person|agent|consultant|complain|complaint|escalate)\b/i', $question)) {
+    $ai = null;
+    $asked = (bool) preg_match('/\b(call ?back|call me|phone me|speak to|talk to|human|real person|agent|consultant|complain|complaint|escalate)\b/i', $question);
+    if ($asked) {
         $out = ['source' => 'kb', 'text' => "Of course. Use the contact form to request a callback and our team will get back to you within {$cfg['support']['responseTime']}. " . assistant_hours_line($hours) . " We'll email you a case reference.", 'callback' => true];
-    } elseif ($cfg['chatbot']['aiEnabled'] && cfg('anthropicApiKey') && (int) val("SELECT count(*) FROM chat_messages WHERE source = 'ai' AND created_at > ?", [iso_in(-86400)]) < (int) cfg('chatbotDailyLimit', 300)) {
+    } elseif (ai_blocked($cfg['ai']) === null) {
+        // Gemini (AI Chatbot). If it fails, the knowledge base answers and the reason is kept.
+        $ai = ['model' => ai_model($cfg['ai'])];
+        try { $out = ai_answer($question, $history, $cfg, $hours, $list, $onText); $ai = $out; }
+        catch (AiError $e) { $ai['note'] = $e->note; error_log('[assistant] Gemini: ' . $e->note . ' ' . $e->getMessage()); }
+        catch (Throwable $e) { $ai['note'] = 'error'; error_log('[assistant] Gemini failed: ' . $e->getMessage()); }
+    } elseif (empty($cfg['ai']['stopped']) && $cfg['chatbot']['aiEnabled'] && cfg('anthropicApiKey') && (int) val("SELECT count(*) FROM chat_messages WHERE source = 'ai' AND created_at > ?", [iso_in(-86400)]) < (int) cfg('chatbotDailyLimit', 300)) {
         try { $out = ask_claude($question, $history, $cfg, $hours, $list); } catch (Throwable $e) { error_log('[assistant] AI unavailable: ' . $e->getMessage()); }
     }
     if (!$out) {
@@ -225,11 +249,17 @@ function assistant_reply(string $question, array $history, string $conversation)
         }
     }
     $articleId = $out['article']['id'] ?? null;
-    $related = array_slice(array_map(fn($x) => $x['article']['question'], array_values(array_filter($ranked, fn($x) => $x['score'] >= 3 && $x['article']['id'] !== $articleId))), 0, 3);
-    q('INSERT INTO chat_messages (conversation, question, answer, source, article_id, created_at) VALUES (?,?,?,?,?,?)',
-        [$conversation, mb_substr($question, 0, 500), mb_substr($out['text'], 0, 2000), $out['source'], $articleId, now_iso()]);
+    // Related questions, never the one just asked.
+    $sameQuestion = mb_strtolower(trim($question, " ?.\t\n"));
+    $related = array_slice(array_map(fn($x) => $x['article']['question'], array_values(array_filter($ranked, fn($x) => $x['score'] >= 3 && $x['article']['id'] !== $articleId
+        && mb_strtolower(trim($x['article']['question'], " ?.")) !== $sameQuestion))), 0, 3);
+    // Questions are kept without email addresses, phone, ID or card numbers (POPIA).
+    q('INSERT INTO chat_messages (conversation, question, answer, source, article_id, created_at, ai_model, tokens_in, tokens_out, ai_tools, escalated, latency_ms, ai_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [$conversation, mb_substr(ai_redact($question), 0, 500), mb_substr($out['text'], 0, 2000), $out['source'], $articleId, now_iso(), $ai['model'] ?? null,
+         isset($ai['tokensIn']) ? $ai['tokensIn'] : null, isset($ai['tokensOut']) ? $ai['tokensOut'] : null, !empty($ai['tools']) ? json_encode($ai['tools']) : null,
+         $asked || !empty($out['escalated']) ? 1 : 0, $ai['latencyMs'] ?? null, $ai['note'] ?? null]);
     return ['id' => last_id(), 'text' => $out['text'], 'link' => $out['article']['link_url'] ?? null, 'callback' => (bool) $out['callback'],
-        'suggestions' => $related, 'hours' => $hours, 'source' => $out['source']];
+        'suggestions' => $related, 'hours' => $hours, 'source' => $out['source'], 'cards' => $out['cards'] ?? [], 'ticketHelp' => (bool) ($out['ticketHelp'] ?? false)];
 }
 // Optional smart answers: Claude, grounded only in the knowledge base. Called
 // over HTTPS with curl so the package needs no Composer dependencies.

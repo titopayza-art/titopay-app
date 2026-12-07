@@ -113,6 +113,10 @@ const INTEGRATION_FIELDS = [
         'googleIssuerId' => ['label' => 'Google Wallet issuer ID', 'placeholder' => '3388000000012345678', 'hint' => 'Google Pay and Wallet Console → Google Wallet API. A long number.'],
         'googleServiceAccount' => ['label' => 'Google service account key (.json)', 'secret' => true, 'file' => '.json', 'max' => 20000, 'hint' => 'Google Cloud → IAM & Admin → Service accounts → Keys → Add key → JSON.'],
     ],
+    // AI Chatbot: Google Gemini (lib/ai.php). Model, limits and the on/off switch are under AI Chatbot.
+    'gemini' => [
+        'apiKey' => ['label' => 'Gemini API key', 'secret' => true, 'max' => 200, 'hint' => 'Google AI Studio, Get API key. Kept encrypted and only ever sent from the server to Google. Turn smart answers on under AI Chatbot.'],
+    ],
     // Sign in with Google, for customer and organiser accounts (never staff).
     'google' => [
         'enabled' => ['label' => 'Sign in with Google', 'options' => ['off' => 'Off', 'on' => 'On: customers and organisers can continue with Google']],

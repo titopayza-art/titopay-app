@@ -603,7 +603,7 @@ route('GET', '/api/me/refunds', function () {
 });
 
 // ============================================================== integrations
-const INTEGRATION_NAMES = ['mail' => 'Email', 'payments' => 'Card payments', 'payouts' => 'Payouts', 'sms' => 'SMS', 'kyc' => 'Identity verification', 'verifynow' => 'VerifyNow', 'google' => 'Sign in with Google', 'wallet' => 'Apple Wallet and Google Wallet', 'whatsapp' => 'WhatsApp tickets'];
+const INTEGRATION_NAMES = ['gemini' => 'Gemini (AI Chatbot)', 'mail' => 'Email', 'payments' => 'Card payments', 'payouts' => 'Payouts', 'sms' => 'SMS', 'kyc' => 'Identity verification', 'verifynow' => 'VerifyNow', 'google' => 'Sign in with Google', 'wallet' => 'Apple Wallet and Google Wallet', 'whatsapp' => 'WhatsApp tickets'];
 function fin_integration(string $group): array
 {
     $form = integration_form($group);
@@ -652,6 +652,11 @@ function fin_integration(string $group): array
             'waiting' => (int) val("SELECT count(*) FROM kyc_checks WHERE status IN ('review','failed','error') AND override IS NULL"),
             'running' => (int) val("SELECT count(*) FROM kyc_checks WHERE status IN ('queued','running','waiting')")];
     }
+    if ($group === 'gemini') {
+        $b = ai_blocked();
+        return ['key' => 'gemini', 'group' => 'gemini', 'label' => 'Gemini (AI Chatbot)', 'provider' => ai_key() !== '' ? 'gemini' : 'none', 'environment' => $b === null ? 'live' : ($b === 'no_key' ? 'not set up' : 'off'),
+            'status' => ai_key() !== '' ? 'active' : 'not set up', 'endpoint' => parse_url(ai_base(), PHP_URL_HOST) . ' (' . ai_model() . ')', 'credentials' => $creds ?: (object) [], 'fields' => $form];
+    }
     if ($group === 'google') {
         $on = google_ready();
         return ['key' => 'google', 'group' => 'google', 'label' => 'Sign in with Google', 'provider' => cfg('google.enabled') === 'on' ? 'google' : 'none', 'environment' => $on ? 'live' : 'not set up',
@@ -677,14 +682,14 @@ route('GET', '/api/admin/integrations', function () {
     adm_admin(); // provider settings are for admins only
     return [
         'defaults' => ['bookingFeeCents' => (int) (settings_all()['fees']['ticketFeeFixedCents'] ?? 1000), 'bookingFeeBps' => (int) (settings_all()['fees']['ticketFeeBps'] ?? 0), 'organiserCommissionBps' => (int) (settings_all()['fees']['organiserCommissionBps'] ?? 500), 'organiserCommissionFixedCents' => (int) (settings_all()['fees']['organiserCommissionFixedCents'] ?? 250)],
-        'integrations' => [fin_integration('payments'), fin_integration('payouts'), fin_integration('mail'), fin_integration('sms'), fin_integration('whatsapp'), fin_integration('google'), fin_integration('kyc'), fin_integration('verifynow'), fin_integration('wallet')],
+        'integrations' => [fin_integration('payments'), fin_integration('payouts'), fin_integration('mail'), fin_integration('sms'), fin_integration('whatsapp'), fin_integration('google'), fin_integration('gemini'), fin_integration('kyc'), fin_integration('verifynow'), fin_integration('wallet')],
     ];
 });
 // Saving needs the admin's own password: these settings move money and send mail as TicketRoom.
 route('PUT', '/api/admin/integrations/:key', function ($a) {
     $u = adm_admin();
     limit('integsave', 20, 3600, $u['id']);
-    $group = ['email' => 'mail', 'payments' => 'payments', 'payouts' => 'payouts', 'sms' => 'sms', 'whatsapp' => 'whatsapp', 'identity' => 'kyc', 'verifynow' => 'verifynow', 'google' => 'google', 'wallet' => 'wallet'][$a['key']] ?? null;
+    $group = ['email' => 'mail', 'payments' => 'payments', 'payouts' => 'payouts', 'sms' => 'sms', 'whatsapp' => 'whatsapp', 'identity' => 'kyc', 'verifynow' => 'verifynow', 'google' => 'google', 'wallet' => 'wallet', 'gemini' => 'gemini'][$a['key']] ?? null;
     if (!$group) throw not_found('Unknown integration.');
     $b = check(body(), ['currentPassword' => R::str(['max' => 200]), 'values' => R::obj([], ['optional' => true]), 'clear' => R::arr(R::str(['max' => 60]), ['optional' => true, 'max' => 20])]);
     if (!verify_secret($b['currentPassword'], (string) val('SELECT password_hash FROM users WHERE id = ?', [$u['id']]))) throw new AppError(401, 'bad_credentials', 'Your password is incorrect.', ['currentPassword' => 'Incorrect.']);
@@ -780,6 +785,7 @@ route('POST', '/api/admin/integrations/:key/health', function ($a) {
     elseif ($key === 'identity') $result = fin_identity_health();
     elseif ($key === 'verifynow') $result = kyc_vn_health();
     elseif ($key === 'wallet') $result = wallet_selftest();
+    elseif ($key === 'gemini') $result = ai_test_connection();
     elseif ($key === 'google') $result = !google_ready() ? ['ok' => false, 'detail' => 'Switch it on and enter the client ID and secret.']
         : (preg_match('/^[\w-]+\.apps\.googleusercontent\.com$/', (string) cfg('google.clientId')) ? ['ok' => true, 'detail' => 'Ready. Make sure ' . google_redirect_uri() . ' is listed under Authorised redirect URIs in Google Cloud.']
         : ['ok' => false, 'detail' => 'That does not look like a Google OAuth client ID (it ends in .apps.googleusercontent.com).']);

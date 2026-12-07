@@ -38,6 +38,7 @@ require TR_APP . '/lib/security.php';
 require TR_APP . '/lib/reports.php';
 require TR_APP . '/lib/analytics.php';
 require TR_APP . '/lib/ticketpdf.php';
+require TR_APP . '/lib/ai.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
@@ -238,7 +239,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 65;
+const SCHEMA_VERSION = 66;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -657,6 +658,25 @@ const UPGRADES = [
             'CREATE TABLE IF NOT EXISTS event_sales_updates (id VARCHAR(64) NOT NULL PRIMARY KEY, event_id VARCHAR(64) NOT NULL, slot BIGINT NOT NULL, sent_at VARCHAR(40) NOT NULL, recipients BIGINT NULL, sold BIGINT NULL, remaining BIGINT NULL, UNIQUE KEY event_sales_updates_slot_uq (event_id, slot)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         ],
     ],
+    // AI Chatbot (Gemini): what each answer used and cost, and when it was handed to the team.
+    66 => [
+        'ALTER TABLE chat_messages ADD COLUMN ai_model TEXT',
+        'ALTER TABLE chat_messages ADD COLUMN tokens_in INTEGER',
+        'ALTER TABLE chat_messages ADD COLUMN tokens_out INTEGER',
+        'ALTER TABLE chat_messages ADD COLUMN ai_tools TEXT',
+        'ALTER TABLE chat_messages ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE chat_messages ADD COLUMN latency_ms INTEGER',
+        'ALTER TABLE chat_messages ADD COLUMN ai_note TEXT',
+        'mysql' => [
+            'ALTER TABLE chat_messages ADD COLUMN ai_model VARCHAR(80) NULL',
+            'ALTER TABLE chat_messages ADD COLUMN tokens_in BIGINT NULL',
+            'ALTER TABLE chat_messages ADD COLUMN tokens_out BIGINT NULL',
+            'ALTER TABLE chat_messages ADD COLUMN ai_tools TEXT NULL',
+            'ALTER TABLE chat_messages ADD COLUMN escalated BIGINT NOT NULL DEFAULT 0',
+            'ALTER TABLE chat_messages ADD COLUMN latency_ms BIGINT NULL',
+            'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
+        ],
+    ],
     // Order emails carry the tickets as a PDF, built when the email is sent.
     65 => [
         'ALTER TABLE message_outbox ADD COLUMN attach_order_id TEXT',
@@ -877,7 +897,8 @@ function jobs(): array
             q('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?', [iso_in(-30 * 86400), iso_in(-30 * 86400)]);
             q('DELETE FROM password_resets WHERE created_at < ?', [iso_in(-7 * 86400)]);
             q('DELETE FROM rate_limits WHERE reset_at < ?', [time() - 3600]);
-            q('DELETE FROM chat_messages WHERE created_at < ?', [iso_in(-90 * 86400)]);
+            // Chat questions and answers are kept as long as AI Chatbot says (90 days unless changed).
+            q('DELETE FROM chat_messages WHERE created_at < ?', [iso_in(-max(7, (int) (setting('ai')['retentionDays'] ?? 90)) * 86400)]);
             outbox_redact();
             limit_light_prune();
             an_prune();
@@ -1019,6 +1040,21 @@ function tr_handle(): void
     // CGI) the reply is sent whole with its length and the connection closed,
     // so the visitor never waits for email to go out.
     $early = function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request');
+    if ($res->stream !== null) {
+        // A streamed answer (the assistant): each piece goes out as it is made.
+        // It runs to the end even if the visitor leaves, so every answer is
+        // recorded and counted against the AI limits.
+        ignore_user_abort(true);
+        while (ob_get_level() > 0) ob_end_clean();
+        if (function_exists('apache_setenv')) @apache_setenv('no-gzip', '1');
+        @ini_set('zlib.output_compression', '0');
+        http_response_code($res->status);
+        foreach ($res->headers as $k => $v) header("$k: $v");
+        try { ($res->stream)(); } catch (Throwable $e) { error_log('[ticketroom] stream: ' . $e->getMessage()); }
+        flush();
+        try { run_due_jobs(); } catch (Throwable $e) { error_log('[ticketroom] jobs: ' . $e->getMessage()); }
+        return;
+    }
     if ($res->file !== null) {
         // A download goes straight out, never through the memory buffer below.
         while (ob_get_level() > 0) ob_end_clean();

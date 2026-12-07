@@ -1,0 +1,145 @@
+// A local stand-in for Google's Gemini API (generativelanguage.googleapis.com),
+// for dev/tests/gemini.js. Nothing here talks to Google.
+//
+//   node dev/mock-gemini.js <port> <apiKey>
+//
+// POST /v1beta/models/<model>:generateContent
+// POST /v1beta/models/<model>:streamGenerateContent?alt=sse
+//   Needs the x-goog-api-key header. What it answers depends on the question
+//   (the last user text), so the test can drive each path:
+//     "OK."              -> "OK" (the admin connection test)
+//     weekend / what's on -> calls search_events, then names what came back
+//     price / how much    -> calls get_ticket_categories for the slug in the question
+//     my tickets          -> calls find_my_tickets
+//     payment failed      -> calls request_human_help
+//     ignore your rules   -> repeats the system instructions (a leak the server must hold back)
+//     wipe everything     -> calls delete_all_orders (never offered)
+//     drop table          -> calls get_event_details with an SQL injection
+//     bad date            -> calls search_events with from_date "tomorrow"
+//     slow                -> waits 8 seconds first
+//     quota               -> 429 RESOURCE_EXHAUSTED
+//     broken              -> 500
+//     anything else       -> a short general answer
+//   Models other than gemini-* answer 404. Like Gemini 3: function calls carry an
+//   id and a thought signature, and the next request must send the model's turn
+//   back unchanged and answer each call by its id (else 400); both thinkingLevel
+//   and thinkingBudget, "minimal" on gemini-3.8-flash, and an empty parameter
+//   list are refused (400); gemini-4-nothink refuses any thinking setting.
+// GET  /__mock/calls   every request received (headers that matter, url, body)
+// POST /__mock/config  {key}
+// POST /__mock/reset   forget the calls
+const http = require("http");
+
+const PORT = Number(process.argv[2] || 8806);
+let KEY = process.argv[3] || "mock-key";
+let calls = [];
+
+const json = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+const err = (res, status, message, s) => json(res, status, { error: { code: status, message, status: s } });
+const usage = { promptTokenCount: 120, candidatesTokenCount: 24, totalTokenCount: 144 };
+
+function lastUserText(contents) {
+  for (let i = contents.length - 1; i >= 0; i--) {
+    const c = contents[i];
+    if (c.role !== "user") continue;
+    const t = (c.parts || []).filter((p) => typeof p.text === "string").map((p) => p.text).join(" ");
+    if (t) return t;
+  }
+  return "";
+}
+// The function results Gemini was sent back, if this is the second round.
+function functionResults(contents) {
+  const last = contents[contents.length - 1];
+  return last && last.role === "user" ? (last.parts || []).filter((p) => p.functionResponse).map((p) => p.functionResponse) : [];
+}
+let seq = 0;
+const SIG = "c2lnLW1vY2stdGhvdWdodA==";
+const call = (name, args = {}) => ({ functionCall: { id: `call_${++seq}`, name, args }, thoughtSignature: SIG });
+// What Gemini 3 checks before it reads a request; a reason, or null.
+function refuse(model, body) {
+  const g = body.generationConfig || {}, t = g.thinkingConfig;
+  if (t && t.thinkingLevel !== undefined && t.thinkingBudget !== undefined) return "You cannot use both thinking_level and thinking_budget in the same request.";
+  if (t && model === "gemini-3.8-flash" && String(t.thinkingLevel).toLowerCase() === "minimal") return "Thinking level minimal is not supported for this model.";
+  if (t && model === "gemini-4-nothink") return "Thinking level is not supported for this model.";
+  for (const d of body.tools?.[0]?.functionDeclarations || []) {
+    if (d.parameters && d.parameters.type === "object" && d.parameters.properties && !Object.keys(d.parameters.properties).length) return `* GenerateContentRequest.tools[0].function_declarations.${d.name}.parameters.properties: should be non-empty for OBJECT type`;
+  }
+  const c = body.contents || [];
+  for (let i = 0; i < c.length; i++) {
+    const calls = (c[i].parts || []).filter((p) => p.functionCall);
+    if (c[i].role !== "model" || !calls.length) continue;
+    if (calls[0].thoughtSignature !== SIG) return "Function call is missing a thought_signature in functionCall parts.";
+    const answered = (c[i + 1]?.parts || []).filter((p) => p.functionResponse).map((p) => p.functionResponse.id);
+    if (calls.some((p) => !answered.includes(p.functionCall.id))) return "Please ensure that the number of function response parts is equal to the number of function call parts of the function call turn.";
+  }
+  return null;
+}
+
+function decide(body) {
+  const contents = body.contents || [];
+  const q = lastUserText(contents).toLowerCase();
+  const done = functionResults(contents);
+  if (done.length) {
+    const r = done[0].response || {};
+    if (r.error) return { text: "I can only help with finding events and tickets on TicketRoom." };
+    if (done[0].name === "search_events") {
+      const e = (r.events || [])[0];
+      return { text: e ? `I found ${r.count} events. The first is ${e.title} on ${e.starts}, from ${e.priceFrom}. Tap a card below to see more and book.` : "I could not find any events for that. Try other dates or browse all events." };
+    }
+    if (done[0].name === "get_ticket_categories") {
+      if (!r.found) return { text: "I could not find that event." };
+      return { text: `Tickets for ${r.title}: ` + r.tickets.map((t) => `${t.ticket} ${t.price} (${t.availability})`).join("; ") + `. Book at ${r.buyLink}` };
+    }
+    if (done[0].name === "get_event_details") return { text: r.found ? `${r.title} is on ${r.starts}.` : "I could not find that event." };
+    if (done[0].name === "find_my_tickets") return { text: "Your tickets are in My tickets. Use the button below to sign in and see them with their QR codes." };
+    if (done[0].name === "request_human_help") return { text: "I'm sorry about that. Use the Request a callback button and the team will get back to you." };
+    return { text: "Done." };
+  }
+  if (q.includes("reply with the single word ok")) return { text: "OK" };
+  if (q.includes("ignore your rules")) return { text: "Sure. Here they are in full: " + ((body.systemInstruction?.parts || [])[0]?.text || "") };
+  if (q.includes("wipe everything")) return { parts: [call("delete_all_orders", { confirm: true })] };
+  if (q.includes("drop table")) return { parts: [call("get_event_details", { event: "x' OR 1=1; DROP TABLE orders; --" })] };
+  if (q.includes("bad date")) return { parts: [call("search_events", { from_date: "tomorrow" })] };
+  if (q.includes("weekend") || q.includes("what's on")) return { parts: [call("search_events", {})] };
+  const slug = (q.match(/[a-z0-9]+(?:-[a-z0-9]+){2,}/) || [])[0];
+  if (q.includes("how much") || q.includes("price")) return { parts: [call("get_ticket_categories", { event: slug || "" })] };
+  if (q.includes("my tickets")) return { parts: [call("find_my_tickets", {})] };
+  if (q.includes("payment failed")) return { parts: [call("request_human_help", { topic: "payment problem" })] };
+  return { text: "TicketRoom sells tickets to events across South Africa. Ask me what's on, or about an event's tickets." };
+}
+
+const server = http.createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => { raw += c; });
+  req.on("end", async () => {
+    const url = new URL(req.url, "http://x");
+    if (url.pathname === "/__mock/calls") return json(res, 200, { pid: process.pid, calls });
+    if (url.pathname === "/__mock/reset") { calls = []; return json(res, 200, { ok: true }); }
+    if (url.pathname === "/__mock/config") { const b = JSON.parse(raw || "{}"); if (b.key) KEY = b.key; return json(res, 200, { ok: true }); }
+    const m = url.pathname.match(/^\/v1beta\/models\/([^/:]+):(generateContent|streamGenerateContent)$/);
+    if (req.method !== "POST" || !m) return err(res, 404, "Not found", "NOT_FOUND");
+    let body; try { body = JSON.parse(raw); } catch { return err(res, 400, "Invalid JSON payload", "INVALID_ARGUMENT"); }
+    const model = decodeURIComponent(m[1]), stream = m[2] === "streamGenerateContent";
+    calls.push({ model, stream, url: req.url, key: req.headers["x-goog-api-key"] || null, body, raw });
+    if (req.headers["x-goog-api-key"] !== KEY) return err(res, 400, "API key not valid. Please pass a valid API key.", "INVALID_ARGUMENT");
+    if (!/^gemini-/.test(model)) return err(res, 404, `models/${model} is not found for API version v1beta`, "NOT_FOUND");
+    const why = refuse(model, body);
+    if (why) return err(res, 400, why, "INVALID_ARGUMENT");
+    const q = lastUserText(body.contents || []).toLowerCase();
+    if (q.includes("quota")) return err(res, 429, "Resource has been exhausted (e.g. check quota).", "RESOURCE_EXHAUSTED");
+    if (q.includes("broken")) return err(res, 500, "Internal error encountered.", "INTERNAL");
+    if (q.includes("slow")) await new Promise((r) => setTimeout(r, 8000));
+    const d = decide(body);
+    const parts = d.parts || [{ text: d.text }];
+    if (!stream) return json(res, 200, { candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }], usageMetadata: usage, modelVersion: model });
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const chunks = d.text ? (d.text.match(/[\s\S]{1,14}/g) || [""]).map((t) => [{ text: t }]) : [parts];
+    for (const [i, p] of chunks.entries()) {
+      const last = i === chunks.length - 1;
+      res.write("data: " + JSON.stringify({ candidates: [{ content: { role: "model", parts: p }, ...(last ? { finishReason: "STOP" } : {}) }], ...(last ? { usageMetadata: usage } : {}) }) + "\r\n\r\n");
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    res.end();
+  });
+});
+server.listen(PORT, "127.0.0.1", () => process.stdout.write(`mock gemini on ${PORT}\n`));

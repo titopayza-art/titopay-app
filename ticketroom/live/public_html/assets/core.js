@@ -1068,6 +1068,59 @@ export function callbackFields(u, topic = "callback", message = "") {
 
 // Help and support: a support headset, in the same line style as the other icons.
 const HEADSET_ICON = '<svg class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h2.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2v-3Z"/><path d="M20 14h-2.5a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1H18a2 2 0 0 0 2-2v-3Z"/><path d="M20 17v1a3 3 0 0 1-3 3h-3"/></svg>';
+// The assistant's words as plain text: no markdown marks, and links only to
+// TicketRoom and Google Maps (anything else stays as text).
+const chatClean = (t) => String(t || "").replace(/^#{1,6}\s*/gm, "").replace(/\*\*|__/g, "").replace(/^\s*[*-]\s+/gm, "• ");
+function chatText(t) {
+  return String(chatClean(t)).split(/(https?:\/\/[^\s<>"')]+)/).map((part, i) => {
+    if (i % 2 === 0) return html`${part}`;
+    const url = part.replace(/[.,;:!?]+$/, ""), rest = part.slice(url.length);
+    let u; try { u = new URL(url); } catch { return html`${part}`; }
+    const own = u.host === location.host || /(^|\.)ticketroom\.co\.za$/.test(u.hostname);
+    const maps = u.hostname === "www.google.com" && u.pathname.startsWith("/maps");
+    if (!own && !maps) return html`${part}`;
+    return html`<a href="${own ? u.pathname + u.search + u.hash : u.href}"${raw(own ? "" : ' target="_blank" rel="noopener"')}>${own ? u.pathname : "Open the map"}</a>${rest}`;
+  });
+}
+// An event the assistant found: drawn from TicketRoom's own data, not from the AI's words.
+const chatCard = (c) => html`<a class="chat-card" href="${c.url}">${c.imageId ? html`<img src="/media/${c.imageId}" alt="" loading="lazy">` : html`<span class="chat-card-ph" aria-hidden="true">${svgIcon("ticket", 20)}</span>`}
+  <span class="cc-body"><strong>${c.title}</strong><span class="tiny muted">${fmtDate(c.startsAt)}${c.city ? ` · ${c.city}` : ""}</span><span class="tiny cc-price">${c.soldOut ? "Sold out" : c.free ? "Free" : c.priceFromCents != null ? `From ${moneyExact(c.priceFromCents)}` : "Details"}</span></span></a>`;
+// Sends a question. With stream, the answer comes as server-sent events
+// (pieces of text, then the whole answer); otherwise as one JSON answer.
+async function chatAsk(body, onDelta) {
+  if (!csrfToken) await me();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 60000);
+  try {
+    let res;
+    try {
+      res = await fetch("/api/site/chat", { method: "POST", credentials: "same-origin", signal: ctl.signal,
+        headers: { "content-type": "application/json", accept: "text/event-stream, application/json", ...(csrfToken ? { "x-csrf-token": csrfToken } : {}) }, body: JSON.stringify(body) });
+    } catch (err) { throw new ApiError(0, { error: { code: "network", message: err.name === "AbortError" ? "The assistant took too long to answer." : "You appear to be offline." } }); }
+    if (!(res.headers.get("content-type") || "").includes("text/event-stream")) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok) { if (res.status === 403 && data?.error?.code === "csrf_failed") { meCache = undefined; csrfToken = null; } throw new ApiError(res.status, data); }
+      return data;
+    }
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = "", done = null, failed = null;
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = (block.match(/^event: (.*)$/m) || [])[1], data = (block.match(/^data: (.*)$/m) || [])[1];
+        if (!data) continue;
+        let d; try { d = JSON.parse(data); } catch { continue; }
+        if (ev === "delta" && typeof d.text === "string") onDelta(d.text); else if (ev === "done") done = d; else if (ev === "error") failed = d;
+      }
+    }
+    if (done) return done;
+    throw new ApiError(500, { error: { message: failed?.message || "The assistant could not answer just now." } });
+  } finally { clearTimeout(timer); }
+}
 function chatWidget(s) {
   const KEY = "tr_chat_v1";
   let state; try { state = JSON.parse(store.get(KEY) || "null"); } catch { state = null; }
@@ -1078,18 +1131,22 @@ function chatWidget(s) {
   render(fab, html`${raw(HEADSET_ICON)}<span>Help</span>`);
   const panel = document.createElement("section");
   panel.className = "chat-panel"; panel.id = "chat-panel"; panel.hidden = true; panel.setAttribute("aria-label", "Help and support");
-  const starters = ["Where are my tickets?", "How do I list a free event?", "What are your fees?", "How do refunds work?"];
+  const smart = !!s.chatbot.smart;
+  const starters = smart ? ["What's on this weekend?", "Find comedy shows near me", "Where are my tickets?", "How do refunds work?"]
+    : ["Where are my tickets?", "How do I list a free event?", "What are your fees?", "How do refunds work?"];
   render(panel, html`<header><span class="chat-head">${raw(HEADSET_ICON)}<div><strong>Help and support</strong><span class="tiny" data-status>${hoursText(s.hours)}</span></div></span><button class="icon-btn" data-x aria-label="Close chat">×</button></header>
     <div class="chat-log" aria-live="polite"></div>
     <div class="chat-starters">${starters.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>
     <form class="chat-form"><label class="sr-only" for="chat-in">Your question</label><input id="chat-in" maxlength="500" autocomplete="off" placeholder="Ask a question…"><button class="btn btn-primary btn-sm">Send</button></form>
-    <footer class="tiny"><button class="btn-link" data-cb>Request a callback</button> · <a href="/contact">Contact form</a></footer>`);
+    <footer class="tiny">${smart ? html`<span class="chat-note">AI answers can make mistakes. Never share passwords or card numbers.</span>` : ""}<button class="btn-link" data-cb>Request a callback</button> · <a href="/contact">Contact form</a></footer>`);
   document.body.append(fab, panel);
   const log = $(".chat-log", panel);
   const bubble = (m) => {
     const el = document.createElement("div");
     el.className = `msg ${m.role}`;
-    render(el, html`<p>${m.text}</p>${m.link ? html`<a class="small" href="${m.link}">Open this page ${svgIcon("arrow", 14)}</a>` : ""}
+    render(el, html`<p>${chatText(m.text)}</p>${m.link ? html`<a class="small" href="${m.link}">Open this page ${svgIcon("arrow", 14)}</a>` : ""}
+      ${m.cards?.length ? html`<div class="chat-cards">${m.cards.map(chatCard)}</div>` : ""}
+      ${m.ticketHelp ? html`<div class="chat-secure"><p class="small mb-0"><strong>Your tickets</strong><br>For your privacy the assistant cannot see orders or tickets. Sign in with the email you used at checkout to see them, each with its QR code. Your confirmation email also has them as a PDF.</p><a class="btn btn-primary btn-sm" href="/account">Open My tickets</a></div>` : ""}
       ${m.callback ? html`<button class="btn btn-dark btn-sm" data-cbq>Request a callback</button>` : ""}
       ${m.suggestions?.length ? html`<div class="chips">${m.suggestions.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>` : ""}
       ${m.id && m.helpful === undefined ? html`<div class="fb tiny">Helpful? <button class="btn-link" data-fb="1">Yes</button> <button class="btn-link" data-fb="0">No</button></div>` : ""}`);
@@ -1118,14 +1175,22 @@ function chatWidget(s) {
     $(".chat-starters", panel).hidden = true;
     const history = state.log.slice(-8).map((m) => ({ role: m.role, text: m.text.slice(0, 2000) }));
     const mine = { role: "user", text: q }; state.log.push(mine); bubble(mine);
-    const typing = document.createElement("div"); typing.className = "msg assistant typing"; typing.textContent = "…"; log.append(typing);
+    const typing = document.createElement("div"); typing.className = "msg assistant typing"; typing.setAttribute("aria-label", "The assistant is typing");
+    render(typing, html`<span></span><span></span><span></span>`); log.append(typing); log.scrollTop = log.scrollHeight;
+    // A streamed answer shows as it is written; the finished answer replaces it.
+    let live = null, sofar = "";
+    const onDelta = (t) => {
+      sofar += t;
+      if (!live) { live = document.createElement("div"); live.className = "msg assistant"; live.setAttribute("aria-busy", "true"); typing.replaceWith(live); }
+      render(live, html`<p>${chatText(sofar)}</p>`); log.scrollTop = log.scrollHeight;
+    };
     try {
-      const r = await post("/api/site/chat", { message: q, conversation: state.conversation, history });
-      const m = { role: "assistant", id: r.id, text: r.text, link: r.link, callback: r.callback, suggestions: r.suggestions };
-      state.log.push(m); typing.remove(); bubble(m);
+      const r = await chatAsk({ message: q, conversation: state.conversation, history, stream: smart }, onDelta);
+      const m = { role: "assistant", id: r.id, text: r.text, link: r.link, callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp };
+      state.log.push(m); typing.remove(); live?.remove(); bubble(m);
       if (r.hours) $("[data-status]", panel).textContent = hoursText(r.hours);
     } catch (err) {
-      typing.remove();
+      typing.remove(); live?.remove();
       bubble({ role: "assistant", text: err.status === 429 ? "You're sending messages quickly. Please wait a moment and try again." : `${err.message} You can ask us to call you instead, and we'll get back to you within ${s.support.responseTime}.`, callback: true });
     } finally { busy = false; save(); }
   };
@@ -1680,6 +1745,7 @@ const ICONS = {
   external: '<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   arrow: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 6v12" stroke-dasharray="2 2"/>',
   backspace: '<path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="m12 9 6 6M18 9l-6 6"/>',
   more: '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',

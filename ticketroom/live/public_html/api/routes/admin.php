@@ -895,9 +895,12 @@ route('PATCH', '/api/admin/kb/:id', function ($a) {
 route('GET', '/api/admin/chats', function () {
     adm_any();
     $unanswered = qs('filter') === 'unanswered' ? 1 : 0;
-    $chats = rows("SELECT c.id, c.question, c.answer, c.source, c.helpful, c.created_at, k.question AS matched
+    $handed = qs('filter') === 'escalated' ? 1 : 0;
+    $chats = rows("SELECT c.id, c.question, c.answer, c.source, c.helpful, c.created_at, c.ai_model, c.ai_tools, c.ai_note, c.escalated, c.tokens_in, c.tokens_out, k.question AS matched
                      FROM chat_messages c LEFT JOIN kb_articles k ON k.id = c.article_id
-                    WHERE (? = 0 OR c.source = 'fallback' OR c.helpful = 0) ORDER BY c.id DESC LIMIT 200", [$unanswered]);
+                    WHERE (? = 0 OR c.source = 'fallback' OR c.helpful = 0) AND (? = 0 OR c.escalated = 1) ORDER BY c.id DESC LIMIT 200", [$unanswered, $handed]);
+    foreach ($chats as &$c) $c['ai_tools'] = $c['ai_tools'] ? (json_decode((string) $c['ai_tools'], true) ?: []) : [];
+    unset($c);
     $stats = row("SELECT count(*) AS total, COALESCE(SUM(source = 'ai'),0) AS ai, COALESCE(SUM(source = 'fallback'),0) AS unanswered,
                          COALESCE(SUM(helpful = 1),0) AS helpful, COALESCE(SUM(helpful = 0),0) AS unhelpful
                     FROM chat_messages WHERE created_at > ?", [iso_in(-30 * 86400)]);
@@ -1080,4 +1083,35 @@ route('POST', '/api/admin/qr', function () {
     $b = check(body(), ['text' => R::text(['max' => 1200]), 'dark' => R::str(['optional' => true, 'max' => 7]),
         'light' => R::str(['optional' => true, 'max' => 7]), 'ecc' => R::oneOf(['M', 'Q', 'H'], ['optional' => true, 'fallback' => 'M'])]);
     return ['svg' => qr_for_people($b['text'], $b)];
+});
+
+// ---- AI Chatbot (Gemini): status, usage, settings, connection test and the emergency stop.
+route('GET', '/api/admin/ai', function () {
+    adm_any();
+    return ['settings' => settings_all(true)['ai'], 'report' => ai_report()];
+});
+route('POST', '/api/admin/ai/test', function () {
+    $u = adm_admin();
+    limit('aitest', 10, 600, $u['id']);
+    $r = ai_test_connection();
+    audit('ai.connection_tested', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'ai', 'details' => ['ok' => $r['ok'], 'model' => ai_model()]]);
+    return $r;
+});
+// Any admin or support person can stop every AI answer at once; only an admin turns it back on.
+function adm_ai_stop(array $u, bool $stop): array
+{
+    $cur = settings_all(true)['ai'];
+    $next = array_merge($cur, ['stopped' => $stop, 'stoppedAt' => $stop ? now_iso() : null, 'stoppedBy' => $stop ? $u['fullName'] : null]);
+    q('INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at',
+        ['ai', json_encode($next, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $u['id'], now_iso()]);
+    audit($stop ? 'ai.emergency_stop' : 'ai.restarted', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'ai']);
+    return settings_all(true)['ai'];
+}
+route('POST', '/api/admin/ai/stop', function () {
+    $u = require_role('admin', 'support');
+    return ['settings' => adm_ai_stop($u, true)];
+});
+route('POST', '/api/admin/ai/start', function () {
+    $u = adm_admin();
+    return ['settings' => adm_ai_stop($u, false)];
 });

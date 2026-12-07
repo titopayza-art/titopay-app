@@ -64,7 +64,7 @@ function cfg(?string $key = null, $default = null)
     $c = $GLOBALS['TR_CONFIG'] ?? [];
     if ($key === null) return $c;
     // Email, payment and SMS settings saved in the admin portal win over config.php.
-    if (preg_match('/^(mail|payments|payouts|sms|whatsapp|turnstile|kyc|google|verifynow|wallet)\.(\w+)$/', $key, $m) && function_exists('integration_value') && isset(INTEGRATION_FIELDS[$m[1]][$m[2]])) {
+    if (preg_match('/^(mail|payments|payouts|sms|whatsapp|turnstile|kyc|google|verifynow|wallet|gemini)\.(\w+)$/', $key, $m) && function_exists('integration_value') && isset(INTEGRATION_FIELDS[$m[1]][$m[2]])) {
         $v = integration_value($m[1], $m[2]);
         if ($v !== null) return $v;
     }
@@ -239,7 +239,7 @@ function is_https(): bool
 
 final class Response
 {
-    public function __construct(public $data, public int $status = 200, public array $headers = [], public bool $raw = false, public ?string $file = null) {}
+    public function __construct(public $data, public int $status = 200, public array $headers = [], public bool $raw = false, public ?string $file = null, public ?Closure $stream = null) {}
 }
 function json_out($data, int $status = 200): Response { return new Response($data, $status); }
 // A file sent as a download, straight from disk (database backups).

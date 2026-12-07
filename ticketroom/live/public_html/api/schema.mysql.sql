@@ -1062,6 +1062,13 @@ CREATE TABLE chat_messages (
   article_id VARCHAR(191),
   helpful BIGINT,
   created_at VARCHAR(40) NOT NULL,
+  ai_model MEDIUMTEXT,
+  tokens_in BIGINT,
+  tokens_out BIGINT,
+  ai_tools MEDIUMTEXT,
+  escalated BIGINT NOT NULL DEFAULT 0,
+  latency_ms BIGINT,
+  ai_note MEDIUMTEXT,
   PRIMARY KEY (id),
   FOREIGN KEY (article_id) REFERENCES kb_articles (id) ON DELETE SET NULL,
   CHECK (source IN ('kb','ai','fallback'))
