@@ -102,6 +102,24 @@ function set_consent(string $userId, ?string $orgId, string $channel, bool $gran
        ON CONFLICT (user_id, COALESCE(organiser_id, ''), channel) DO UPDATE SET granted = excluded.granted, source = excluded.source, updated_at = excluded.updated_at",
         [uuid(), $userId, $orgId, $channel, $granted ? 1 : 0, $source, $now]);
     q('INSERT INTO consent_log (user_id, organiser_id, channel, granted, source, occurred_at) VALUES (?,?,?,?,?,?)', [$userId, $orgId, $channel, $granted ? 1 : 0, $source, $now]);
+    // TicketRoom's own email list (Admin portal, Subscribers) follows the person's choice.
+    if ($orgId === null && $channel === 'email') newsletter_follow_consent($userId, $granted, $source);
+}
+// Yes to TicketRoom emails (at checkout, sign-up or in account settings) puts
+// the address on the Subscribers list; no takes it off.
+function newsletter_follow_consent(string $userId, bool $granted, string $source): void
+{
+    $email = strtolower((string) val('SELECT email FROM users WHERE id = ?', [$userId]));
+    if ($email === '' || str_ends_with($email, '@deleted.ticketroom.invalid')) return;
+    $row = row('SELECT id, status FROM newsletter_subscribers WHERE lower(email) = ?', [$email]);
+    $now = now_iso();
+    $from = substr(explode(':', $source)[0], 0, 40);
+    if ($granted) {
+        if (!$row) insert('newsletter_subscribers', ['id' => uuid(), 'email' => $email, 'status' => 'subscribed', 'source' => $from, 'created_at' => $now, 'updated_at' => $now, 'confirmed_at' => $now]);
+        elseif ($row['status'] !== 'subscribed') q("UPDATE newsletter_subscribers SET status = 'subscribed', source = ?, confirmed_at = ?, unsubscribed_at = NULL, updated_at = ? WHERE id = ?", [$from, $now, $now, $row['id']]);
+    } elseif ($row && $row['status'] !== 'unsubscribed') {
+        q("UPDATE newsletter_subscribers SET status = 'unsubscribed', unsubscribed_at = ?, updated_at = ? WHERE id = ?", [$now, $now, $row['id']]);
+    }
 }
 function consents_for(string $userId): array
 {
@@ -463,6 +481,8 @@ function create_order(array $user, array $in): array
         addons_hold($order, $qt['addonLines']);
         seats_hold($order, $qt['lines'], $in['seats'] ?? []);
         foreach (['email', 'sms'] as $ch) if (!empty($in['marketingOptIn'][$ch])) set_consent($user['id'], $event['organiser_id'], $ch, true, "checkout:{$order['reference']}");
+        // TicketRoom's own emails about other events (its Subscribers list).
+        if (!empty($in['marketingOptIn']['ticketroom'])) set_consent($user['id'], null, 'email', true, "checkout:{$order['reference']}");
         // Free orders are done now; paid ones wait for the provider to confirm payment.
         if ((int) $order['total_cents'] === 0) $order = fulfil_order($order['id'])['order'];
         audit('order.created', ['actor' => $user, 'entityType' => 'order', 'entityId' => $order['id'], 'organiserId' => $event['organiser_id'], 'details' => ['reference' => $order['reference'], 'total' => $order['total_cents']]]);

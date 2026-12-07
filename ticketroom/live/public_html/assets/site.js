@@ -867,9 +867,10 @@ async function eventPage(slug, opts = {}) {
           <label class="check"><input type="radio" name="paymentMethod" value="card" checked><span>Card, EFT or instant EFT</span></label>
           ${pm.titopayAvailable ? (titopay ? html`<label class="check"><input type="radio" name="paymentMethod" value="titopay_wallet"><span>TitoPay wallet <span class="muted small">${titopay.display_handle}</span></span></label>`
             : html`<p class="small mb-0">Have a TitoPay wallet? <a href="/account#/payment-methods">Link it</a> to pay in one tap.</p>`) : ""}</fieldset>` : ""}
-        <fieldset class="stack card flat"><legend class="label">Hear from ${e.organiser_name}? <span class="muted">(optional)</span></legend>
-          <label class="check"><input type="checkbox" name="mEmail"><span>Email me about their future events</span></label>
-          <label class="check"><input type="checkbox" name="mSms"><span>SMS me about their future events</span></label>
+        <fieldset class="stack card flat"><legend class="label">Stay in the loop <span class="muted">(optional)</span></legend>
+          <label class="check"><input type="checkbox" name="mEmail"><span>Email me about future events from ${e.organiser_name}</span></label>
+          <label class="check"><input type="checkbox" name="mSms"><span>SMS me about future events from ${e.organiser_name}</span></label>
+          <label class="check"><input type="checkbox" name="mTr"><span>Email me about other great events on TicketRoom</span></label>
           <span class="tiny muted">Unsubscribe any time. We never sell your details.</span></fieldset>
         ${cfg.paymentsTest && quote.totalCents > 0 ? html`<p class="callout warn mb-0"><strong>Test mode.</strong> Payments are being tested, so no real money moves and tickets are marked TEST. They will not get you in.</p>` : ""}
         <p class="callout warn mb-0" id="pay-wait" role="status" hidden></p>
@@ -893,7 +894,7 @@ async function eventPage(slug, opts = {}) {
         eventSlug: slug, items: selection(), addons: addonSel(), seats: seatSel(), whatsapp: !!v.whatsapp, promoCode: quote.promoCode || undefined, ref: ref || sessionStorage.getItem(`tr_ref_${slug}`) || undefined,
         retailPartnerRef: new URLSearchParams(location.search).get("retailer") || sessionStorage.getItem(`tr_retail_${slug}`) || undefined,
         ...(queueToken ? { presaleQueueToken: queueToken } : {}),
-        buyerPhone: v.buyerPhone, marketingOptIn: { email: !!v.mEmail, sms: !!v.mSms }, idempotencyKey: key, paymentMethod: v.paymentMethod || "card",
+        buyerPhone: v.buyerPhone, marketingOptIn: { email: !!v.mEmail, sms: !!v.mSms, ticketroom: !!v.mTr }, idempotencyKey: key, paymentMethod: v.paymentMethod || "card",
         attendees: guestSlots.map((t, i) => ({ ticketTypeId: t.id, fullName: String(v[`a${i}n`] || "").trim(), email: String(v[`a${i}e`] || "").trim() || undefined })).filter((a) => a.fullName || a.email),
         ...(u ? {} : { guest: { fullName: v.gName, email: v.gEmail, ...(v.buyerPhone ? { phone: v.buyerPhone } : {}) } }),
       };

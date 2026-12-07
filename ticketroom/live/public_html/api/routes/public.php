@@ -308,7 +308,7 @@ route('POST', '/api/public/orders', function () {
         'eventSlug' => R::str(['max' => 120]), 'items' => items_rule(), 'promoCode' => R::str(['optional' => true, 'max' => 40]),
         'addons' => addons_rule(), 'seats' => seats_rule(), 'whatsapp' => R::bool(['optional' => true]), 'attendees' => attendees_rule(),
         'ref' => R::str(['optional' => true, 'max' => 40, 'pattern' => '/^[A-Za-z0-9_-]+$/']), 'buyerPhone' => R::phone(['optional' => true]),
-        'marketingOptIn' => R::obj(['email' => R::bool(), 'sms' => R::bool()], ['optional' => true]), 'idempotencyKey' => R::idemKey(),
+        'marketingOptIn' => R::obj(['email' => R::bool(), 'sms' => R::bool(), 'ticketroom' => R::bool(['optional' => true])], ['optional' => true]), 'idempotencyKey' => R::idemKey(),
         'paymentMethod' => R::oneOf(['card', 'titopay_wallet'], ['optional' => true, 'fallback' => 'card']),
         'guest' => R::obj(['fullName' => R::str(['min' => 2, 'max' => 120]), 'email' => R::email(), 'phone' => R::phone(['optional' => true])], ['optional' => true]),
         'waitlistOffer' => R::str(['optional' => true, 'max' => 100]),
