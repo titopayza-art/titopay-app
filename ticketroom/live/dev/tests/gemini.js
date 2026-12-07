@@ -1,7 +1,8 @@
 // AI Chatbot with Gemini, GM1-GM10, against a harness instance and the local
 // mock Gemini (dev/mock-gemini.js, started here). Nothing reaches Google.
 //
-//   GM1  off by default: no question reaches Gemini, the knowledge base answers
+//   GM1  off by default: no question reaches Gemini, the knowledge base answers;
+//        greetings, thanks and goodbyes get a friendly reply, never "not understood"
 //   GM2  the API key is saved under Integrations (encrypted, never shown again),
 //        sent only in the x-goog-api-key header; Test connection; a wrong key
 //        and an unknown model are reported plainly; Gemini 3 request settings
@@ -116,6 +117,17 @@ async function main() {
     assert((await calls()).length === 0, "the mock was called");
     const row = lastRow();
     assert(row.ai_model === null && Number(row.escalated) === 0, js(row));
+    for (const [msg, want] of [["Hello", /^Hi there/], ["Howzit 👋", /^Hi there/], ["Hi, how are you?", /thanks for asking/], ["Thanks so much", /You're welcome/], ["Ngiyabonga", /You're welcome/], ["Bye", /Thanks for chatting/], ["Are you a bot?", /virtual assistant/]]) {
+      const h = await chat(v, msg);
+      const r2 = lastRow();
+      assert(want.test(h.text) && h.source === "kb" && r2.source === "kb" && Number(r2.escalated) === 0 && !/understood|didn't quite get/.test(h.text), `${msg}: ${js(h)}`);
+    }
+    const hi = await chat(v, "Hello");
+    assert(hi.callback === false && hi.suggestions.includes("Where are my tickets?"), "greeting topics: " + js(hi.suggestions));
+    const lost = await chat(v, "purple monkey dishwasher");
+    assert(lost.source === "fallback" && lost.suggestions.length === 3 && lost.callback === true, "fallback offers topics: " + js(lost));
+    const mixed = await chat(v, "Hi, where are my tickets?");
+    assert(!/^Hi there/.test(mixed.text) && mixed.source === "kb", "a greeting with a question is answered as a question: " + mixed.text);
   });
 
   await test("GM2 key under Integrations, header only, Test connection, wrong key and model, admins only", async () => {
@@ -206,6 +218,10 @@ async function main() {
   await test("GM4 tickets already bought open the secure panel; payment trouble goes to the team", async () => {
     freshLimits();
     const v = await visitor();
+    const before0 = (await calls()).length;
+    const hi = await chat(v, "Hello");
+    const ty = (await streamChat(v, "thanks")).events.at(-1).data; // streamed: straight to "done"
+    assert(/^Hi there/.test(hi.text) && hi.suggestions.includes("What's on this weekend?") && /You're welcome/.test(ty.text) && (await calls()).length === before0, "small talk used Gemini");
     const t = await chat(v, "Where are my tickets?");
     assert(t.source === "ai" && t.ticketHelp === true && t.callback === false && Number(lastRow().escalated) === 0, js(t));
     assert(!t.suggestions.some((x) => /^where are my tickets\??$/i.test(x)), "suggested the question just asked: " + js(t.suggestions));

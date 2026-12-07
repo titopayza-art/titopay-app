@@ -219,6 +219,37 @@ function assistant_hours_line(array $h): string
     if ($h['openNow']) return 'Our team is in the office now, so we may get to you sooner.';
     return 'Our office is closed right now' . ($h['holiday'] ? " for {$h['holiday']}" : '') . '. We work Monday to Friday, 9am to 5pm, and will pick it up on the next working day.';
 }
+// Greetings, thanks, goodbyes and "are you a bot": a friendly reply straight
+// away (with or without Gemini, so they never use AI quota). Only when the whole
+// message is small talk; "Hi, where are my tickets?" is answered as a question.
+function assistant_small_talk(string $question, bool $smart): ?array
+{
+    $t = trim(preg_replace('/\s+/u', ' ', preg_replace("/[^\\p{L}\\p{N}\\s']+/u", ' ', mb_strtolower($question))));
+    if ($t === '' || mb_strlen($t) > 60) return null;
+    $who = '(?: (?:there|team|ticketroom|all|everyone|guys|bot|assistant))*';
+    $topics = $smart ? ["What's on this weekend?", 'Where are my tickets?', 'How do refunds work?'] : ['Where are my tickets?', 'How do refunds work?', 'How do I list a free event?'];
+    $say = fn(string $text, array $sugg = [], bool $callback = false) => ['source' => 'kb', 'text' => $text, 'callback' => $callback, 'suggestions' => $sugg];
+    $hi = "(?:hi|hello|hey|hiya|hallo|howzit|heita|sho|yebo|sawubona|molo|dumela|dumelang|avuxeni|ndaa|lotjhani|hola|yo|greetings|good (?:morning|afternoon|evening|day)|morning|afternoon|evening)";
+    if (preg_match("/^(?:$hi$who )?(?:how are you|how r u|how are u|hows it going|how is it going|how are things|how do you do|how's it going|how's things|hoe gaan dit|unjani|kunjani|o kae)(?: doing| today| there)*$/u", $t)) {
+        return $say("I'm good, thanks for asking. How can I help with tickets or events today?", $topics);
+    }
+    if (preg_match("/^(?:$hi$who ?)+$/u", $t)) {
+        return $say('Hi there. I can help you find events and tickets, sort out tickets you have bought, or list your own event. What would you like to do?', $topics);
+    }
+    if (preg_match("/^(?:(?:ok|okay|great|cool|awesome|perfect|nice|alright) )?(?:thanks|thank you|thank u|thanx|thx|ty|shot|sharp|cheers|dankie|baie dankie|ngiyabonga|ngiyathokoza|enkosi|ke a leboha|ke a leboga|siyabonga)(?: so much| a lot| very much| for (?:the|your) help| again| bru| man)*$/u", $t)) {
+        return $say("You're welcome. Is there anything else I can help with?");
+    }
+    if (preg_match('/^(?:(?:ok|okay|thanks|cheers) )?(?:bye|goodbye|good bye|bye bye|see you|see ya|later|good night|night|totsiens|sala kahle|hamba kahle)(?: now| then| for now)*$/u', $t)) {
+        return $say('Thanks for chatting. Enjoy your event, and come back any time.');
+    }
+    if (preg_match('/^(?:ok|okay|k|cool|great|nice|alright|all right|got it|perfect|awesome|sure|noted)$/u', $t)) {
+        return $say('Great. Is there anything else I can help with?', $topics);
+    }
+    if (preg_match('/^(?:who are you|what are you|are you (?:a |an )?(?:bot|robot|human|real|real person|person|ai|machine)|is this (?:a |an )?(?:bot|human|real person|person|ai))$/u', $t)) {
+        return $say("I'm TicketRoom's virtual assistant. I can answer questions about tickets, events and listing an event. If you'd like a person from our team, tap Request a callback.", $topics, true);
+    }
+    return null;
+}
 function assistant_reply(string $question, array $history, string $conversation, ?callable $onText = null): array
 {
     $cfg = settings_all();
@@ -228,8 +259,11 @@ function assistant_reply(string $question, array $history, string $conversation,
     $top = $ranked[0] ?? null;
     $out = null;
     $ai = null;
-    $asked = (bool) preg_match('/\b(call ?back|call me|phone me|speak to|talk to|human|real person|agent|consultant|complain|complaint|escalate)\b/i', $question);
-    if ($asked) {
+    $chat = assistant_small_talk($question, $cfg['chatbot']['enabled'] && ai_blocked($cfg['ai']) === null);
+    $asked = !$chat && (bool) preg_match('/\b(call ?back|call me|phone me|speak to|talk to|human|real person|agent|consultant|complain|complaint|escalate)\b/i', $question);
+    if ($chat) {
+        $out = $chat;
+    } elseif ($asked) {
         $out = ['source' => 'kb', 'text' => "Of course. Use the contact form to request a callback and our team will get back to you within {$cfg['support']['responseTime']}. " . assistant_hours_line($hours) . " We'll email you a case reference.", 'callback' => true];
     } elseif (ai_blocked($cfg['ai']) === null) {
         // Gemini (AI Chatbot). If it fails, the knowledge base answers and the reason is kept.
@@ -245,7 +279,8 @@ function assistant_reply(string $question, array $history, string $conversation,
             $out = ['source' => 'kb', 'text' => $top['article']['answer'], 'article' => $top['article'],
                 'callback' => (bool) preg_match('/\b(paid but|charged|deducted|refund|fraud|scam|stolen|hacked|wrong amount|double)\b/i', $question) || stripos($top['article']['answer'], 'callback') !== false];
         } else {
-            $out = ['source' => 'fallback', 'text' => "I'm not sure I understood that. Could you rephrase it? If it's about an order or account, use the contact form to request a callback. We'll email you a case reference and our team will respond within {$cfg['support']['responseTime']}.", 'callback' => true];
+            $out = ['source' => 'fallback', 'text' => "Sorry, I didn't quite get that. Could you say it another way, or pick one of these topics? If it's about an order or account, request a callback and our team will get back to you within {$cfg['support']['responseTime']}.", 'callback' => true,
+                'suggestions' => ['Where are my tickets?', 'How do refunds work?', 'How do I list a free event?']];
         }
     }
     $articleId = $out['article']['id'] ?? null;
@@ -258,6 +293,7 @@ function assistant_reply(string $question, array $history, string $conversation,
         [$conversation, mb_substr(ai_redact($question), 0, 500), mb_substr($out['text'], 0, 2000), $out['source'], $articleId, now_iso(), $ai['model'] ?? null,
          isset($ai['tokensIn']) ? $ai['tokensIn'] : null, isset($ai['tokensOut']) ? $ai['tokensOut'] : null, !empty($ai['tools']) ? json_encode($ai['tools']) : null,
          $asked || !empty($out['escalated']) ? 1 : 0, $ai['latencyMs'] ?? null, $ai['note'] ?? null]);
+    if ($chat || (!$related && !empty($out['suggestions']))) $related = $out['suggestions'] ?? [];
     return ['id' => last_id(), 'text' => $out['text'], 'link' => $out['article']['link_url'] ?? null, 'callback' => (bool) $out['callback'],
         'suggestions' => $related, 'hours' => $hours, 'source' => $out['source'], 'cards' => $out['cards'] ?? [], 'ticketHelp' => (bool) ($out['ticketHelp'] ?? false)];
 }
