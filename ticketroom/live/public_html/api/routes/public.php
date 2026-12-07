@@ -141,6 +141,11 @@ route('GET', '/api/public/events/:slug/seats', function ($a) {
     return ['sections' => seat_map($ev['id']), 'layout' => seat_layout($ev['id'])];
 });
 
+// A page view on the public site (lib/analytics.php). Always answers the same way.
+route('POST', '/api/t', function () {
+    try { an_record(body()); } catch (Throwable $e) { /* counting never gets in a visitor's way */ }
+    return ['ok' => true];
+});
 route('POST', '/api/public/events/:slug/view', function ($a) {
     $u = user();
     if (!$u || account_type($u) !== 'customer') return ['saved' => false];

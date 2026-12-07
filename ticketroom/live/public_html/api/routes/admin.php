@@ -60,6 +60,7 @@ route('GET', '/api/admin/dashboard', function () {
         'webhook_problems' => (int) val("SELECT count(*) FROM webhook_events WHERE status IN ('failed','rejected') AND received_at > ?", [iso_in(-7 * 86400)]),
         'recon_exceptions' => (int) val('SELECT count(*) FROM recon_items WHERE resolved = 0'),
         'support_open' => (int) val("SELECT count(*) FROM support_cases WHERE status IN ('open','in_progress')"),
+        'poster_changes' => (int) val("SELECT count(*) FROM event_poster_changes WHERE status = 'new'"),
         'unfulfilled' => (int) val("SELECT count(*) FROM orders WHERE status = 'paid_unfulfilled'"),
         'messages_failed' => (int) val("SELECT count(*) FROM message_outbox WHERE status = 'failed'"),
         'stale_payments' => (int) val("SELECT count(*) FROM payments WHERE status = 'pending' AND created_at < ?", [iso_in(-3600)]),
@@ -890,6 +891,41 @@ route('GET', '/api/admin/outbox', function () {
 });
 
 // ============================================================== subscribers (TicketRoom updates)
+// Posters changed on live events: staff look, then mark them fine or put the old one back.
+route('GET', '/api/admin/poster-changes', function () {
+    adm_admin_or_support();
+    $list = rows("SELECT c.id, c.status, c.old_upload_id, c.new_upload_id, c.created_at, c.reviewed_at, e.id AS event_id, e.title, e.slug, e.image_upload_id AS current_upload_id, o.name AS organiser,
+                         u.full_name AS changed_by, r.full_name AS reviewed_by
+                    FROM event_poster_changes c JOIN events e ON e.id = c.event_id JOIN organisers o ON o.id = c.organiser_id
+                    LEFT JOIN users u ON u.id = c.changed_by LEFT JOIN users r ON r.id = c.reviewed_by
+                   ORDER BY CASE WHEN c.status = 'new' THEN 0 ELSE 1 END, c.created_at DESC LIMIT 100");
+    return ['changes' => $list];
+});
+route('POST', '/api/admin/poster-changes/:id/:decision', function ($a) {
+    $u = adm_admin_or_support();
+    if (!in_array($a['decision'], ['ok', 'revert'], true)) throw not_found('Unknown decision.');
+    $c = row("SELECT * FROM event_poster_changes WHERE id = ?", [$a['id']]);
+    if (!$c) throw not_found('Poster change not found.');
+    if ($c['status'] !== 'new') throw conflict('This poster change has already been dealt with.', 'already_reviewed');
+    $event = row('SELECT * FROM events WHERE id = ?', [$c['event_id']]);
+    if ($a['decision'] === 'revert' && $event['image_upload_id'] !== $c['new_upload_id']) throw conflict('The organiser has changed the poster again since. Check the newer change instead.', 'poster_changed_again');
+    tx(function () use ($a, $c, $u) {
+        if ($a['decision'] === 'revert') q('UPDATE events SET image_upload_id = ?, updated_at = ? WHERE id = ? AND image_upload_id = ?', [$c['old_upload_id'], now_iso(), $c['event_id'], $c['new_upload_id']]);
+        q("UPDATE event_poster_changes SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'new'", [$a['decision'] === 'revert' ? 'reverted' : 'ok', $u['id'], now_iso(), $c['id']]);
+    });
+    audit($a['decision'] === 'revert' ? 'event.poster_reverted' : 'event.poster_checked', ['actor' => $u, 'entityType' => 'event', 'entityId' => $c['event_id'], 'organiserId' => $c['organiser_id'], 'details' => ['change' => $c['id']]]);
+    if ($a['decision'] === 'revert') {
+        $people = rows("SELECT u.id, u.email, u.full_name FROM organiser_members m JOIN users u ON u.id = m.user_id WHERE m.organiser_id = ? AND (m.role IN ('owner','manager') OR u.id = ?) AND u.status = 'active'", [$c['organiser_id'], $c['changed_by']]);
+        foreach ($people as $p) outbox_enqueue(['to' => $p['email'], 'userId' => $p['id']] + tpl('posterReverted', ['name' => $p['full_name'], 'event' => $event, 'organiserId' => $c['organiser_id']]));
+    }
+    return ['status' => $a['decision'] === 'revert' ? 'reverted' : 'ok'];
+});
+
+// Website visitors (lib/analytics.php): ?days=7|30|90|365.
+route('GET', '/api/admin/analytics', function () {
+    adm_any();
+    return an_site((int) (qs('days') ?: 30));
+});
 route('GET', '/api/admin/subscribers', function () {
     $u = adm_admin_or_support();
     if (qs('format') === 'csv') {

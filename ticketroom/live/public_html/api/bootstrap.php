@@ -36,6 +36,7 @@ require TR_APP . '/lib/extras.php';
 require TR_APP . '/lib/devices.php';
 require TR_APP . '/lib/security.php';
 require TR_APP . '/lib/reports.php';
+require TR_APP . '/lib/analytics.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
@@ -236,7 +237,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 62;
+const SCHEMA_VERSION = 64;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -655,6 +656,24 @@ const UPGRADES = [
             'CREATE TABLE IF NOT EXISTS event_sales_updates (id VARCHAR(64) NOT NULL PRIMARY KEY, event_id VARCHAR(64) NOT NULL, slot BIGINT NOT NULL, sent_at VARCHAR(40) NOT NULL, recipients BIGINT NULL, sold BIGINT NULL, remaining BIGINT NULL, UNIQUE KEY event_sales_updates_slot_uq (event_id, slot)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         ],
     ],
+    // Poster changes on live events: straight away, listed for staff to check.
+    64 => [
+        "CREATE TABLE IF NOT EXISTS event_poster_changes (id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), organiser_id TEXT NOT NULL REFERENCES organisers(id), old_upload_id TEXT, new_upload_id TEXT NOT NULL, changed_by TEXT REFERENCES users(id), status TEXT NOT NULL DEFAULT 'new', reviewed_by TEXT REFERENCES users(id), reviewed_at TEXT, created_at TEXT NOT NULL)",
+        'CREATE INDEX IF NOT EXISTS event_poster_changes_status_idx ON event_poster_changes (status, created_at)',
+        'mysql' => [
+            "CREATE TABLE IF NOT EXISTS event_poster_changes (id VARCHAR(64) NOT NULL PRIMARY KEY, event_id VARCHAR(64) NOT NULL, organiser_id VARCHAR(64) NOT NULL, old_upload_id VARCHAR(191) NULL, new_upload_id VARCHAR(191) NOT NULL, changed_by VARCHAR(64) NULL, status VARCHAR(16) NOT NULL DEFAULT 'new', reviewed_by VARCHAR(64) NULL, reviewed_at VARCHAR(40) NULL, created_at VARCHAR(40) NOT NULL, KEY event_poster_changes_status_idx (status, created_at), KEY event_poster_changes_event_idx (event_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+        ],
+    ],
+    // Website visitors, counted on TicketRoom's own servers (lib/analytics.php).
+    63 => [
+        'CREATE TABLE IF NOT EXISTS page_views (id TEXT PRIMARY KEY, at TEXT NOT NULL, day TEXT NOT NULL, path TEXT NOT NULL, page TEXT NOT NULL, event_id TEXT REFERENCES events(id), visitor TEXT NOT NULL, source TEXT NOT NULL, campaign TEXT, device TEXT NOT NULL)',
+        'CREATE INDEX IF NOT EXISTS page_views_day_idx ON page_views (day)',
+        'CREATE INDEX IF NOT EXISTS page_views_event_idx ON page_views (event_id, day)',
+        'CREATE INDEX IF NOT EXISTS page_views_at_idx ON page_views (at)',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS page_views (id VARCHAR(64) NOT NULL PRIMARY KEY, at VARCHAR(40) NOT NULL, day VARCHAR(10) NOT NULL, path VARCHAR(200) NOT NULL, page VARCHAR(16) NOT NULL, event_id VARCHAR(64) NULL, visitor VARCHAR(32) NOT NULL, source VARCHAR(80) NOT NULL, campaign VARCHAR(80) NULL, device VARCHAR(16) NOT NULL, KEY page_views_day_idx (day), KEY page_views_event_idx (event_id, day), KEY page_views_at_idx (at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
+        ],
+    ],
     // Linked devices: handhelds and phones at a gate or top-up desk.
     58 => [
         'ALTER TABLE users ADD COLUMN device_id TEXT',
@@ -854,6 +873,7 @@ function jobs(): array
             q('DELETE FROM chat_messages WHERE created_at < ?', [iso_in(-90 * 86400)]);
             outbox_redact();
             limit_light_prune();
+            an_prune();
         }],
         // A copy of the database every day, the newest 14 kept (Admin portal, Backups).
         ['backup', 86400, fn() => backup_take('daily')],

@@ -905,10 +905,24 @@ const CONSENT_KEY = "tr_consent";
 const CONSENT_GROUPS = [
   ["necessary", "Necessary", "Keep you signed in, protect forms against misuse and hold your tickets while you check out. The site can't work without these.", true],
   ["functional", "Functional", "Remember choices you make, such as the organisation you last worked in, or the organiser link that brought you to an event so they're credited for the sale."],
-  ["analytics", "Analytics", "Count visits and page views so we can see what works and fix what doesn't. Counted on TicketRoom's own servers, never shared with ad networks."],
+  ["analytics", "Analytics", "Count visits and page views so we can see what works and fix what doesn't. Counted on TicketRoom's own servers without cookies or your IP address, never shared with ad networks. On unless you turn it off."],
 ];
 const readConsent = () => { try { return JSON.parse(localStorage.getItem(CONSENT_KEY) || "null"); } catch { return null; } };
 export const consent = (group) => group === "necessary" || !!readConsent()?.[group];
+// Visit counting is cookieless and anonymous, so it runs until the visitor turns it off.
+const analyticsOn = () => readConsent()?.analytics !== false;
+
+// Count this page view (lib/analytics.php). Nothing is stored on the device.
+// Skipped when analytics is off, or the browser asks not to be tracked.
+export function trackVisit({ path = location.pathname } = {}) {
+  try {
+    if (!analyticsOn() || navigator.globalPrivacyControl || navigator.doNotTrack === "1") return;
+    const q = new URLSearchParams(location.search);
+    const utm = {};
+    for (const k of ["source", "medium", "campaign"]) if (q.get(`utm_${k}`)) utm[k] = q.get(`utm_${k}`).slice(0, 60);
+    post("/api/t", { path, referrer: document.referrer.slice(0, 300), utm, ref: q.get("ref") || undefined }).catch(() => {});
+  } catch { /* counting never gets in the way */ }
+}
 function saveConsent(choice) {
   const c = { v: 1, at: new Date().toISOString(), functional: !!choice.functional, analytics: !!choice.analytics };
   try { localStorage.setItem(CONSENT_KEY, JSON.stringify(c)); } catch { /* private mode: asked again next visit */ }
@@ -922,7 +936,7 @@ export function cookieBanner() {
   const b = document.createElement("section");
   b.className = "cookie-banner";
   b.setAttribute("aria-label", "Cookie consent");
-  render(b, html`<div><strong>We value your privacy</strong><p class="small mb-0">We use necessary cookies to run TicketRoom. With your permission we also use functional and analytics cookies. You can change your mind any time under Cookie settings. <a href="/legal/cookies">Cookie Policy</a></p></div>
+  render(b, html`<div><strong>We value your privacy</strong><p class="small mb-0">We use necessary cookies to run TicketRoom and count visits anonymously, without cookies, to improve it. With your permission we also use functional cookies. You can change your mind any time under Cookie settings. <a href="/legal/cookies">Cookie Policy</a></p></div>
     <div class="row"><button type="button" class="btn btn-ghost btn-sm" data-c="custom">Customise</button><button type="button" class="btn btn-ghost btn-sm" data-c="reject">Reject all</button><button type="button" class="btn btn-primary btn-sm" data-c="accept">Accept all</button></div>`);
   document.body.append(b);
   b.addEventListener("click", (e) => {
@@ -937,7 +951,7 @@ export function cookiePreferences() {
   const d = dialog("Customise consent preferences", html`<form class="stack">
     <p class="small mb-0">Choose which cookies TicketRoom may use. Necessary cookies are always active because the site doesn't work without them.</p>
     ${CONSENT_GROUPS.map(([k, l, about, always]) => html`<div class="consent-row"><div><strong>${l}</strong><p class="small muted mb-0">${about}</p></div>
-      ${always ? html`<span class="badge good">Always active</span>` : html`<label class="switch"><input type="checkbox" name="${k}" ${raw(cur[k] ? "checked" : "")}><span class="sr-only">${l}</span><span class="track" aria-hidden="true"></span></label>`}</div>`)}
+      ${always ? html`<span class="badge good">Always active</span>` : html`<label class="switch"><input type="checkbox" name="${k}" ${raw(cur[k] || (k === "analytics" && cur.analytics !== false) ? "checked" : "")}><span class="sr-only">${l}</span><span class="track" aria-hidden="true"></span></label>`}</div>`)}
     <div class="row end"><button type="button" class="btn btn-ghost" data-c="reject">Reject all</button><button type="button" class="btn btn-ghost" data-c="save">Save my preferences</button><button type="button" class="btn btn-primary" data-c="accept">Accept all</button></div></form>`);
   d.addEventListener("click", (e) => {
     const k = e.target.closest("[data-c]")?.dataset.c;
@@ -1489,6 +1503,18 @@ export function barChart(data, { height = 180, label = (d) => d.label, value = (
 }
 
 // Width of meters is set via CSSOM (allowed under CSP), not style attributes.
+// A ranked list with a bar for each row (where visitors came from, top pages).
+// Bars are drawn by paintMeters().
+export function rankList(items, { label = (x) => x.label, value = (x) => x.value, none = "Nothing yet." } = {}) {
+  if (!items.length) return html`<p class="muted small mb-0">${none}</p>`;
+  const top = Math.max(1, ...items.map(value));
+  return html`<ol class="rank-list">${items.map((x) => html`<li><div class="rank-row"><span class="rank-label">${label(x)}</span><strong class="rank-n">${Number(value(x)).toLocaleString("en-ZA")}</strong></div><div class="meter"><i data-pct="${(value(x) / top) * 100}"></i></div></li>`)}</ol>`;
+}
+// Visitors from event page to ticket page to orders, each with its share of the first.
+export function funnel(steps) {
+  const first = Math.max(1, steps[0]?.n || 0);
+  return html`<ol class="funnel">${steps.map((st, i) => html`<li><div class="funnel-n">${Number(st.n).toLocaleString("en-ZA")}</div><div class="funnel-l">${st.label}</div><div class="meter amber"><i data-pct="${Math.min(100, (st.n / first) * 100)}"></i></div><div class="tiny muted">${i ? `${Math.round((st.n / first) * 1000) / 10}% of visitors` : "everyone who opened the event"}</div></li>`)}</ol>`;
+}
 export function paintMeters(root = document) {
   $$(".meter > i[data-pct]", root).forEach((i) => { i.style.width = `${Math.max(0, Math.min(100, Number(i.dataset.pct)))}%`; });
 }

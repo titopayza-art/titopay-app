@@ -1,6 +1,6 @@
 // TicketRoom back office. The server enforces every permission; the UI only
 // hides what a role cannot do.
-import { features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime } from "/assets/core.js";
+import { barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime } from "/assets/core.js";
 import { teamSection, teamActivity } from "/assets/team.js";
 import { deskPicker } from "/assets/cashdesk.js";
 
@@ -9,6 +9,63 @@ let R = new Set();
 const isA = () => R.has("admin"), isF = () => R.has("finance"), isS = () => R.has("support");
 const head = (t, s = "", a = "") => html`<div class="page-head"><div><h1>${t}</h1>${s ? html`<p class="muted">${s}</p>` : ""}</div><div class="row">${a}</div></div>`;
 const tbl = (cols, rows, none = "Nothing here yet.") => rows.length ? html`<div class="table-wrap"><table><thead><tr>${cols.map((c) => html`<th class="${c.startsWith("#") ? "num" : ""}">${c.replace("#", "")}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>` : empty(none);
+// Posters organisers changed on live events (no review first). Staff look and
+// either mark them fine or put the earlier poster back (the organiser is emailed).
+async function posterChanges() {
+  const { changes } = await get("/api/admin/poster-changes");
+  const open = changes.filter((c) => c.status === "new");
+  const img = (id, alt) => (id ? html`<img src="/media/${id}" alt="${alt}" loading="lazy">` : html`<span class="small muted">No poster</span>`);
+  const card = (c) => html`<article class="card pc-item" data-pc="${c.id}">
+    <div class="pc-head"><div><h3 class="mb-0"><a href="/events/${c.slug}" target="_blank" rel="noopener">${c.title}</a></h3><p class="small muted mb-0">${c.organiser} · changed by ${c.changed_by || "a team member"} · ${fmtDateTime(c.created_at)}</p></div>
+      ${c.status === "new" ? "" : html`<span class="badge ${c.status === "reverted" ? "warn" : "good"}">${c.status === "reverted" ? "Put back" : "Fine"}${c.reviewed_by ? ` · ${c.reviewed_by}` : ""}</span>`}</div>
+    <div class="pc-pair"><figure><figcaption class="tiny muted">Before</figcaption><div class="pc-img">${img(c.old_upload_id, "Earlier poster")}</div></figure>
+      <figure><figcaption class="tiny muted">New${c.current_upload_id !== c.new_upload_id && c.status === "new" ? " (changed again since)" : ""}</figcaption><div class="pc-img">${img(c.new_upload_id, "New poster")}</div></figure></div>
+    ${c.status === "new" ? html`<div class="row end"><button class="btn btn-ghost btn-sm" data-revert ${raw(c.current_upload_id !== c.new_upload_id ? "disabled" : "")}>Put the earlier poster back</button><button class="btn btn-primary btn-sm" data-ok>Looks fine</button></div>` : ""}
+  </article>`;
+  render(main, html`${head("Event poster changes", "Organisers can change the poster of a live event without waiting for review. Check each new poster here. If it breaks the listing rules, put the earlier one back and the organiser is emailed.")}
+    ${open.length ? html`<div class="stack">${open.map(card)}</div>` : empty("No new posters to check.")}
+    ${changes.length > open.length ? html`<h2 class="mt">Checked</h2><div class="stack">${changes.filter((c) => c.status !== "new").slice(0, 30).map(card)}</div>` : ""}`);
+  $$("[data-pc]", main).forEach((row) => {
+    const go = async (decision, msg) => { try { await post(`/api/admin/poster-changes/${row.dataset.pc}/${decision}`, {}); toast(msg, "good"); posterChanges(); } catch (err) { toast(err.message, "bad"); } };
+    $("[data-ok]", row)?.addEventListener("click", () => go("ok", "Marked as fine."));
+    $("[data-revert]", row)?.addEventListener("click", async () => {
+      if (!(await confirmDialog("Put the earlier poster back?", "The event page shows the earlier poster again, and the organiser is emailed that the new one did not meet the listing rules.", { confirm: "Put it back" }))) return;
+      go("revert", "The earlier poster is back. The organiser has been emailed.");
+    });
+  });
+}
+
+// Website visitors: counted on TicketRoom's own servers, no cookies (api/lib/analytics.php).
+const DEVICE_NAMES = { mobile: "Phone", tablet: "Tablet", desktop: "Computer" };
+async function visitors(params, days = 30) {
+  const d = await get(`/api/admin/analytics?days=${days}`);
+  const t = d.totals, n = (v) => Number(v).toLocaleString("en-ZA");
+  const change = (now, was) => (!was ? (now ? "new this period" : "no visits yet") : `${now >= was ? "up" : "down"} ${Math.abs(Math.round(((now - was) / was) * 100))}% on the period before`);
+  const range = { 7: "7 days", 30: "30 days", 90: "90 days", 365: "12 months" };
+  const conv = d.funnel.eventPage ? Math.round((Math.min(d.funnel.orders, d.funnel.eventPage) / d.funnel.eventPage) * 1000) / 10 : 0;
+  render(main, html`${head("Website visitors", "Counted on TicketRoom's own servers without cookies. IP addresses are not stored, and visitors who turn analytics off are not counted.",
+      html`<div class="range-pick" role="group" aria-label="Period">${Object.entries(range).map(([k, l]) => html`<button type="button" data-days="${k}" aria-pressed="${String(+k === days)}">${l}</button>`)}</div>`)}
+    <div class="kpis">
+      <div class="kpi"><div class="k">Visitors</div><div class="v">${n(t.visitors)}</div><div class="s">${change(t.visitors, t.prevVisitors)}</div></div>
+      <div class="kpi"><div class="k">Page views</div><div class="v">${n(t.views)}</div><div class="s">${t.pagesPerVisit} pages a visit</div></div>
+      <div class="kpi"><div class="k">Today</div><div class="v">${n(d.today)}</div><div class="s"><span class="live-dot" aria-hidden="true"></span>${n(d.liveNow)} on the site now</div></div>
+      <div class="kpi"><div class="k">Visitors who bought</div><div class="v">${conv}%</div><div class="s">${plural(d.funnel.orders, "order")} from ${n(d.funnel.eventPage)} event visitors</div></div></div>
+    <section class="card mt"><div class="card-title"><h3>Visitors per day</h3></div>
+      <div class="chart-wrap">${barChart(d.daily, { label: (x) => x.day.slice(8), value: (x) => x.visitors, title: "Visitors per day", tickEvery: Math.max(1, Math.ceil(d.daily.length / 12)) })}</div></section>
+    <section class="card mt"><h3>From visit to ticket</h3>${funnel([{ label: "Opened an event", n: d.funnel.eventPage }, { label: "Went to tickets", n: d.funnel.ticketPage }, { label: "Bought (paid orders)", n: d.funnel.orders }])}
+      <p class="small muted mb-0 mt">A big drop between opening an event and going to tickets usually means the poster, price or details are not convincing. A drop after the ticket page points to checkout or payment.</p></section>
+    <div class="grid-2 mt">
+      <section class="card"><h3>Where visitors come from</h3>${rankList(d.sources, { label: (x) => x.source.charAt(0).toUpperCase() + x.source.slice(1), value: (x) => x.visitors, none: "No visits counted yet." })}
+        <p class="tiny muted mb-0 mt">Direct includes WhatsApp chats and apps that do not say where a visitor came from. Links with a campaign source added (for example a radio or poster link) show here by that name.</p></section>
+      <section class="card"><h3>Most visited events</h3>${rankList(d.events, { label: (x) => html`<a href="/events/${x.slug}" target="_blank" rel="noopener">${x.title}</a>`, value: (x) => x.visitors, none: "No event visits yet." })}</section>
+      <section class="card"><h3>Top pages</h3>${rankList(d.pages, { label: (x) => html`<span class="mono small">${x.path}</span>`, value: (x) => x.views, none: "No page views yet." })}</section>
+      <section class="card"><h3>Devices</h3>${rankList(d.devices, { label: (x) => DEVICE_NAMES[x.device] || x.device, value: (x) => x.visitors, none: "No visits yet." })}
+        ${d.campaigns.length ? html`<h3 class="mt">Campaigns</h3>${rankList(d.campaigns, { label: (x) => `${x.campaign} (${x.source.charAt(0).toUpperCase() + x.source.slice(1)})`, value: (x) => x.visitors })}` : ""}</section>
+    </div>`);
+  paintMeters(main);
+  $$("[data-days]", main).forEach((b) => b.addEventListener("click", () => visitors(params, +b.dataset.days)));
+}
+
 // People who subscribed to TicketRoom updates on the website, and updates sent to them.
 async function subscribers(params, q = "") {
   const d = await get(`/api/admin/subscribers${q ? `?q=${encodeURIComponent(q)}` : ""}`);
@@ -203,7 +260,7 @@ function nav(counts = {}) {
   render($("#sidenav"), html`<a href="#/">Overview</a>
     <div class="sect">Operations</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a><a href="#/events">All events${c(counts.events)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/tags" data-feature="tags">Tags</a><a href="#/terminals" data-feature="pos">Terminals</a><a href="#/wallets" data-feature="cashDesk">Wristbands & wallets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a>
     <div class="sect" data-feature="finance" data-role-need="admin finance">Finance</div><a href="#/refunds" data-feature="finance" data-role-need="admin finance">Refunds${c(counts.refunds)}</a><a href="#/payouts" data-feature="finance" data-role-need="admin finance">Payouts${c(counts.payouts)}</a><a href="#/payments" data-feature="finance" data-role-need="admin finance">Payments & webhooks</a><a href="#/reconciliation" data-feature="finance" data-role-need="admin finance">Reconciliation${c(counts.recon)}</a><a href="#/ledger" data-feature="finance" data-role-need="admin finance">Ledger</a>
-    <div class="sect">Website</div><a href="#/site">Site settings</a><a href="#/posters">Advertising posters</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/test-event" data-role-need="admin">Test event</a><a href="#/assistant">Assistant</a><a href="#/emails">Email templates</a>
+    <div class="sect">Website</div><a href="#/visitors">Website visitors</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a><a href="#/site">Site settings</a><a href="#/posters">Advertising posters</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/test-event" data-role-need="admin">Test event</a><a href="#/assistant">Assistant</a><a href="#/emails">Email templates</a>
     <div class="sect">Governance</div><a href="#/integrations" data-role-need="admin">Integrations</a><a href="#/backups" data-role-need="admin">Backups</a><a href="#/audit">Audit log</a><a href="#/outbox">Messages</a>
     <div class="sect">You</div><a href="#/staff">Staff & roles</a><a href="#/password">My password</a>`);
   // Each person sees only the sections their roles can open.
@@ -242,6 +299,7 @@ async function overview() {
       ${alert(d.ops.recon_exceptions, ["unresolved reconciliation exception", "unresolved reconciliation exceptions"], "#/reconciliation", "bad")}
       ${alert(d.ops.messages_failed, ["message failed to send", "messages failed to send"], "#/outbox", "bad")}
       ${alert(d.ops.support_open, ["open support case", "open support cases"], "#/support")}
+      ${alert(d.ops.poster_changes, ["new poster on a live event to check", "new posters on live events to check"], "#/posters-changed")}
       ${Object.values(d.ops).every((x) => !x) && !d.organisers.pending && !d.events.pending ? html`<p class="callout good mb-0">All clear.</p>` : ""}</div></section>
     <section class="card mt"><h2>Ledger integrity</h2><p class="${d.ledger.balanced ? "callout good" : "callout bad"}">${d.ledger.balanced ? `Balanced: ${d.ledger.entries} entries sum to R0.00.` : `UNBALANCED. Investigate journals ${d.ledger.unbalancedJournals.join(", ")}`}</p>
       ${tbl(["Provider clearing", "#Ledger", "#Expected", "Check"], d.ledger.clearing.map((c) => html`<tr><td title="${c.account}">${accountName(c.account)}</td><td class="num">${moneyExact(c.ledgerCents)}</td><td class="num">${moneyExact(c.expectedCents)}</td><td>${badge(c.ok ? "matched" : "failed")}</td></tr>`))}
@@ -1612,5 +1670,5 @@ function practiceTickets(e, tickets) {
   }
   nav();
   router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/promotions", promotions],
-    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; });
+    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/posters-changed", posterChanges], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; });
 })();

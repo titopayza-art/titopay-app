@@ -140,12 +140,14 @@ function sales_update_data(array $e): array
     $pct = $total > 0 ? (int) round($sold * 100 / $total) : 0;
     $sales = (int) val("SELECT COALESCE(SUM(subtotal_cents - discount_cents),0) FROM orders WHERE event_id = ? AND status IN " . REPORT_PAID . " AND test = 0", [$e['id']]);
 
+    $visitors = an_event_visitors($e['id'], $now - SALES_UPDATE_DAYS * 86400);
     $links = (int) val('SELECT COUNT(*) FROM tracking_links WHERE event_id = ?', [$e['id']]);
     $promos = (int) val('SELECT COUNT(*) FROM promo_codes WHERE event_id = ? AND active = 1 AND ticket_type_id IS NULL', [$e['id']]);
     $tips = [];
     if (empty($e['image_upload_id'])) $tips[] = 'Add a poster. Events with a strong poster get shared far more. ' . POSTER_ADVICE;
     if ($remaining > 0 && $last === 0) $tips[] = 'No tickets sold in the last ' . SALES_UPDATE_DAYS . ' days. Send an email campaign to people who booked your past events (Marketing in the organiser portal), and post the event again on your socials and WhatsApp status.';
     if ($soldOut && $open) $tips[] = implode(', ', $soldOut) . ' sold out. Say so in your posts and point people to ' . $open[0] . '. A sold-out tier tells buyers the rest will go too.';
+    if ($remaining > 0 && $visitors >= 100 && $last * 100 < $visitors * 2) $tips[] = "$visitors people opened your event page in the last " . SALES_UPDATE_DAYS . " days but few bought. Check that the poster, price and description answer what buyers want to know, and make sure the ticket prices are clear up front.";
     if ($remaining > 0 && $links === 0) $tips[] = 'Make a tracking link for each place you share the event (Instagram, WhatsApp groups, radio, posters). Your reports then show which one sells, so you spend your time where it works.';
     if ($remaining > 0 && $onPace < $remaining && $daysLeft > 14 && $promos === 0) $tips[] = 'Give people a reason to buy now: a promo code or early-bird price that ends in 72 hours works better than a discount with no deadline.';
     if ($remaining > 0 && $daysLeft <= 7) $tips[] = 'Final week: post a countdown every day, share the line-up and set times, and remind people that tickets are quicker to buy online than at the gate.';
@@ -153,7 +155,7 @@ function sales_update_data(array $e): array
     if ($remaining > 0 && mb_strlen(trim((string) ($e['description'] ?? ''))) < 300) $tips[] = 'Fill in the event description: the line-up, times, dress code, parking and what is included. Buyers who know what to expect buy sooner.';
     if (count($tips) < 2) $tips[] = 'Ask your performers and partners to share your event link with their followers. A post from the artist usually sells more than an advert.';
     if (count($tips) < 3) $tips[] = 'Group tickets (for example 4 for the price of 3) help friends commit together, and one person buys for the whole group.';
-    return ['sold' => $sold, 'remaining' => $remaining, 'pct' => $pct, 'last' => $last, 'prev' => $prev, 'daysLeft' => $daysLeft, 'perDay' => $perDay, 'onPace' => $onPace,
+    return ['sold' => $sold, 'remaining' => $remaining, 'pct' => $pct, 'last' => $last, 'prev' => $prev, 'visitors' => $visitors, 'daysLeft' => $daysLeft, 'perDay' => $perDay, 'onPace' => $onPace,
         'salesCents' => $sales, 'byType' => $byType, 'tips' => array_slice($tips, 0, 4)];
 }
 

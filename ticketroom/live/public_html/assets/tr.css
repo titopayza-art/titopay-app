@@ -1700,3 +1700,25 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
   #print-doc .tk-wrap:last-child { break-after: auto; page-break-after: auto; }
   #print-doc .tk-brand.print-only { display: flex; }
 }
+/* Website visitors: ranked lists and the event funnel */
+.rank-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.rank-row { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: .94rem; }
+.rank-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rank-n { font-variant-numeric: tabular-nums; }
+.funnel { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.funnel li { display: grid; gap: 6px; align-content: start; }
+.funnel-n { font-size: 1.6rem; font-weight: 800; color: var(--navy-900); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.funnel-l { font-weight: 600; font-size: .92rem; }
+.range-pick { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; background: #fff; flex-wrap: wrap; }
+.range-pick button { border: 0; background: none; font: inherit; font-size: .88rem; font-weight: 600; padding: 8px 16px; border-radius: 999px; cursor: pointer; color: inherit; min-height: 44px; }
+.range-pick button[aria-pressed="true"] { background: var(--navy-900); color: #fff; }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #1f9d55; margin-right: 6px; box-shadow: 0 0 0 4px rgba(31,157,85,.15); }
+@media (max-width: 640px) { .funnel { grid-template-columns: 1fr; } }
+/* Poster of a live event (organiser) and poster changes (admin) */
+.poster-card { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: center; }
+.poster-now, .pc-img { aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--line-2); display: grid; place-items: center; }
+.poster-now img, .pc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pc-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.pc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; max-width: 760px; }
+.pc-pair figure { margin: 0; display: grid; gap: 6px; }
+@media (max-width: 640px) { .poster-card, .pc-pair { grid-template-columns: 1fr; } }

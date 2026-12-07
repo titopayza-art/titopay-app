@@ -1,6 +1,6 @@
 // Organiser portal: events, tickets, promo/tracking, analytics, attendees,
 // staff, vendors & terminals, refunds, finance & payouts, marketing.
-import { svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut } from "/assets/core.js?build=2026-10-22-phases";
+import { rankList, funnel, svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut } from "/assets/core.js?build=2026-10-22-phases";
 import { deskApp } from "/assets/cashdesk.js";
 import { boxOfficeApp } from "/assets/boxoffice.js?build=2026-10-22-phases";
 import { teamSection, teamActivity } from "/assets/team.js";
@@ -339,8 +339,23 @@ async function shareCard(el, event) {
   } catch (err) { render(card, html`<p class="muted mb-0">The QR code could not be made right now: ${err.message}</p>`); }
 }
 
+// Who visited the event page, where they came from, and how many bought.
+const DEVICE_NAMES = { mobile: "Phone", tablet: "Tablet", desktop: "Computer" };
+function visitorsCard(v) {
+  const n = (x) => Number(x).toLocaleString("en-ZA");
+  if (!v.visitors) return html`<section class="card mt"><h3>Visitors</h3><p class="muted mb-0">No visits counted yet. Once the event is on the site, you'll see here how many people open your event page, where they come from and how many buy.</p></section>`;
+  return html`<section class="card mt"><div class="card-title"><h3>Visitors</h3><span class="small muted">since ${fmtDate(v.since)}</span></div>
+    ${funnel([{ label: "Opened your event page", n: v.visitors }, { label: "Went to tickets", n: v.ticketPage }, { label: "Bought (orders)", n: v.orders }])}
+    <p class="small mt">${v.conversion}% of visitors bought. ${v.conversion < 2 && v.visitors >= 100 ? "Plenty of people look but few buy: check the poster, the price and that the description answers what buyers ask (line-up, times, parking)." : v.visitors < 100 ? "More people need to see the event: share your link with a tracking link for each place you post it." : "That's a healthy share. Bring more people to the page and sales follow."}</p>
+    <div class="grid-2 mt">
+      <div><h4 class="small">Visitors per day, last 30 days</h4><div class="chart-wrap">${barChart(v.daily, { label: (x) => x.day.slice(8), value: (x) => x.visitors, title: "Event page visitors per day", tickEvery: 5, height: 150 })}</div></div>
+      <div><h4 class="small">Where they came from</h4>${rankList(v.sources, { label: (x) => x.source.charAt(0).toUpperCase() + x.source.slice(1), value: (x) => x.visitors })}
+        <p class="tiny muted mt mb-0">Direct includes WhatsApp chats and apps that don't say where a visitor came from. Tracking links show each place you share by name. Devices: ${v.devices.map((x) => `${DEVICE_NAMES[x.device] || x.device} ${n(x.visitors)}`).join(", ")}.</p></div>
+    </div></section>`;
+}
+
 async function overviewTab(el, d) {
-  const a = await get(`${base()}/events/${d.event.id}/analytics`);
+  const [a, vis] = await Promise.all([get(`${base()}/events/${d.event.id}/analytics`), get(`${base()}/events/${d.event.id}/visitors`).catch(() => null)]);
   const t = a.totals;
   const ops = a.operations || {};
   const checkPct = a.checkins.issued ? Math.round((a.checkins.admitted / a.checkins.issued) * 100) : 0;
@@ -368,6 +383,7 @@ async function overviewTab(el, d) {
     <section class="card mt"><div class="card-title"><h3>Tickets sold per day, last 30 days</h3><button class="btn-link" data-tbl>Show as table</button></div>
       <div class="chart-wrap">${barChart(a.daily, { label: (x) => x.day.slice(8), value: (x) => x.tickets, title: "Tickets sold per day", tickEvery: 3 })}</div>
       <div class="table-wrap hidden mt" id="dtbl"><table><thead><tr><th>Day</th><th class="num">Tickets</th><th class="num">Revenue</th></tr></thead><tbody>${a.daily.filter((x) => x.tickets).map((x) => html`<tr><td>${x.day}</td><td class="num">${x.tickets}</td><td class="num">${moneyExact(x.revenue_cents)}</td></tr>`)}</tbody></table></div></section>
+    ${vis ? visitorsCard(vis) : ""}
     <div class="grid-2 mt">
       <section class="card"><h3>By ticket type</h3><div class="table-wrap"><table><thead><tr><th>Type</th><th class="num">Price</th><th>Sold</th><th class="num">Waitlist</th><th class="num">In</th></tr></thead><tbody>
         ${a.byType.map((x) => html`<tr><td>${x.name}</td><td class="num">${moneyExact(x.price_cents)}</td><td><div class="small">${x.quantity_sold}/${x.quantity_total}${x.quantity_held ? ` (+${x.quantity_held} reserved)` : ""}</div><div class="meter"><i data-pct="${x.quantity_total ? (x.quantity_sold / x.quantity_total) * 100 : 0}"></i></div>${x.on_resale || x.resold ? html`<div class="tiny muted">${x.on_resale} on resale · ${x.resold} resold</div>` : ""}</td><td class="num">${x.waiting}</td><td class="num">${x.checked_in}</td></tr>`)}</tbody></table></div></section>
@@ -1286,6 +1302,35 @@ async function cashDeskCard(box, tab, d, reload) {
   if ($("#capf", box)) onSubmit($("#capf", box), async (v) => { await put(`${base()}/events/${d.event.id}/cashdesk`, { deskDailyCapCents: parseRand(v.cap) }); toast("Desk limit saved.", "good"); });
 }
 
+// The poster of a live event: changes at once, no review. TicketRoom staff see
+// each change and can put the earlier poster back.
+const POSTER_HINT = html`Best at <strong>1920 × 1080 pixels</strong> (16:9, landscape), JPEG or WebP, under 2 MB. Keep the name, date and venue in the middle so phones never cut them off.`;
+function posterCard(e) {
+  return html`<section class="card poster-card mb">
+    <div class="poster-now">${e.image_upload_id ? html`<img src="/media/${e.image_upload_id}" alt="Current poster" loading="lazy">` : html`<span class="small muted">No poster yet</span>`}</div>
+    <div class="stack">
+      <h3 class="mb-0">Poster</h3>
+      <p class="small mb-0">A new poster shows on your event page straight away. No review needed.</p>
+      <div class="row"><label class="btn btn-primary btn-sm">${e.image_upload_id ? "Change poster" : "Add poster"}<input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" data-poster-file></label><span class="small muted" data-poster-status role="status"></span></div>
+      <p class="tiny muted mb-0">${POSTER_HINT}</p>
+    </div></section>`;
+}
+function wirePosterCard(el, e, reload) {
+  const input = $("[data-poster-file]", el), status = $("[data-poster-status]", el);
+  input?.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { toast("That image is larger than 2 MB. Save it as a JPEG or WebP and try again.", "bad"); input.value = ""; return; }
+    input.disabled = true; status.textContent = "Uploading…";
+    try {
+      const up = await api("POST", `${base()}/uploads`, undefined, { raw: file, headers: { "content-type": file.type } });
+      await put(`${base()}/events/${e.id}/poster`, { imageUploadId: up.uploadId });
+      toast("Poster updated. It's on your event page now.", "good");
+      reload();
+    } catch (err) { toast(err.message, "bad"); status.textContent = ""; input.disabled = false; input.value = ""; }
+  });
+}
+
 async function detailsTab(el, d, reload) {
   if (!can("owner", "manager")) return render(el, html`<p class="muted">You have view-only access.</p>`);
   const reviewRequired = ["published", "suspended"].includes(d.event.status);
@@ -1294,13 +1339,16 @@ async function detailsTab(el, d, reload) {
   const fields = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image" };
   const changeValue = (v) => typeof v === "string" ? v : JSON.stringify(v);
   const changesList = (r) => html`<ul class="small">${Object.entries(r.changes?.event || {}).map(([k, v]) => html`<li><strong>${fields[k] || k}:</strong> ${changeValue(r.before?.event?.[k]) || "none"} to ${changeValue(v) || "none"}</li>`)}${r.changes?.ticketType ? html`<li><strong>${r.changes.ticketType.id ? "Ticket type" : "New ticket type"}:</strong> ${Object.entries(r.changes.ticketType.changes || {}).map(([k, v]) => `${k}: ${changeValue(r.before?.ticketType?.fields?.[k]) || "none"} to ${changeValue(v)}`).join(" · ")}</li>` : ""}</ul>`;
-  render(el, html`${reviewRequired && pending ? html`<section class="card stack"><div class="row between"><h3 class="mb-0">Change request awaiting review</h3>${badge("pending")}</div><p class="mb-0">${pending.request_reason}</p>${changesList(pending)}<p class="small muted mb-0">The live event remains unchanged until an admin completes the review.</p><button class="btn btn-ghost btn-sm" data-withdraw>Withdraw request</button></section>` : ""}
+  render(el, html`${reviewRequired ? posterCard(d.event) : ""}${reviewRequired && pending ? html`<section class="card stack"><div class="row between"><h3 class="mb-0">Change request awaiting review</h3>${badge("pending")}</div><p class="mb-0">${pending.request_reason}</p>${changesList(pending)}<p class="small muted mb-0">The live event remains unchanged until an admin completes the review.</p><button class="btn btn-ghost btn-sm" data-withdraw>Withdraw request</button></section>` : ""}
     ${reviewRequired && !pending ? html`<div class="card stack"><p class="callout mb-0">Changes to this live event are reviewed by TicketRoom before they appear publicly. We check the event details, ticket inventory, buyer impact and compliance. If a date or venue changes after tickets have been issued, holders are emailed after approval.</p><div class="field"><label for="event-change-reason">Why do these changes need to be made?</label><textarea id="event-change-reason" required minlength="10" maxlength="1000" rows="3" placeholder="Explain the change and give relevant supporting details for the admin review."></textarea></div>${eventForm(d.event, "Submit changes for admin review")}</div>` : ""}
     ${!reviewRequired ? html`<div class="card">${eventForm(d.event, "Save changes")}</div>` : ""}
     ${history.length ? html`<section class="card mt"><h3>Earlier change requests</h3>${history.map((r) => html`<details class="card flat"><summary>${badge(r.status)} · ${fmtDateTime(r.created_at)}</summary><p class="small mt">${r.request_reason}</p>${changesList(r)}${r.review_note ? html`<p class="small mb-0"><strong>Admin note:</strong> ${r.review_note}</p>` : ""}</details>`)}</section>` : ""}`);
   const f = $("#evf");
+  if (reviewRequired) wirePosterCard(el, d.event, reload);
   if (f) {
     wireUpload(f); wireAgeGroups(f); wireTicketGroups(f);
+    // On a live event the poster changes with the button above, straight away, not through review.
+    if (reviewRequired) { const pf = $("#img", f)?.closest(".field"); pf?.parentNode.removeChild(pf); }
     onSubmit(f, async (v) => {
       const changes = eventPayload(v);
       if (reviewRequired) {

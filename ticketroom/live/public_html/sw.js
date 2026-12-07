@@ -7,7 +7,7 @@
 const BUILD = "2026-10-22-phases";
 const CACHE = `ticketroom-shell-${BUILD}`;
 const SHELL = ["/account", "/scan", "/retail", "/safety", "/manifest.webmanifest",
-  "/assets/tr.css", "/assets/core.js", "/assets/site.js", "/assets/legal.js", "/assets/retail.js", "/assets/account.js",
+  "/assets/tr.css", "/assets/vt.js", "/assets/core.js", "/assets/site.js", "/assets/legal.js", "/assets/retail.js", "/assets/account.js",
   "/assets/scan.js", "/assets/scan-offline.js", "/assets/boxoffice.js", "/assets/cashdesk.js", "/assets/reader.js", "/assets/jsQR.min.js",
   "/assets/logo-mark.svg", "/assets/logo-mark-dark.svg", "/assets/favicon.svg",
   "/assets/app/icon-192.png", "/assets/app/icon-512.png", "/assets/app/maskable-192.png", "/assets/app/apple-touch-icon.png"];

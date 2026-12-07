@@ -212,9 +212,10 @@ Contact us through ticketroom.co.za/contact to exercise any right. We may need t
     // ------------------------------------------------------------------ COOKIE POLICY
     cookies: {
       title: "Cookie Policy",
-      summary: "TicketRoom uses only the cookies and on-device storage needed to run the service securely. We do not use advertising or third-party tracking cookies.",
+      summary: "TicketRoom uses only the cookies and on-device storage needed to run the service securely, and counts visits on its own servers without cookies. We do not use advertising or third-party tracking cookies.",
       important: [
-        "We only use essential cookies. There are no advertising, social media or third-party analytics cookies.",
+        "We only use essential and functional cookies. There are no advertising, social media or third-party analytics cookies.",
+        "We count visits anonymously on our own servers, without cookies and without storing your IP address. You can turn this off under Cookie settings.",
         "Blocking essential cookies will stop sign-in and checkout from working.",
       ],
       sections: [
@@ -226,9 +227,10 @@ Contact us through ticketroom.co.za/contact to exercise any right. We may need t
 - **tr_terminal_key** (local storage, vendor tills only): essential. Identifies a registered point-of-sale device.
 - **tr_org, tr_scan_event, banner and chat preferences** (local/session storage): functional. Remember your selected organisation, scanning event, dismissed banners and assistant conversation for convenience.
 - **Service worker cache**: functional. Stores the app shell so the ticket wallet loads offline. Contains no personal information.`],
-        ["3. Third parties", `We do not allow third parties to set cookies on ticketroom.co.za. When you pay, you are sent to your payment provider's secure page, which uses its own cookies under its own policy.`],
-        ["4. Managing cookies", `You can block or delete cookies in your browser settings. Because we only use essential and functional cookies, blocking them will prevent sign-in, checkout and the offline ticket wallet from working. If we ever introduce non-essential cookies (for example analytics), we will ask for your consent first and update this policy.`],
-        ["5. Contact", `Questions about cookies: use the form at ticketroom.co.za/contact. We will email you a reference.`],
+        ["3. Counting visits", `To see which pages and events people visit and where they come from, TicketRoom counts page views on its own servers. Nothing is stored on your device for this. Each visit is told apart for one day only by a code made from your network address and browser with a secret that is replaced every day and then deleted, so a visit cannot be linked to you or followed from one day to the next. Your IP address is not stored. We keep these counts for about 13 months and never share them with advertisers. Visitors who turn Analytics off under Cookie settings, or whose browser sends a "do not track" or Global Privacy Control signal, are not counted.`],
+        ["4. Third parties", `We do not allow third parties to set cookies on ticketroom.co.za. When you pay, you are sent to your payment provider's secure page, which uses its own cookies under its own policy.`],
+        ["5. Managing cookies", `You can block or delete cookies in your browser settings. Because we only use essential and functional cookies, blocking them will prevent sign-in, checkout and the offline ticket wallet from working. If we ever introduce analytics or advertising cookies, we will ask for your consent first and update this policy.`],
+        ["6. Contact", `Questions about cookies: use the form at ticketroom.co.za/contact. We will email you a reference.`],
       ],
     },
 

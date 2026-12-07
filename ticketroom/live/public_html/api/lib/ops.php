@@ -236,6 +236,7 @@ function uploads_cleanup(): int
                      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.image_upload_id = u.id OR instr(COALESCE(e.ticket_groups, ''), u.id) > 0 OR instr(COALESCE(e.lineup, ''), u.id) > 0)
                      AND NOT EXISTS (SELECT 1 FROM organisers o WHERE o.logo_upload_id = u.id)
                      AND NOT EXISTS (SELECT 1 FROM ad_posters p WHERE p.image_upload_id = u.id)
+                     AND NOT EXISTS (SELECT 1 FROM event_poster_changes pc WHERE pc.status = 'new' AND (pc.old_upload_id = u.id OR pc.new_upload_id = u.id))
                      AND NOT EXISTS (SELECT 1 FROM event_promotions ep WHERE instr(COALESCE(ep.social_request, ''), u.id) > 0)
                      AND NOT EXISTS (SELECT 1 FROM event_change_requests cr WHERE instr(cr.changes_json, u.id) > 0 OR instr(cr.before_json, u.id) > 0)
                    LIMIT 500", [iso_in(-30 * 86400)]);

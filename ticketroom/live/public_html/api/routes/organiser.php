@@ -1091,6 +1091,31 @@ route('PUT', '/api/organiser/:orgId/sales-updates', function ($a) {
     return ['on' => $b['on']];
 });
 
+// Change the poster of an event, live ones included, without a change request.
+// It shows at once; staff see it in the admin portal and can put the old one back.
+route('PUT', '/api/organiser/:orgId/events/:eventId/poster', function ($a) {
+    $u = require_auth();
+    ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ORG_EDIT);
+    if (in_array($event['status'], ['cancelled', 'completed'], true)) throw conflict('This event has ended or was cancelled, so its poster can no longer change.', 'event_closed');
+    $b = check(body(), ['imageUploadId' => R::uuid()]);
+    org_assert_upload($event['organiser_id'], $b['imageUploadId']);
+    limit('poster-change', 20, 3600, $u['id']);
+    if ($b['imageUploadId'] === $event['image_upload_id']) return ['imageUploadId' => $event['image_upload_id'], 'changed' => false];
+    $pending = val("SELECT changes_json FROM event_change_requests WHERE event_id = ? AND status = 'pending'", [$event['id']]);
+    if ($pending && str_contains((string) $pending, '"imageUploadId"')) throw conflict('A change request waiting for review also changes the poster. Withdraw it under Details first, or wait for the review.', 'change_request_pending');
+    $live = in_array($event['status'], ['published', 'suspended'], true);
+    tx(function () use ($event, $b, $u, $live) {
+        q('UPDATE events SET image_upload_id = ?, updated_at = ? WHERE id = ?', [$b['imageUploadId'], now_iso(), $event['id']]);
+        if ($live) insert('event_poster_changes', ['id' => uuid(), 'event_id' => $event['id'], 'organiser_id' => $event['organiser_id'], 'old_upload_id' => $event['image_upload_id'] ?: null,
+            'new_upload_id' => $b['imageUploadId'], 'changed_by' => $u['id'], 'status' => 'new', 'created_at' => now_iso()]);
+    });
+    audit('event.poster_changed', ['actor' => $u, 'entityType' => 'event', 'entityId' => $event['id'], 'organiserId' => $event['organiser_id'], 'details' => ['from' => $event['image_upload_id'], 'to' => $b['imageUploadId']]]);
+    return ['imageUploadId' => $b['imageUploadId'], 'changed' => true];
+});
+route('GET', '/api/organiser/:orgId/events/:eventId/visitors', function ($a) {
+    ['event' => $event] = event_access(require_auth(), $a['orgId'], $a['eventId'], ORG_ALL);
+    return an_event($event);
+});
 route('GET', '/api/organiser/:orgId/events/:eventId/analytics', function ($a) {
     ['event' => $event] = event_access(require_auth(), $a['orgId'], $a['eventId'], ORG_ALL);
     return org_event_analytics($event);

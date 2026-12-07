@@ -404,6 +404,8 @@ function tpl_text(string $name, array $a): array
                     . "- Tickets sold: {$d['sold']} ({$d['pct']}% of what's on sale)
 - Tickets left: {$d['remaining']}
 - Sold in the last 5 days: {$d['last']}, $trend"
+                    . (isset($d['visitors']) ? "
+- People who opened your event page in the last 5 days: {$d['visitors']}" : '')
                     . ($free ? '' : "
 - Ticket sales so far: " . format_zar((int) $d['salesCents'])) . "
 
@@ -441,6 +443,9 @@ function tpl_text(string $name, array $a): array
             $e = $a['event'];
             return ['subject' => "{$a['fromName']} sent you a ticket for {$e['title']}",
                 'body' => "{$a['fromName']} has sent you a ticket for {$e['title']} on " . when_str($e['starts_at']) . ".\n\nAccept the ticket: {$a['claimUrl']}\n\nThe link works for 7 days. You'll need a TicketRoom account to accept it, and signing up is free." . FOOTER];
+        case 'posterReverted':
+            return ['subject' => "We put back the earlier poster for {$a['event']['title']}",
+                'body' => $hi . "We looked at the new poster for {$a['event']['title']} and put the earlier one back, because the new one did not meet our event listing rules (for example it was unclear, misleading, or not suitable for all ages).\n\nYou can upload another poster at any time under Details. It shows straight away.\n\nOpen your event: " . base_url() . "/organiser#/events/{$a['event']['id']}/details\n\nQuestions? Reply to this email or write to hello@ticketroom.co.za." . FOOTER];
         case 'transferDone':
             return ['subject' => "Your ticket for {$a['event']['title']} has been accepted",
                 'body' => "{$a['toEmail']} has accepted the ticket you sent for {$a['event']['title']}. The QR code on your copy no longer works." . FOOTER];
@@ -672,9 +677,10 @@ function email_catalog(): array
         ['key' => 'queryPassedOn', 'name' => 'Question passed to the organiser', 'audience' => 'Everyone', 'trigger' => 'When customer care passes a question to the organiser', 'sample' => fn() => tpl('queryPassedOn', ['name' => 'Lerato Mokoena', 'organiser' => 'Soweto Community Arts', 'reference' => 'SC-3QJAPVRK'])],
         ['key' => 'queryForOrganiser', 'name' => 'Customer question for the organiser', 'audience' => 'Organiser', 'trigger' => 'When customer care passes a question to the organiser', 'sample' => fn() => tpl('queryForOrganiser', ['organiser' => 'Soweto Community Arts', 'reference' => 'SC-3QJAPVRK', 'customer' => 'Lerato Mokoena', 'event' => 'Soweto Sunset Sessions', 'subject' => 'Is there parking at the venue?', 'body' => 'Hi, I have two tickets for Saturday. Is there safe parking nearby?', 'note' => 'Customer asks about parking.'])],
         ['key' => 'salesUpdate', 'name' => 'Sales update every 5 days', 'audience' => 'Organiser', 'trigger' => 'Every 5 days while an event is on sale, to the owner, managers and marketing', 'sample' => fn() => tpl('salesUpdate', ['name' => 'Naledi', 'event' => $ev + ['id' => '00000000-0000-0000-0000-000000000000', 'is_free' => false],
-            'data' => ['sold' => 412, 'remaining' => 588, 'pct' => 41, 'last' => 63, 'prev' => 48, 'daysLeft' => 24, 'perDay' => 25, 'onPace' => 302, 'salesCents' => 8240000,
+            'data' => ['sold' => 412, 'remaining' => 588, 'pct' => 41, 'last' => 63, 'prev' => 48, 'visitors' => 1840, 'daysLeft' => 24, 'perDay' => 25, 'onPace' => 302, 'salesCents' => 8240000,
                 'byType' => [['name' => 'Early bird', 'sold' => 200, 'left' => 0, 'status' => 'on_sale'], ['name' => 'General', 'sold' => 192, 'left' => 558, 'status' => 'on_sale'], ['name' => 'VIP', 'sold' => 20, 'left' => 30, 'status' => 'hidden']],
                 'tips' => ['Early bird sold out. Say so in your posts and point people to General. A sold-out tier tells buyers the rest will go too.', 'Make a tracking link for each place you share the event (Instagram, WhatsApp groups, radio, posters). Your reports then show which one sells, so you spend your time where it works.']]])],
+        ['key' => 'posterReverted', 'name' => 'Poster put back', 'audience' => 'Organiser', 'trigger' => 'When staff put back the earlier poster of a live event', 'sample' => fn() => tpl('posterReverted', ['name' => 'Naledi', 'event' => $ev + ['id' => '00000000-0000-0000-0000-000000000000']])],
         ['key' => 'payoutRequested', 'name' => 'Payout requested', 'audience' => 'Organiser', 'trigger' => 'When an organiser asks for a payout', 'sample' => fn() => tpl('payoutRequested', ['name' => 'Naledi', 'reference' => 'PO-4H8T2W', 'amountCents' => 1250000, 'organiser' => 'Soweto Community Arts', 'bank' => 'FNB ••••4321'])],
         ['key' => 'payoutRejected', 'name' => 'Payout not approved', 'audience' => 'Organiser', 'trigger' => 'When finance turns down a payout request', 'sample' => fn() => tpl('payoutRejected', ['name' => 'Naledi', 'reference' => 'PO-4H8T2W', 'amountCents' => 1250000, 'note' => 'The bank account name does not match the organisation. Please update your bank details.'])],
         ['key' => 'eventReminderDay', 'name' => 'Event reminder: day before', 'audience' => 'Attendee', 'trigger' => 'Automatic, about 24 hours before the event starts', 'setting' => 'reminderDayBefore', 'sample' => fn() => tpl('eventReminder', ['name' => 'Lerato Mokoena', 'event' => $ev, 'ticketCount' => 2, 'soon' => false])],

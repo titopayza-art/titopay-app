@@ -133,6 +133,39 @@ CREATE TABLE event_sales_updates (
 );
 CREATE UNIQUE INDEX event_sales_updates_slot_uq ON event_sales_updates (event_id, slot);
 
+-- Posters changed on live events: applied at once, checked by staff afterwards.
+CREATE TABLE event_poster_changes (
+  id            TEXT PRIMARY KEY,
+  event_id      TEXT NOT NULL REFERENCES events(id),
+  organiser_id  TEXT NOT NULL REFERENCES organisers(id),
+  old_upload_id TEXT,
+  new_upload_id TEXT NOT NULL,
+  changed_by    TEXT REFERENCES users(id),
+  status        TEXT NOT NULL DEFAULT 'new',
+  reviewed_by   TEXT REFERENCES users(id),
+  reviewed_at   TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX event_poster_changes_status_idx ON event_poster_changes (status, created_at);
+
+-- Website visitors (lib/analytics.php): no IP address and no cookie; the
+-- visitor code changes every day.
+CREATE TABLE page_views (
+  id       TEXT PRIMARY KEY,
+  at       TEXT NOT NULL,
+  day      TEXT NOT NULL,
+  path     TEXT NOT NULL,
+  page     TEXT NOT NULL,
+  event_id TEXT REFERENCES events(id),
+  visitor  TEXT NOT NULL,
+  source   TEXT NOT NULL,
+  campaign TEXT,
+  device   TEXT NOT NULL
+);
+CREATE INDEX page_views_day_idx ON page_views (day);
+CREATE INDEX page_views_event_idx ON page_views (event_id, day);
+CREATE INDEX page_views_at_idx ON page_views (at);
+
 CREATE TABLE organiser_members (
   organiser_id TEXT NOT NULL REFERENCES organisers(id),
   user_id      TEXT NOT NULL REFERENCES users(id),

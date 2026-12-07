@@ -155,6 +155,47 @@ CREATE TABLE event_sales_updates (
 ;;
 CREATE UNIQUE INDEX event_sales_updates_slot_uq ON event_sales_updates (event_id, slot)
 ;;
+CREATE TABLE event_poster_changes (
+  id VARCHAR(191) NOT NULL,
+  event_id VARCHAR(191) NOT NULL,
+  organiser_id VARCHAR(191) NOT NULL,
+  old_upload_id MEDIUMTEXT,
+  new_upload_id MEDIUMTEXT NOT NULL,
+  changed_by VARCHAR(191),
+  status VARCHAR(191) NOT NULL DEFAULT 'new',
+  reviewed_by VARCHAR(191),
+  reviewed_at MEDIUMTEXT,
+  created_at VARCHAR(40) NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (reviewed_by) REFERENCES users (id),
+  FOREIGN KEY (changed_by) REFERENCES users (id),
+  FOREIGN KEY (organiser_id) REFERENCES organisers (id),
+  FOREIGN KEY (event_id) REFERENCES events (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX event_poster_changes_status_idx ON event_poster_changes (status, created_at)
+;;
+CREATE TABLE page_views (
+  id VARCHAR(191) NOT NULL,
+  at VARCHAR(191) NOT NULL,
+  day VARCHAR(191) NOT NULL,
+  path MEDIUMTEXT NOT NULL,
+  page MEDIUMTEXT NOT NULL,
+  event_id VARCHAR(191),
+  visitor MEDIUMTEXT NOT NULL,
+  source MEDIUMTEXT NOT NULL,
+  campaign MEDIUMTEXT,
+  device MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (event_id) REFERENCES events (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX page_views_day_idx ON page_views (day)
+;;
+CREATE INDEX page_views_event_idx ON page_views (event_id, day)
+;;
+CREATE INDEX page_views_at_idx ON page_views (at)
+;;
 CREATE TABLE organiser_members (
   organiser_id VARCHAR(191) NOT NULL,
   user_id VARCHAR(191) NOT NULL,

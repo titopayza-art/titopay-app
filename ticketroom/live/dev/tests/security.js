@@ -163,6 +163,10 @@ function writeConfig(entry) {
       assert(!stored.includes("testsecret"), "the secret is stored in plain text");
       const stamp = Date.now();
       const body = (n, extra) => ({ email: `ts${n}+${stamp}@example.test`, ...extra });
+      // PHP may hold the old config file for a moment: wait until checks reach the mock.
+      for (let i = 0; i < 40 && !seen.length; i++) { await status(new Client(BASE, DATA).call("POST", "/api/site/subscribe", body(0, { turnstileToken: "probe" }))); if (!seen.length) await sleep(250); }
+      assert(seen.length, "the checks never reached the test Cloudflare");
+      seen.length = 0;
       assert(await status(new Client(BASE, DATA).call("POST", "/api/site/subscribe", body(1, {}))) === 400, "no token got through");
       assert(await status(new Client(BASE, DATA).call("POST", "/api/site/subscribe", body(2, { turnstileToken: "bad-token" }))) === 400, "a bad token got through");
       assert(await status(new Client(BASE, DATA).call("POST", "/api/site/subscribe", body(3, { "cf-turnstile-response": "good-token" }))) === 200, "a good token was refused");
@@ -170,7 +174,11 @@ function writeConfig(entry) {
       const off = await admin.call("PUT", "/api/admin/security", { currentPassword: PW, staffTwoStep: false, clearTurnstile: true });
       assert(!off.turnstile.on && !off.turnstile.secretSet, js(off));
       assert(await status(new Client(BASE, DATA).call("POST", "/api/site/subscribe", body(4, {}))) === 200, "still asking for a token after removing the keys");
-    } finally { srv.close(); writeConfig(null); }
+    } finally {
+      srv.close(); writeConfig(null);
+      // Never leave Turnstile on for the suites that follow, even when this test fails.
+      await admin.call("PUT", "/api/admin/security", { currentPassword: PW, staffTwoStep: false, clearTurnstile: true }).catch(() => {});
+    }
   });
 
   // Back to how the other suites expect it: staff sign in with emailed codes.
