@@ -171,6 +171,8 @@ route('POST', '/api/auth/login', function () {
     }
     if (email_otp_required($u)) {
         limit('user-login-code-send', 5, 3600, $u['id']);
+        // The scanner and till accept the same accounts as the main site.
+        $portal = in_array($portal, ['site', 'customer', 'organiser'], true) ? $portal : 'site';
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $challenge = random_token(32);
         tx(function () use ($u, $code, $challenge, $portal) {

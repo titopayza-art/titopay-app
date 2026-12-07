@@ -88,6 +88,8 @@ function tm_event(array $o = []): array
     $tt['quantity_held'] = 0;
     $tt['quantity_total'] = 100;
     $tt['release_after'] = null;
+    // The source event may have a hidden type first (another suite's event): this one is on sale.
+    $tt['status'] = 'on_sale';
     insert('ticket_types', array_filter($tt, fn($v) => $v !== null));
     return row('SELECT * FROM events WHERE id = ?', [$ev['id']]) + ['ticketTypeId' => $tt['id']];
 }
