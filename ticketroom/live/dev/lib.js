@@ -46,9 +46,17 @@ class Client {
     return json;
   }
   async refreshCsrf() { const me = await this.call("GET", "/api/auth/me"); this.csrf = me.csrfToken || null; return me; }
-  async login(email, password, portal) {
-    const r = await this.call("POST", "/api/auth/login", { email, password, portal });
-    if (r.mfaRequired) throw new Error("unexpected MFA for " + email);
+  async login(email, password, portal, extra = {}) {
+    const since = new Date(Date.now() - 2000).toISOString();
+    const r = await this.call("POST", "/api/auth/login", { email, password, portal, ...extra });
+    if (r.mfaRequired) {
+      // Organisers (always) and customers who turned it on: the emailed code.
+      if (r.mfaType !== "email") throw new Error("unexpected MFA for " + email);
+      const code = outbox(this.data, email, /\b(\d{6})\b/, { after: since })[1];
+      const v = await this.call("POST", "/api/auth/login-code/verify", { challenge: r.challenge, code });
+      await this.refreshCsrf();
+      return { ...v, mfaType: "email" };
+    }
     await this.refreshCsrf();
     return r;
   }

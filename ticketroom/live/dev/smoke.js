@@ -124,7 +124,10 @@ async function uiSignIn(p, { email, password, staff = false }) {
   await dlg.locator("#a-pass").fill(password);
   const since = new Date(Date.now() - 1000).toISOString();
   await dlg.locator("button[type=submit]", { hasText: "Sign in" }).click();
-  if (staff) {
+  // Staff and organisers get an emailed code; wait to see whether this one does.
+  const asked = staff || await p.waitForFunction(() => document.querySelector("dialog[open] #login-code") || !document.querySelector("dialog[open] #a-email"), null, { timeout: 15000 })
+    .then(() => p.locator("dialog[open] #login-code").count()).then((n) => n > 0);
+  if (asked) {
     await dlg.locator("#login-code").waitFor();
     let code;
     for (let i = 0; i < 20 && !code; i++) { try { code = outbox(DATA, email, /\b(\d{6})\b/, { after: since })[1]; } catch { await p.waitForTimeout(200); } }

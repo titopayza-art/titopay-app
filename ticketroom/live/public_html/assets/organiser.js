@@ -1870,11 +1870,9 @@ async function settings() {
           <button type="button" class="btn btn-link btn-sm" data-logo-remove ${raw(o.logoUploadId ? "" : "hidden")}>Remove logo</button></div></div>
         <input type="hidden" name="logoUploadId" value="${o.logoUploadId || ""}"><span class="hint">Square works best (at least 400 × 400), PNG with a clear or white background, up to 2 MB. Shown on your event pages. Press Save after uploading.</span></div>
       <button class="btn btn-dark" ${raw(can("owner", "manager") ? "" : "disabled")}>Save</button></form></section>
-    <section class="card"><h2>Security</h2><form class="stack" id="login-otp-settings">
-      <label class="check"><input type="checkbox" name="enabled" ${raw(currentUser?.email_otp_enabled ? "checked" : "")}><span><strong>Require an email code when I sign in</strong><br><span class="tiny muted">After your password or Google sign-in, we’ll email a one-use code to your confirmed account email. Codes expire in 10 minutes. This applies to future sign-ins; current devices stay signed in.</span></span></label>
-      ${!currentUser?.email_verified_at ? html`<p class="tiny muted mb-0">Confirm your email address before enabling this option.</p>` : ""}
-      <div class="field"><label for="org-otp-password">Confirm with your password</label><input id="org-otp-password" name="password" type="password" required autocomplete="current-password"></div>
-      <button class="btn btn-dark">Save security setting</button></form></section>
+    <section class="card" id="login-otp-settings"><h2>Security</h2>
+      <p class="mb-0"><span class="badge good">On</span> <strong>Email code at every sign-in</strong></p>
+      <p class="small muted mb-0">After your password or Google sign-in, we email a one-use code to ${currentUser?.email || "your account email"}. Codes expire in 10 minutes. This is always on for organiser accounts, because they hold payouts and buyer details.</p></section>
     <section class="card"><h2>Bank details for payouts</h2>${o.bank ? html`
       ${o.bank.last4 ? html`<p class="small">Current: ${o.bank.bankName} · ${o.bank.accountHolder} · ••••${o.bank.last4} · branch ${o.bank.branchCode}</p>` : ""}
       <form class="stack" id="bf"><div class="field"><label for="bn">Bank</label><select id="bn" name="bankName">${["ABSA", "African Bank", "Capitec", "Discovery Bank", "FNB", "Investec", "Nedbank", "Standard Bank", "TymeBank", "Other"].map((b) => html`<option ${raw(b === o.bank.bankName ? "selected" : "")}>${b}</option>`)}</select></div>
@@ -1897,7 +1895,6 @@ async function settings() {
     try { await put(`${base()}/sales-updates`, { on: ev.target.checked }); toast(ev.target.checked ? "Sales updates are on." : "Sales updates are off.", "good"); }
     catch (err) { ev.target.checked = !ev.target.checked; toast(err.message, "bad"); }
   });
-  onSubmit($("#login-otp-settings"), async (v, f) => { await put("/api/auth/me/email-otp", v); f.elements.password.value = ""; toast(v.enabled ? "Email sign-in codes enabled." : "Email sign-in codes disabled.", "good"); });
   $("#org-delete-request").addEventListener("click", () => accountDeletionDialog({ email: currentUser?.email }));
   if ($("#bf")) onSubmit($("#bf"), async (v, f) => { await put(`${base()}/bank`, v); toast("Bank details saved.", "good"); f.elements.accountNumber.value = ""; await loadOrg(); settings(); });
 }

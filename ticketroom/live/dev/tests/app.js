@@ -47,7 +47,7 @@ async function signUp(name, email, password) {
 }
 async function signedIn(email, password, portal) {
   const c = new Client(BASE, DATA);
-  await c.call("POST", "/api/auth/login", { email, password, portal });
+  await c.login(email, password, portal);
   await c.refreshCsrf();
   return c;
 }

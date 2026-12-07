@@ -159,7 +159,7 @@ route('GET', '/api/auth/google/callback', function () {
         return ['user' => $u, 'new' => true];
     });
     if (isset($result['fail'])) return google_fail($portal, $result['fail'], $next);
-    if (!$result['new'] && (int) ($result['user']['email_otp_enabled'] ?? 0) === 1) {
+    if (!$result['new'] && email_otp_required($result['user'])) {
         limit('user-login-code-send', 5, 3600, $result['user']['id']);
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $challenge = random_token(32);

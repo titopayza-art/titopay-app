@@ -169,7 +169,7 @@ route('POST', '/api/auth/login', function () {
         });
         return ['mfaRequired' => true, 'mfaType' => 'staff', 'challenge' => $challenge, 'expiresIn' => 600];
     }
-    if ((int) ($u['email_otp_enabled'] ?? 0) === 1) {
+    if (email_otp_required($u)) {
         limit('user-login-code-send', 5, 3600, $u['id']);
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $challenge = random_token(32);
@@ -198,7 +198,7 @@ route('POST', '/api/auth/login-code/verify', function () {
             audit('security.user_login_code_rejected', ['entityType' => 'user', 'entityId' => $c['user_id'], 'ip' => client_ip()]);
             return 'wrong';
         }
-        $u = row("SELECT * FROM users WHERE id = ? AND status = 'active' AND email_verified_at IS NOT NULL AND email_otp_enabled = 1 AND account_type IN ('customer','organiser')", [$c['user_id']]);
+        $u = row("SELECT * FROM users WHERE id = ? AND status = 'active' AND email_verified_at IS NOT NULL AND (email_otp_enabled = 1 OR account_type = 'organiser') AND account_type IN ('customer','organiser')", [$c['user_id']]);
         q('DELETE FROM user_login_codes WHERE user_id = ?', [$c['user_id']]);
         if (!$u || !isset(PORTAL_ACCEPTS[$c['portal']])) return 'invalid';
         if (!in_array($u['account_type'], PORTAL_ACCEPTS[$c['portal']], true)) return 'invalid';
@@ -271,6 +271,7 @@ route('PATCH', '/api/auth/me', function () {
 route('PUT', '/api/auth/me/email-otp', function () {
     $u = require_auth();
     if (!in_array($u['accountType'], ['customer', 'organiser'], true)) throw forbidden();
+    if ($u['accountType'] === 'organiser') throw conflict('Organiser accounts always get an email code when they sign in. This cannot be turned off.', 'email_otp_required');
     limit('email-otp-setting', 10, 900, $u['id']);
     $b = check(body(), ['enabled' => R::bool(), 'password' => R::str(['min' => 1, 'max' => 200])]);
     if (!verify_secret($b['password'], val('SELECT password_hash FROM users WHERE id = ?', [$u['id']]))) throw new AppError(401, 'bad_credentials', 'Your password is incorrect.');
@@ -434,7 +435,7 @@ route('POST', '/api/auth/password/reset', function () {
     $tickets = (int) val("SELECT count(*) FROM tickets WHERE owner_user_id = ? AND status = 'valid'", [$uid]);
     $account = row('SELECT account_type, email_otp_enabled FROM users WHERE id = ?', [$uid]);
     $type = (string) $account['account_type'];
-    $needsOtp = $type === 'staff' || ((int) $account['email_otp_enabled'] === 1 && in_array($type, ['customer', 'organiser'], true));
+    $needsOtp = $type === 'staff' || (email_otp_required($account) && in_array($type, ['customer', 'organiser'], true));
     if ($active && !$needsOtp) create_session($uid);
     return ['ok' => true, 'signedIn' => $active && !$needsOtp, 'needsEmailOtp' => $active && $needsOtp && $type !== 'staff', 'tickets' => $tickets, 'accountType' => $type, 'staff' => $type === 'staff', 'organiser' => $type === 'organiser',
         'context' => ($b['context'] ?? null) === 'retail' ? 'retail' : null];
