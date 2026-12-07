@@ -966,6 +966,7 @@ CREATE TABLE message_outbox (
   claimed_until MEDIUMTEXT,
   next_attempt_at VARCHAR(40),
   event_id VARCHAR(191),
+  attach_order_id MEDIUMTEXT,
   PRIMARY KEY (id),
   g_message_outbox_event_idx_0 VARCHAR(191) GENERATED ALWAYS AS (CASE WHEN event_id IS NOT NULL THEN event_id END) STORED INVISIBLE,
   g_message_outbox_campaign_user_uq_0 VARCHAR(191) GENERATED ALWAYS AS (CASE WHEN campaign_id IS NOT NULL THEN campaign_id END) STORED INVISIBLE,

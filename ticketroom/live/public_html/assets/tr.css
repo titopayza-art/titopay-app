@@ -1722,3 +1722,12 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .pc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; max-width: 760px; }
 .pc-pair figure { margin: 0; display: grid; gap: 6px; }
 @media (max-width: 640px) { .poster-card, .pc-pair { grid-template-columns: 1fr; } }
+/* Social posts (admin): previews scale to the column; downloads are full size. */
+.social-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.social-card { margin: 0; display: grid; gap: 12px; }
+.social-canvas { width: 100%; height: auto; display: block; border-radius: 12px; background: #0B1D3F; box-shadow: 0 8px 24px rgba(11,29,63,.18); }
+.social-pick { text-decoration: none; color: inherit; gap: 12px; }
+.social-pick:hover { border-color: var(--amber-500); }
+#sp-caption { width: 100%; font: inherit; }
+@media (max-width: 900px) { .social-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { .social-grid { grid-template-columns: 1fr; } }

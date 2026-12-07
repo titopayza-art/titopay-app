@@ -41,7 +41,7 @@ return [
         'smtpUser' => 'hello@ticketroom.co.za',
         'smtpPass' => '',
         'fromEmail' => 'hello@ticketroom.co.za',
-        'fromName' => 'TicketRoom',
+        'fromName' => 'TicketRoom Client Services',
     ],
 
     // Default fees: R10 service fee and 5% + R2.50 organiser commission per paid ticket.

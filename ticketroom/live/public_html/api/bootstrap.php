@@ -37,6 +37,7 @@ require TR_APP . '/lib/devices.php';
 require TR_APP . '/lib/security.php';
 require TR_APP . '/lib/reports.php';
 require TR_APP . '/lib/analytics.php';
+require TR_APP . '/lib/ticketpdf.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
@@ -237,7 +238,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 64;
+const SCHEMA_VERSION = 65;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -656,6 +657,11 @@ const UPGRADES = [
             'CREATE TABLE IF NOT EXISTS event_sales_updates (id VARCHAR(64) NOT NULL PRIMARY KEY, event_id VARCHAR(64) NOT NULL, slot BIGINT NOT NULL, sent_at VARCHAR(40) NOT NULL, recipients BIGINT NULL, sold BIGINT NULL, remaining BIGINT NULL, UNIQUE KEY event_sales_updates_slot_uq (event_id, slot)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
         ],
     ],
+    // Order emails carry the tickets as a PDF, built when the email is sent.
+    65 => [
+        'ALTER TABLE message_outbox ADD COLUMN attach_order_id TEXT',
+        'mysql' => ['ALTER TABLE message_outbox ADD COLUMN attach_order_id MEDIUMTEXT NULL'],
+    ],
     // Poster changes on live events: straight away, listed for staff to check.
     64 => [
         "CREATE TABLE IF NOT EXISTS event_poster_changes (id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), organiser_id TEXT NOT NULL REFERENCES organisers(id), old_upload_id TEXT, new_upload_id TEXT NOT NULL, changed_by TEXT REFERENCES users(id), status TEXT NOT NULL DEFAULT 'new', reviewed_by TEXT REFERENCES users(id), reviewed_at TEXT, created_at TEXT NOT NULL)",
@@ -855,6 +861,7 @@ function jobs(): array
     return [
         ['expire-orders', 60, fn() => expire_due_orders()],
         ['event-reminders', 600, fn() => send_reminders()],
+        ['scanner-guides', 3600, fn() => send_scanner_guides()],
         // Every 5 days while an event sells: tickets sold and left, and how to sell faster.
         ['sales-updates', 3600, fn() => send_sales_updates()],
         ['abandoned-checkouts', 900, fn() => send_abandoned()],

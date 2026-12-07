@@ -551,6 +551,13 @@ function org_due_scheduled_campaigns(): int
 }
 
 // ============================================================== organiser account
+// TicketRoom's team hears about each new organiser (Settings, Support contact).
+function organiser_signup_alert(string $organisation, string $name, string $email, ?string $phone): void
+{
+    $to = trim((string) (setting('support')['signupAlerts'] ?? ''));
+    if ($to === '') return;
+    outbox_enqueue(['to' => $to] + tpl('organiserSignup', ['organisation' => $organisation, 'name' => $name, 'email' => $email, 'phone' => $phone]));
+}
 route('POST', '/api/organiser/apply', function () {
     $u = require_auth();
     limit('orgapply', 5, 24 * 3600, $u['id']);
@@ -563,6 +570,7 @@ route('POST', '/api/organiser/apply', function () {
             'contact_phone' => $b['contactPhone'] ?? null, 'description' => ($b['description'] ?? '') !== '' ? $b['description'] : null, 'status' => 'pending', 'created_at' => $now]);
         insert('organiser_members', ['organiser_id' => $o['id'], 'user_id' => $u['id'], 'role' => 'owner', 'created_at' => $now]);
         audit('organiser.applied', ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $o['id'], 'organiserId' => $o['id']]);
+        organiser_signup_alert($o['name'], $u['fullName'] ?? $u['full_name'] ?? '', $u['email'] ?? '', $b['contactPhone'] ?? null);
         return $o;
     });
     return json_out(['organiser' => ['id' => $org['id'], 'name' => $org['name'], 'status' => $org['status']]], 201);
@@ -596,6 +604,7 @@ route('POST', '/api/organiser/signup', function () {
             'contact_email' => $b['email'], 'contact_phone' => $b['phone'] ?? null, 'description' => ($b['description'] ?? '') !== '' ? $b['description'] : null, 'status' => 'pending', 'created_at' => $now]);
         insert('organiser_members', ['organiser_id' => $o['id'], 'user_id' => $u['id'], 'role' => 'owner', 'created_at' => $now]);
         send_verification($u);
+        organiser_signup_alert($b['organisation'], $b['fullName'], $b['email'], $b['phone'] ?? null);
         audit('organiser.applied', ['actor' => ['id' => $u['id']], 'entityType' => 'organiser', 'entityId' => $o['id'], 'organiserId' => $o['id'], 'ip' => client_ip(), 'details' => ['withAccount' => true]]);
     });
     return json_out(['needsVerification' => true, 'email' => $b['email'],

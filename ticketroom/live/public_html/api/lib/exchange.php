@@ -488,7 +488,8 @@ function resale_payment_confirmed(array $order, array $p): void
     $payout = resale_payout_create(row('SELECT * FROM resale_listings WHERE id = ?', [$l['id']]), $t, $test);
     $order = row('SELECT * FROM orders WHERE id = ?', [$order['id']]);
     $ev = row('SELECT * FROM events WHERE id = ?', [$order['event_id']]);
-    outbox_enqueue(['to' => $order['buyer_email'], 'userId' => $order['user_id']] + tpl('orderConfirmed', ['order' => $order, 'event' => $ev, 'ticketCount' => 1, 'guestLink' => order_email_link($order)]));
+    $pdf = (bool) val("SELECT 1 FROM tickets WHERE order_id = ? AND status = 'valid'", [$order['id']]);
+    outbox_enqueue(['to' => $order['buyer_email'], 'userId' => $order['user_id'], 'attachOrderId' => $pdf ? $order['id'] : null] + tpl('orderConfirmed', ['order' => $order, 'event' => $ev, 'ticketCount' => 1, 'pdf' => $pdf, 'guestLink' => order_email_link($order)]));
     $seller = row('SELECT email, full_name FROM users WHERE id = ?', [$l['seller_id']]);
     outbox_enqueue(['to' => $seller['email'], 'userId' => $l['seller_id']] + tpl('resaleSold', ['name' => $seller['full_name'], 'event' => $ev, 'amountCents' => (int) $payout['amount_cents'],
         'method' => $payout['method'], 'reference' => $payout['reference'], 'test' => $test]));

@@ -18,7 +18,7 @@ const INTEGRATION_FIELDS = [
         'smtpUser' => ['label' => 'Username', 'secret' => true, 'plain' => true, 'hint' => 'Usually the full mailbox address.'],
         'smtpPass' => ['label' => 'Password', 'secret' => true],
         'fromEmail' => ['label' => 'Send from', 'placeholder' => 'hello@ticketroom.co.za'],
-        'fromName' => ['label' => 'Sender name', 'placeholder' => 'TicketRoom'],
+        'fromName' => ['label' => 'Sender name', 'placeholder' => 'TicketRoom Client Services'],
     ],
     'payments' => [
         'provider' => ['label' => 'Payment provider', 'options' => ['none' => 'Not set up (free events only)', 'sandbox' => 'TicketRoom sandbox (practice payments, no provider needed)', 'yoco' => 'Yoco (cards, Apple Pay, Google Pay)', 'payfast' => 'PayFast (cards, instant EFT, SnapScan, Zapper)', 'peach' => 'Peach Payments (hosted checkout)']],

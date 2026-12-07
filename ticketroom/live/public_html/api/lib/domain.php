@@ -576,7 +576,8 @@ function fulfil_order(string $orderId): array
     $guest = (int) val('SELECT guest FROM users WHERE id = ?', [$order['user_id']]) === 1;
     $link = order_email_link($order);
     $doorReceipt = row('SELECT method, receipt_reference, amount_cents FROM door_tenders WHERE order_id = ?', [$orderId]);
-    outbox_enqueue(['to' => $order['buyer_email'], 'userId' => $order['user_id']] + tpl('orderConfirmed', ['order' => $order, 'event' => $event, 'ticketCount' => $n, 'guestLink' => $link, 'doorTender' => $doorReceipt,
+    $pdf = $n > 0 && $n <= TICKET_PDF_MAX;
+    outbox_enqueue(['to' => $order['buyer_email'], 'userId' => $order['user_id'], 'attachOrderId' => $pdf ? $orderId : null] + tpl('orderConfirmed', ['order' => $order, 'event' => $event, 'ticketCount' => $n, 'guestLink' => $link, 'doorTender' => $doorReceipt, 'pdf' => $pdf,
         'seats' => $seatLabels, 'addons' => addon_text(order_addon_list($orderId))]));
     $testEv = (int) ($event['is_test'] ?? 0) === 1;
     // The tickets on WhatsApp when the buyer asked for that; otherwise a

@@ -3,6 +3,7 @@
 import { barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime } from "/assets/core.js";
 import { teamSection, teamActivity } from "/assets/team.js";
 import { deskPicker } from "/assets/cashdesk.js";
+import { socialStudio } from "/assets/social.js";
 
 const main = $("#main");
 let R = new Set();
@@ -260,7 +261,7 @@ function nav(counts = {}) {
   render($("#sidenav"), html`<a href="#/">Overview</a>
     <div class="sect">Operations</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a><a href="#/events">All events${c(counts.events)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/tags" data-feature="tags">Tags</a><a href="#/terminals" data-feature="pos">Terminals</a><a href="#/wallets" data-feature="cashDesk">Wristbands & wallets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a>
     <div class="sect" data-feature="finance" data-role-need="admin finance">Finance</div><a href="#/refunds" data-feature="finance" data-role-need="admin finance">Refunds${c(counts.refunds)}</a><a href="#/payouts" data-feature="finance" data-role-need="admin finance">Payouts${c(counts.payouts)}</a><a href="#/payments" data-feature="finance" data-role-need="admin finance">Payments & webhooks</a><a href="#/reconciliation" data-feature="finance" data-role-need="admin finance">Reconciliation${c(counts.recon)}</a><a href="#/ledger" data-feature="finance" data-role-need="admin finance">Ledger</a>
-    <div class="sect">Website</div><a href="#/visitors">Website visitors</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a><a href="#/site">Site settings</a><a href="#/posters">Advertising posters</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/test-event" data-role-need="admin">Test event</a><a href="#/assistant">Assistant</a><a href="#/emails">Email templates</a>
+    <div class="sect">Website</div><a href="#/visitors">Website visitors</a><a href="#/social">Social posts</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a><a href="#/site">Site settings</a><a href="#/posters">Advertising posters</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/test-event" data-role-need="admin">Test event</a><a href="#/assistant">Assistant</a><a href="#/emails">Email templates</a>
     <div class="sect">Governance</div><a href="#/integrations" data-role-need="admin">Integrations</a><a href="#/backups" data-role-need="admin">Backups</a><a href="#/audit">Audit log</a><a href="#/outbox">Messages</a>
     <div class="sect">You</div><a href="#/staff">Staff & roles</a><a href="#/password">My password</a>`);
   // Each person sees only the sections their roles can open.
@@ -383,6 +384,7 @@ async function eventPage({ id }) {
     <section class="card" aria-labelledby="team-h" data-team></section>
     <section class="card mt" data-activity></section>
     <section class="card mt" data-vendors hidden></section>`);
+  $(".page-head .row", main)?.insertAdjacentHTML("afterbegin", `<a class="btn btn-ghost" href="#/social/${encodeURIComponent(id)}">Social posts</a>`);
   await teamSection($("[data-team]"), { base, list: d.staff, canEdit: d.canManage, viewer: "admin" });
   await teamActivity($("[data-activity]"), { base });
   await eventVendors($("[data-vendors]"), id);
@@ -1048,6 +1050,7 @@ async function siteSettings() {
       <div class="field"><label for="sp-e">Support email</label><input id="sp-e" name="email" type="email" required value="${s.support.email}" ${ro}></div>
       <div class="field"><label for="sp-p">Phone <span class="muted">(optional, shown on contact page)</span></label><input id="sp-p" name="phone" maxlength="30" value="${s.support.phone || ""}" ${ro}></div>
       <div class="field"><label for="sp-r">Response time promise</label><input id="sp-r" name="responseTime" maxlength="40" required value="${s.support.responseTime}" ${ro}></div>
+      <div class="field"><label for="sp-a">New organiser alerts <span class="muted">(optional)</span></label><input id="sp-a" name="signupAlerts" type="email" value="${s.support.signupAlerts || ""}" ${ro}><span class="hint">Each new organiser sign-up is emailed here. Leave blank to turn this off.</span></div>
       <button class="btn btn-dark" ${ro}>Save contact details</button></form></section>
 
     <section class="card stack" aria-labelledby="ai-h"><h2 id="ai-h">Assistant (chatbot)</h2>
@@ -1112,7 +1115,7 @@ async function siteSettings() {
     if (badLine) return toast(`Holiday line "${badLine.date}" needs the format YYYY-MM-DD Name.`, "bad");
     save("hours", { week, holidays: holidays.sort((a, b) => a.date.localeCompare(b.date)), note: f.note.value }, "Hours saved.");
   });
-  $("#f-sp").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); save("support", { email: v.email, phone: v.phone || undefined, responseTime: v.responseTime }, "Contact details saved."); });
+  $("#f-sp").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); save("support", { email: v.email, phone: v.phone || undefined, responseTime: v.responseTime, signupAlerts: (v.signupAlerts || "").trim() }, "Contact details saved."); });
   $("#f-ai").addEventListener("submit", (e) => { e.preventDefault(); save("chatbot", { enabled: e.target.enabled.checked, aiEnabled: e.target.aiEnabled.checked, greeting: e.target.greeting.value }, "Assistant saved."); });
   $("#f-lg").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); for (const k of Object.keys(v)) if (!v[k]) delete v[k]; save("legal", v, "Legal details saved."); });
 }
@@ -1239,6 +1242,7 @@ async function emailsPage() {
       <form class="stack" id="f-em">
         <label class="check"><input type="checkbox" name="reminderDayBefore" ${raw(st.reminderDayBefore ? "checked" : "")} ${ro}><span><strong>Day-before reminder</strong> to every ticket holder, about 24 hours before the event</span></label>
         <label class="check"><input type="checkbox" name="reminderSoon" ${raw(st.reminderSoon ? "checked" : "")} ${ro}><span><strong>Starting-soon reminder</strong> within 3 hours of the start, with tips for the gate</span></label>
+        <label class="check"><input type="checkbox" name="scannerGuide" ${raw(st.scannerGuide ? "checked" : "")} ${ro}><span><strong>Scanner set-up steps</strong> to the organiser about 3 days before each event, with how to add scanners</span></label>
         <label class="check"><input type="checkbox" name="abandonedCheckout" ${raw(st.abandonedCheckout ? "checked" : "")} ${ro}><span><strong>Abandoned checkout</strong>: once per person per event, only while tickets are still on sale, never to people who unsubscribed</span></label>
         <div class="field"><label for="em-d">Send the abandoned-checkout email after</label><select id="em-d" name="abandonedDelayHours" ${ro}>${[1, 2, 3, 6, 12, 24].map((h) => html`<option value="${h}" ${raw(h === st.abandonedDelayHours ? "selected" : "")}>${h} hour${h === 1 ? "" : "s"}</option>`)}</select></div>
         <p class="tiny muted mb-0">Each email is sent at most once. Reminders need the background jobs cron (see the setup guide) or the app to be running.</p>
@@ -1251,7 +1255,7 @@ async function emailsPage() {
   $("#f-em").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.target;
-    if (await act(() => put("/api/admin/settings/emails", { reminderDayBefore: f.reminderDayBefore.checked, reminderSoon: f.reminderSoon.checked, abandonedCheckout: f.abandonedCheckout.checked, abandonedDelayHours: Number(f.abandonedDelayHours.value) }), "Email settings saved.")) emailsPage();
+    if (await act(() => put("/api/admin/settings/emails", { reminderDayBefore: f.reminderDayBefore.checked, reminderSoon: f.reminderSoon.checked, scannerGuide: f.scannerGuide.checked, abandonedCheckout: f.abandonedCheckout.checked, abandonedDelayHours: Number(f.abandonedDelayHours.value) }), "Email settings saved.")) emailsPage();
   });
   $$("[data-prev]").forEach((b) => b.addEventListener("click", () => {
     const e = emails.find((x) => x.key === b.dataset.prev);
@@ -1670,5 +1674,5 @@ function practiceTickets(e, tickets) {
   }
   nav();
   router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/promotions", promotions],
-    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/posters-changed", posterChanges], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; });
+    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; });
 })();

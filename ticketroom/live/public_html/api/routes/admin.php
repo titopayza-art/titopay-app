@@ -975,6 +975,21 @@ route('POST', '/api/admin/subscribers/send', function () {
 });
 
 // ============================================================== QR code maker
+// What the social post maker needs about one event (assets/social.js).
+route('GET', '/api/admin/events/:id/social', function ($a) {
+    adm_any();
+    $e = row('SELECT e.id, e.title, e.slug, e.status, e.starts_at, e.ends_at, e.venue_name, e.city, e.province, e.image_upload_id, e.age_restriction, o.name AS organiser_name
+                FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.id = ?', [$a['id']]);
+    if (!$e) throw not_found('Event not found.');
+    $types = rows("SELECT price_cents, quantity_total, quantity_sold, quantity_held FROM ticket_types WHERE event_id = ? AND status = 'on_sale'", [$e['id']]);
+    $open = array_filter($types, fn($t) => (int) $t['quantity_sold'] + (int) $t['quantity_held'] < (int) $t['quantity_total']);
+    $prices = array_map(fn($t) => (int) $t['price_cents'], $open ?: $types);
+    $free = $types && max(array_map(fn($t) => (int) $t['price_cents'], $types)) === 0;
+    $paid = array_filter($prices, fn($p) => $p > 0);
+    return ['event' => $e, 'url' => base_url() . '/events/' . $e['slug'], 'free' => $free, 'soldOut' => (bool) $types && !$open,
+        'priceFromCents' => $free || !$paid ? null : min($paid)];
+});
+
 route('POST', '/api/admin/qr', function () {
     $u = adm_any();
     limit('adminqr', 120, 60, $u['id']);

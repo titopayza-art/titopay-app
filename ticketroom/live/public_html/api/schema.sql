@@ -745,7 +745,9 @@ CREATE TABLE message_outbox (
   claimed_until       TEXT,
   next_attempt_at     TEXT,
   -- Upgrade 52: set on messages about a test event, deleted with it.
-  event_id            TEXT
+  event_id            TEXT,
+  -- Upgrade 65: an order whose tickets go with this email as a PDF.
+  attach_order_id     TEXT
 );
 CREATE INDEX message_outbox_event_idx ON message_outbox (event_id) WHERE event_id IS NOT NULL;
 CREATE INDEX message_outbox_status_idx ON message_outbox (status, created_at);

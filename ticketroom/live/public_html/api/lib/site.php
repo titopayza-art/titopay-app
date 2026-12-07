@@ -26,9 +26,9 @@ function setting_defaults(): array
             'holidays' => array_map(fn($h) => ['date' => $h[0], 'name' => $h[1]], SA_HOLIDAYS),
             'note' => 'Monday to Friday, 9am to 5pm. Closed on weekends and public holidays.',
         ],
-        'support' => ['email' => 'hello@ticketroom.co.za', 'phone' => '', 'responseTime' => '24 to 48 hours'],
+        'support' => ['email' => 'hello@ticketroom.co.za', 'phone' => '', 'responseTime' => '24 to 48 hours', 'signupAlerts' => 'ticketroom.rsa@gmail.com'],
         'legal' => ['entityName' => 'TicketRoom (Pty) Ltd', 'registrationNumber' => '2026/811077/07', 'vatNumber' => '', 'physicalAddress' => '', 'postalAddress' => '', 'informationOfficer' => '', 'website' => 'ticketroom.co.za'],
-        'emails' => ['reminderDayBefore' => true, 'reminderSoon' => true, 'abandonedCheckout' => true, 'abandonedDelayHours' => 1],
+        'emails' => ['reminderDayBefore' => true, 'reminderSoon' => true, 'abandonedCheckout' => true, 'abandonedDelayHours' => 1, 'scannerGuide' => true],
         'chatbot' => ['enabled' => true, 'aiEnabled' => true, 'greeting' => "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or listing your own event."],
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
@@ -77,11 +77,16 @@ function setting_clean(string $key, $v): array
             $h = check($v, ['holidays' => R::arr(R::obj(['date' => R::str(['pattern' => '/^\d{4}-\d{2}-\d{2}$/', 'message' => 'YYYY-MM-DD']), 'name' => R::str(['max' => 80])]), ['max' => 200, 'optional' => true, 'fallback' => []]),
                 'note' => R::str(['optional' => true, 'max' => 200])]);
             return ['week' => $week, 'holidays' => $h['holidays'] ?? [], 'note' => $h['note'] ?? ''];
-        case 'support': return check($v, ['email' => R::email(), 'phone' => R::str(['optional' => true, 'max' => 30]), 'responseTime' => R::str(['max' => 40])]);
+        case 'support':
+            $c = check($v, ['email' => R::email(), 'phone' => R::str(['optional' => true, 'max' => 30]), 'responseTime' => R::str(['max' => 40]), 'signupAlerts' => R::str(['optional' => true, 'max' => 254])]);
+            // Blank turns the new-organiser emails off.
+            $c['signupAlerts'] = strtolower(trim((string) ($c['signupAlerts'] ?? '')));
+            if ($c['signupAlerts'] !== '' && !filter_var($c['signupAlerts'], FILTER_VALIDATE_EMAIL)) throw bad('Enter a valid email address.', ['signupAlerts' => 'Enter a valid email address.']);
+            return $c;
         case 'legal':
             return check($v, ['entityName' => R::str(['max' => 160]), 'registrationNumber' => R::str(['optional' => true, 'max' => 40]), 'vatNumber' => R::str(['optional' => true, 'max' => 40]),
                 'physicalAddress' => R::str(['optional' => true, 'max' => 300]), 'postalAddress' => R::str(['optional' => true, 'max' => 300]), 'informationOfficer' => R::str(['optional' => true, 'max' => 120]), 'website' => R::str(['max' => 120])]);
-        case 'emails': return check($v, ['reminderDayBefore' => R::bool(), 'reminderSoon' => R::bool(), 'abandonedCheckout' => R::bool(), 'abandonedDelayHours' => R::int(['min' => 1, 'max' => 24])]);
+        case 'emails': return check($v, ['reminderDayBefore' => R::bool(), 'reminderSoon' => R::bool(), 'abandonedCheckout' => R::bool(), 'abandonedDelayHours' => R::int(['min' => 1, 'max' => 24]), 'scannerGuide' => R::bool(['optional' => true, 'fallback' => true])]);
         case 'chatbot': return check($v, ['enabled' => R::bool(), 'aiEnabled' => R::bool(), 'greeting' => R::str(['max' => 300])]);
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }

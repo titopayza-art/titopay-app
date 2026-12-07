@@ -10,8 +10,8 @@ function outbox_enqueue(array $m): ?string
     // A deleted account's placeholder address (routes/admin.php) gets nothing.
     if (str_ends_with(strtolower((string) $m['to']), '@deleted.ticketroom.invalid')) return null;
     $id = uuid();
-    q('INSERT OR IGNORE INTO message_outbox (id, channel, kind, to_address, subject, body, campaign_id, user_id, created_at, event_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
-        [$id, $m['channel'] ?? 'email', $m['kind'] ?? 'transactional', $m['to'], $m['subject'] ?? null, $m['body'], $m['campaignId'] ?? null, $m['userId'] ?? null, now_iso(), $m['eventId'] ?? null]);
+    q('INSERT OR IGNORE INTO message_outbox (id, channel, kind, to_address, subject, body, campaign_id, user_id, created_at, event_id, attach_order_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        [$id, $m['channel'] ?? 'email', $m['kind'] ?? 'transactional', $m['to'], $m['subject'] ?? null, $m['body'], $m['campaignId'] ?? null, $m['userId'] ?? null, now_iso(), $m['eventId'] ?? null, $m['attachOrderId'] ?? null]);
     $GLOBALS['TR_OUTBOX_DIRTY'] = true;
     return $id;
 }
@@ -95,7 +95,11 @@ function outbox_deliver(int $limit = 25): int
             elseif ($m['channel'] === 'whatsapp') { $mode = whatsapp_mode(); $msgId = whatsapp_send($m['to_address'], $m['body'], $m['subject']); }
             else {
                 $mode = mail_mode();
-                $msgId = send_email($mode, $m['to_address'], (string) ($m['subject'] ?: 'TicketRoom'), $m['body']);
+                // The tickets as a PDF, built now so they are always the current ones.
+                // A problem building it never holds up the email itself.
+                $files = [];
+                if (!empty($m['attach_order_id'])) { try { $a = ticket_pdf_attachment((string) $m['attach_order_id']); if ($a) $files[] = $a; } catch (Throwable $e) { error_log('ticket pdf: ' . $e->getMessage()); } }
+                $msgId = send_email($mode, $m['to_address'], (string) ($m['subject'] ?: 'TicketRoom'), $m['body'], $files);
             }
             q("UPDATE message_outbox SET status = 'sent', provider = ?, provider_message_id = ?, sent_at = ?, claimed_until = NULL, next_attempt_at = NULL, last_error = NULL WHERE id = ?", [$mode, $msgId, now_iso(), $m['id']]);
             if ($m['campaign_id']) q('UPDATE campaigns SET delivered_count = delivered_count + 1 WHERE id = ?', [$m['campaign_id']]);
@@ -163,9 +167,9 @@ function send_now(string $to, string $subject, string $body, ?string $userId = n
 }
 
 // ============================================================== delivery
-function mail_from(): array { return [(string) cfg('mail.fromEmail', 'hello@ticketroom.co.za'), (string) cfg('mail.fromName', 'TicketRoom')]; }
+function mail_from(): array { return [(string) cfg('mail.fromEmail', 'hello@ticketroom.co.za'), (string) cfg('mail.fromName', 'TicketRoom Client Services')]; }
 function mime_header(string $s): string { return preg_match('/[^\x20-\x7e]/', $s) ? '=?UTF-8?B?' . base64_encode($s) . '?=' : $s; }
-function build_mime(string $to, string $subject, string $text): array
+function build_mime(string $to, string $subject, string $text, array $files = []): array
 {
     [$fromEmail, $fromName] = mail_from();
     $boundary = 'tr-' . bin2hex(random_bytes(12));
@@ -183,14 +187,25 @@ function build_mime(string $to, string $subject, string $text): array
     $body = "--$boundary\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text))
         . "--$boundary\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html))
         . "--$boundary--\r\n";
+    if ($files) {
+        // Text and HTML together, then each file (the tickets PDF).
+        $outer = 'tr-' . bin2hex(random_bytes(12));
+        $headers['Content-Type'] = "multipart/mixed; boundary=\"$outer\"";
+        $mixed = "--$outer\r\nContent-Type: multipart/alternative; boundary=\"$boundary\"\r\n\r\n" . $body;
+        foreach ($files as $f) {
+            $name = preg_replace('/[^A-Za-z0-9._-]/', '', (string) $f['name']) ?: 'attachment';
+            $mixed .= "--$outer\r\nContent-Type: {$f['type']}; name=\"$name\"\r\nContent-Disposition: attachment; filename=\"$name\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode((string) $f['data']));
+        }
+        $body = $mixed . "--$outer--\r\n";
+    }
     return [$headers, $body, $msgId];
 }
-function send_email(string $mode, string $to, string $subject, string $text): string
+function send_email(string $mode, string $to, string $subject, string $text, array $files = []): string
 {
     if (!preg_match('/^[^\s@<>()"\',;:\r\n]+@[A-Za-z0-9.-]+$/', $to)) throw new RuntimeException('invalid recipient');
-    [$headers, $body, $msgId] = build_mime($to, $subject, $text);
+    [$headers, $body, $msgId] = build_mime($to, $subject, $text, $files);
     if ($mode === 'log') {
-        $line = json_encode(['at' => now_iso(), 'to' => $to, 'subject' => $subject], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $line = json_encode(['at' => now_iso(), 'to' => $to, 'subject' => $subject] + ($files ? ['files' => array_map(fn($f) => ['name' => $f['name'], 'bytes' => strlen((string) $f['data'])], $files)] : []), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         @file_put_contents(data_dir() . '/mail.log', $line . "\n", FILE_APPEND | LOCK_EX);
         return 'log';
     }
@@ -368,6 +383,7 @@ function tpl_text(string $name, array $a): array
                     . (!empty($a['guestLink'])
                         ? "\n\nView your tickets: {$a['guestLink']}\n\nKeep this email: the link opens your tickets on any phone. Want them all in one place? Create a free account with this email address at $B/account and confirm it. Your tickets will be waiting."
                         : "\n\nOpen my tickets: $B/account#/tickets")
+                    . (!empty($a['pdf']) ? "\n\nYour " . ($n === 1 ? 'ticket is' : 'tickets are') . " also attached to this email as a PDF. Print " . ($n === 1 ? 'it' : 'them') . " or show " . ($n === 1 ? 'it' : 'them') . " on your phone at the gate." : '')
                     . "\n\nYour QR code is your way in, so please don't share it. If someone else scans it first, you won't get in."
                     . ($free && empty($a['guestLink']) ? "\n\nIf you can't make it after all, you can pass your ticket to a friend from My tickets." : '') . FOOTER,
             ];
@@ -443,6 +459,30 @@ function tpl_text(string $name, array $a): array
             $e = $a['event'];
             return ['subject' => "{$a['fromName']} sent you a ticket for {$e['title']}",
                 'body' => "{$a['fromName']} has sent you a ticket for {$e['title']} on " . when_str($e['starts_at']) . ".\n\nAccept the ticket: {$a['claimUrl']}\n\nThe link works for 7 days. You'll need a TicketRoom account to accept it, and signing up is free." . FOOTER];
+        case 'scannerGuide':
+            $e = $a['event']; $people = (int) $a['scanners']; $devices = (int) $a['devices'];
+            $have = $people || $devices
+                ? 'So far ' . ($people ? ($people === 1 ? '1 person on your event team can scan' : "$people people on your event team can scan") : '') . ($people && $devices ? ' and ' : '') . ($devices ? ($devices === 1 ? '1 device is linked' : "$devices devices are linked") : '') . '. Check that this is enough for your gates.'
+                : 'Nobody can scan tickets for this event yet. Add your scanners now so the doors open on time.';
+            $url = base_url() . "/organiser#/events/{$e['id']}/staff";
+            return ['subject' => "Set up your ticket scanners for {$e['title']}",
+                'body' => $hi . "{$e['title']} starts on " . when_str($e['starts_at']) . ". $have\n\n"
+                    . "Add people who scan with their own phone:\n"
+                    . "1. Open your event in the organiser portal and choose Gate staff: $url\n"
+                    . "2. Under Event team, type each scanner's name and email, keep \"Scan tickets\" ticked, and press Add to team.\n"
+                    . "3. We email each of them. On the day they open " . preg_replace('#^https?://#', '', base_url()) . "/scan on their phone, sign in and choose your event.\n\n"
+                    . "Or link a shared phone, tablet or handheld for each gate:\n"
+                    . "1. In your event, choose Devices and press Link a device. Give it a name, for example Gate 1.\n"
+                    . "2. On that device, open " . preg_replace('#^https?://#', '', base_url()) . "/scan, choose Link a device and type the code (or scan the QR code). The code works once, for 15 minutes.\n\n"
+                    . "Before the doors open:\n"
+                    . "- Plan about one scanner for every 300 to 500 guests, and more if most will arrive at once.\n"
+                    . "- Do a test scan with one of your own tickets the day before.\n"
+                    . "- Charge every phone and bring a power bank. Tickets still scan if the signal drops, and sync when it comes back.\n"
+                    . "- Watch Live check-ins under Gate staff to see who has arrived.\n\n"
+                    . "Questions? Reply to this email or write to hello@ticketroom.co.za." . FOOTER];
+        case 'organiserSignup':
+            return ['subject' => "New organiser sign-up: {$a['organisation']}",
+                'body' => "Hi,\n\nA new organiser has signed up on TicketRoom.\n\nOrganisation: {$a['organisation']}\nName: {$a['name']}\nEmail: {$a['email']}\nPhone: " . ($a['phone'] ?: 'not given') . "\n\nThey are waiting for verification. Review them in the admin portal: " . base_url() . "/admin#/organisers" . FOOTER];
         case 'posterReverted':
             return ['subject' => "We put back the earlier poster for {$a['event']['title']}",
                 'body' => $hi . "We looked at the new poster for {$a['event']['title']} and put the earlier one back, because the new one did not meet our event listing rules (for example it was unclear, misleading, or not suitable for all ages).\n\nYou can upload another poster at any time under Details. It shows straight away.\n\nOpen your event: " . base_url() . "/organiser#/events/{$a['event']['id']}/details\n\nQuestions? Reply to this email or write to hello@ticketroom.co.za." . FOOTER];
@@ -680,6 +720,8 @@ function email_catalog(): array
             'data' => ['sold' => 412, 'remaining' => 588, 'pct' => 41, 'last' => 63, 'prev' => 48, 'visitors' => 1840, 'daysLeft' => 24, 'perDay' => 25, 'onPace' => 302, 'salesCents' => 8240000,
                 'byType' => [['name' => 'Early bird', 'sold' => 200, 'left' => 0, 'status' => 'on_sale'], ['name' => 'General', 'sold' => 192, 'left' => 558, 'status' => 'on_sale'], ['name' => 'VIP', 'sold' => 20, 'left' => 30, 'status' => 'hidden']],
                 'tips' => ['Early bird sold out. Say so in your posts and point people to General. A sold-out tier tells buyers the rest will go too.', 'Make a tracking link for each place you share the event (Instagram, WhatsApp groups, radio, posters). Your reports then show which one sells, so you spend your time where it works.']]])],
+        ['key' => 'scannerGuide', 'name' => 'Set up your scanners', 'audience' => 'Organiser', 'trigger' => 'Automatic, about 3 days before the event starts', 'setting' => 'scannerGuide', 'sample' => fn() => tpl('scannerGuide', ['name' => 'Naledi', 'event' => $ev + ['id' => '00000000-0000-0000-0000-000000000000'], 'scanners' => 1, 'devices' => 0])],
+        ['key' => 'organiserSignup', 'name' => 'New organiser sign-up', 'audience' => 'TicketRoom team', 'trigger' => 'When someone signs up as an organiser (sent to the address under Settings, Support contact)', 'sample' => fn() => tpl('organiserSignup', ['organisation' => 'Sunset Productions', 'name' => 'Naledi Dlamini', 'email' => 'naledi@example.com', 'phone' => '+27821234567'])],
         ['key' => 'posterReverted', 'name' => 'Poster put back', 'audience' => 'Organiser', 'trigger' => 'When staff put back the earlier poster of a live event', 'sample' => fn() => tpl('posterReverted', ['name' => 'Naledi', 'event' => $ev + ['id' => '00000000-0000-0000-0000-000000000000']])],
         ['key' => 'payoutRequested', 'name' => 'Payout requested', 'audience' => 'Organiser', 'trigger' => 'When an organiser asks for a payout', 'sample' => fn() => tpl('payoutRequested', ['name' => 'Naledi', 'reference' => 'PO-4H8T2W', 'amountCents' => 1250000, 'organiser' => 'Soweto Community Arts', 'bank' => 'FNB ••••4321'])],
         ['key' => 'payoutRejected', 'name' => 'Payout not approved', 'audience' => 'Organiser', 'trigger' => 'When finance turns down a payout request', 'sample' => fn() => tpl('payoutRejected', ['name' => 'Naledi', 'reference' => 'PO-4H8T2W', 'amountCents' => 1250000, 'note' => 'The bank account name does not match the organisation. Please update your bank details.'])],
@@ -766,6 +808,24 @@ function send_reminders(): int
         foreach ($list as $x) {
             if (notify_once("reminder:$kind:{$x['id']}:{$x['user_id']}", ['to' => $x['email'], 'userId' => $x['user_id']] + tpl('eventReminder', ['name' => $x['full_name'], 'event' => $x, 'ticketCount' => (int) $x['tickets'], 'soon' => $soon]))) $sent++;
         }
+    }
+    return $sent;
+}
+// About 3 days before an event: the organiser's owners and managers get the
+// steps to add scanners (people or linked devices). Once per event and person.
+function send_scanner_guides(): int
+{
+    if (empty(setting('emails')['scannerGuide'])) return 0;
+    $list = rows("SELECT e.id, e.title, e.starts_at, e.organiser_id, u.id AS user_id, u.email, u.full_name
+                    FROM events e JOIN organiser_members m ON m.organiser_id = e.organiser_id JOIN users u ON u.id = m.user_id
+                   WHERE e.status = 'published' AND e.is_test = 0 AND e.starts_at > ? AND e.starts_at <= ? AND m.role IN ('owner','manager') AND u.status = 'active'
+                     AND NOT EXISTS (SELECT 1 FROM notification_log n WHERE n.key = 'scanguide:' || e.id || ':' || u.id)
+                   LIMIT 300", [iso_in(6 * 3600), iso_in(3 * 86400)]);
+    $sent = 0;
+    foreach ($list as $x) {
+        $people = (int) val('SELECT count(*) FROM event_staff s JOIN users u ON u.id = s.user_id WHERE s.event_id = ? AND s.can_scan = 1 AND u.status = ?', [$x['id'], 'active']);
+        $devices = (int) val("SELECT count(*) FROM event_devices WHERE event_id = ? AND can_scan = 1 AND status = 'active'", [$x['id']]);
+        if (notify_once("scanguide:{$x['id']}:{$x['user_id']}", ['to' => $x['email'], 'userId' => $x['user_id']] + tpl('scannerGuide', ['name' => $x['full_name'], 'event' => $x, 'scanners' => $people, 'devices' => $devices]))) $sent++;
     }
     return $sent;
 }
