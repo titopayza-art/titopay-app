@@ -982,6 +982,9 @@ dialog .filters { display: grid; gap: 4px; }
 .sidenav a[href="#/promotions"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2011v2a1%201%200%200%200%201%201h3l5%204V6L7%2010H4a1%201%200%200%200-1%201zM16%208a5%205%200%200%201%200%208M19%205a9%209%200%200%201%200%2014%22/%3E%3C/svg%3E"); }
 .sidenav a[href="#/promote"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2011v2a1%201%200%200%200%201%201h3l5%204V6L7%2010H4a1%201%200%200%200-1%201zM16%208a5%205%200%200%201%200%208M19%205a9%209%200%200%201%200%2014%22/%3E%3C/svg%3E"); }
 .sidenav a[href="#/refunds"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2012a9%209%200%201%200%203-6.7L3%208%22/%3E%3Cpath%20d%3D%22M3%203v5h5%22/%3E%3C/svg%3E"); }
+.sidenav a[href="#/visitors"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%203v18h18%22/%3E%3Cpath%20d%3D%22m7%2015%204-4%203%203%206-7%22/%3E%3Cpath%20d%3D%22M15%207h5v5%22/%3E%3C/svg%3E"); }
+.sidenav a[href="#/social"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%225%22%20r%3D%223%22/%3E%3Ccircle%20cx%3D%226%22%20cy%3D%2212%22%20r%3D%223%22/%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2219%22%20r%3D%223%22/%3E%3Cpath%20d%3D%22m8.6%2013.5%206.8%204M15.4%206.5l-6.8%204%22/%3E%3C/svg%3E"); }
+.sidenav a[href="#/posters-changed"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%222%22%20y%3D%227%22%20width%3D%2214%22%20height%3D%2214%22%20rx%3D%222%22/%3E%3Cpath%20d%3D%22M7%203h12a2%202%200%200%201%202%202v12%22/%3E%3Ccircle%20cx%3D%227%22%20cy%3D%2212%22%20r%3D%221.5%22/%3E%3Cpath%20d%3D%22m16%2018-4-4-7%207%22/%3E%3C/svg%3E"); }
 .sidenav a[href="#/payouts"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%222%22%20y%3D%226%22%20width%3D%2220%22%20height%3D%2212%22%20rx%3D%222%22/%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%222.5%22/%3E%3Cpath%20d%3D%22M6%2012h.01M18%2012h.01%22/%3E%3C/svg%3E"); }
 .sidenav a[href="#/payments"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%222%22%20y%3D%225%22%20width%3D%2220%22%20height%3D%2214%22%20rx%3D%222%22/%3E%3Cpath%20d%3D%22M2%2010h20M6%2015h4%22/%3E%3C/svg%3E"); }
 .sidenav a[href="#/reconciliation"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%2011l3%203%208-8%22/%3E%3Cpath%20d%3D%22M20%2012v7a2%202%200%200%201-2%202H5a2%202%200%200%201-2-2V5a2%202%200%200%201%202-2h11%22/%3E%3C/svg%3E"); }
@@ -1731,3 +1734,23 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 #sp-caption { width: 100%; font: inherit; }
 @media (max-width: 900px) { .social-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .social-grid { grid-template-columns: 1fr; } }
+/* Admin Overview: today and all-time strips, period trends, sell-through, money. */
+.ov-strips { display: grid; gap: 18px; }
+@media (min-width: 1000px) { .ov-strips { grid-template-columns: 1fr 1fr; } }
+.ov-strips h3 { margin: 0 0 10px; text-transform: uppercase; letter-spacing: .05em; font-size: .74rem; }
+.ov-strip { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 640px) { .ov-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.ov-stat .k { font-size: .8rem; color: var(--muted); }
+.ov-stat .v { font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ov-h { margin: 26px 0 12px; font-size: 1.05rem; }
+.trend { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; }
+.trend::before { content: ""; width: 10px; height: 10px; background: currentColor; -webkit-mask: var(--tri) center / contain no-repeat; mask: var(--tri) center / contain no-repeat; }
+.trend.up { color: var(--good); --tri: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 1.5 9 8H1z'/%3E%3C/svg%3E"); }
+.trend.down { color: var(--bad); --tri: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 8.5 1 2h8z'/%3E%3C/svg%3E"); }
+.ov-sell { display: flex; align-items: center; gap: 10px; min-width: 140px; }
+.ov-sell .meter { flex: 1; }
+.ov-money { margin: 0 0 12px; display: grid; }
+.ov-money > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.ov-money > div:last-child { border-bottom: 0; }
+.ov-money dt { color: var(--ink-2); }
+.ov-money dd { margin: 0; font-weight: 750; font-variant-numeric: tabular-nums; }

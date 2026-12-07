@@ -272,18 +272,69 @@ function nav(counts = {}) {
   });
 }
 
-async function overview() {
-  const d = await get("/api/admin/dashboard");
+// The business at a glance for a period, with the period before it to compare,
+// then what needs a person's attention and the ledger check.
+const OV_RANGE = { 7: "7 days", 30: "30 days", 90: "90 days", 365: "12 months" };
+// Chart axis in rand: R0.50, R250.00, R1.5k, R2m.
+const randShort = (r) => { const t = (v) => v.toFixed(1).replace(/\.0$/, ""); return r >= 1e6 ? `R${t(r / 1e6)}m` : r >= 1000 ? `R${t(r / 1000)}k` : `R${Number(r || 0).toFixed(2)}`; };
+const monShort = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-ZA", { month: "short", timeZone: "UTC" });
+// Days for a week or a month, months for a year: a readable number of bars.
+function ovBuckets(daily, days) {
+  if (days <= 31) return daily.map((x) => ({ ...x, label: `${+x.day.slice(8)} ${monShort(x.day)}` }));
+  const out = new Map();
+  daily.forEach((x, i) => {
+    const k = days > 120 ? x.day.slice(0, 7) : Math.floor(i / 7);
+    const b = out.get(k) || { label: days > 120 ? monShort(x.day) : `${+x.day.slice(8)} ${monShort(x.day)}`, gmv: 0, orders: 0, visitors: 0 };
+    b.gmv += x.gmv; b.orders += x.orders; b.visitors += x.visitors; out.set(k, b);
+  });
+  return [...out.values()];
+}
+async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays")) || 30) {
+  const [d, o] = await Promise.all([get("/api/admin/dashboard"), get(`/api/admin/overview?days=${days}`)]);
   nav({ orgs: d.organisers.pending, verif: d.ops.verification_pending, events: d.events.pending + d.events.cancel_requests, eventChanges: d.events.change_requests, refunds: d.ops.refunds_pending, payouts: d.ops.payouts_open, recon: d.ops.recon_exceptions, support: d.ops.support_open, promotions: d.ops.promotions_social });
   // text is [one, many]: "1 refund awaiting…", "3 refunds awaiting…".
   const alert = (n, text, href, kind = "warn") => n ? html`<a class="attn ${kind}" href="${href}"><span class="n">${n}</span><span class="t">${n === 1 ? text[0] : text[1]}</span><span class="go" aria-hidden="true">›</span></a>` : "";
   // Which build is running, so an upload can be checked at a glance.
   const build = await fetch("/version.txt", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).then((t) => (t.match(/build (\S+)/) || [])[1] || "").catch(() => "");
-  render(main, html`${head("Overview", `Signed in as ${[...R].join(", ")}.${build ? ` Running build ${build}.` : ""}`)}
-    <div class="kpis"><div class="kpi"><div class="k">GMV (24h)</div><div class="v">${moneyExact(d.sales.gmv24)}</div><div class="s">${plural(d.sales.orders24, "order")}</div></div>
-      <div class="kpi"><div class="k">GMV (all time)</div><div class="v">${moneyExact(d.sales.gmv_all)}</div></div>
-      <div class="kpi"><div class="k">Users</div><div class="v">${d.users.total}</div><div class="s">+${d.users.new7} this week</div></div>
-      <div class="kpi"><div class="k">Live events</div><div class="v">${d.events.live}</div><div class="s">${plural(d.organisers.approved, "approved organiser")}</div></div></div>
+  const k = o.kpi, n = (v) => Number(v || 0).toLocaleString("en-ZA"), period = OV_RANGE[o.days];
+  const trend = ({ now, was }) => {
+    if (!was) return now ? html`<span class="trend up">New</span> this period` : `Nothing in the ${period} before either`;
+    const pct = Math.round(((now - was) / was) * 100);
+    return pct ? html`<span class="trend ${pct > 0 ? "up" : "down"}">${Math.abs(pct)}%</span> on the ${period} before` : `Same as the ${period} before`;
+  };
+  const kpi = (label, value, sub, extra = "") => html`<div class="kpi"><div class="k">${label}</div><div class="v">${value}</div><div class="s">${sub}</div>${extra ? html`<div class="s">${extra}</div>` : ""}</div>`;
+  const conv = o.funnel.eventPage ? Math.round((Math.min(o.funnel.orders, o.funnel.eventPage) / o.funnel.eventPage) * 1000) / 10 : 0;
+  const avg = k.paidOrders.now ? Math.round(k.gmv.now / k.paidOrders.now) : 0;
+  const refundPct = k.gmv.now ? Math.round((k.refunded.now / k.gmv.now) * 1000) / 10 : 0;
+  const buckets = ovBuckets(o.daily, o.days), per = o.days <= 31 ? "day" : o.days > 120 ? "month" : "week";
+  const SERIES = { gmv: ["Ticket sales", randShort], orders: ["Orders", (v) => n(Math.round(v))], visitors: ["Website visitors", (v) => n(Math.round(v))] };
+  const chart = (s) => barChart(buckets, { label: (x) => x.label, value: (x) => (s === "gmv" ? x.gmv / 100 : x[s]), fmt: SERIES[s][1], title: `${SERIES[s][0]} per ${per}`, tickEvery: Math.max(1, Math.ceil(buckets.length / 10)) });
+  const strip = (label, v, extra = "") => html`<div class="ov-stat"><div class="k">${label}</div><div class="v">${extra}${v}</div></div>`;
+  const ev = (x) => html`<a href="#/events/${x.id}">${x.title}</a> <span class="muted small">${x.organiser}</span>`;
+  const sell = (x) => x.capacity ? html`<div class="ov-sell"><div class="meter amber"><i data-pct="${Math.min(100, (x.sold / x.capacity) * 100)}"></i></div><span class="small">${Math.round((x.sold / x.capacity) * 100)}%</span></div>` : html`<span class="small muted">No limit set</span>`;
+  const m = o.money;
+  render(main, html`${head("Overview", `Signed in as ${[...R].join(", ")}.${build ? ` Running build ${build}.` : ""} Test orders and test events are left out.`,
+      html`<div class="range-pick" role="group" aria-label="Period">${Object.entries(OV_RANGE).map(([v, l]) => html`<button type="button" data-days="${v}" aria-pressed="${String(+v === o.days)}">${l}</button>`)}</div>`)}
+    <section class="card ov-strips"><div><h3 class="small muted">Today so far</h3><div class="ov-strip">
+        ${strip("Ticket sales", moneyExact(o.today.gmv))}${strip("Orders", n(o.today.orders))}${strip("Visitors", n(o.today.visitors))}${strip("On the site now", n(o.today.liveNow), html`<span class="live-dot" aria-hidden="true"></span>`)}</div></div>
+      <div><h3 class="small muted">All time</h3><div class="ov-strip">
+        ${strip("Ticket sales", moneyExact(d.sales.gmv_all))}${strip("Accounts", n(d.users.total))}${strip("Live events", n(d.events.live))}${strip("Approved organisers", n(d.organisers.approved))}</div></div></section>
+    <h2 class="ov-h">Last ${period}</h2>
+    <div class="kpis kpis-5">
+      ${kpi("Ticket sales", moneyExact(k.gmv.now), trend(k.gmv))}
+      ${kpi("TicketRoom earnings", moneyExact(k.earned.now), trend(k.earned), "Fees after refunds")}
+      ${kpi("Tickets issued", n(k.tickets.now), trend(k.tickets))}
+      ${kpi("Orders", n(k.orders.now), trend(k.orders), avg ? `${moneyExact(avg)} average paid order` : "")}
+      ${kpi("Refunded", moneyExact(k.refunded.now), `${refundPct}% of ticket sales`)}</div>
+    <div class="kpis kpis-5 mt">
+      ${kpi("Website visitors", n(k.visitors.now), trend(k.visitors))}
+      ${kpi("Visitors who bought", `${conv}%`, o.funnel.eventPage ? `${plural(o.funnel.orders, "order")} from ${n(o.funnel.eventPage)} event visitors` : "No event page visits counted yet")}
+      ${kpi("New customers", n(k.customers.now), trend(k.customers))}
+      ${kpi("New organisers", n(k.organisers.now), trend(k.organisers))}
+      ${kpi("Check-ins at the gate", n(k.checkins.now), trend(k.checkins))}</div>
+    <section class="card mt"><div class="card-title"><h3 data-chart-title>Ticket sales per ${per}</h3>
+        <div class="range-pick" role="group" aria-label="Show">${Object.entries(SERIES).map(([s, [l]]) => html`<button type="button" data-series="${s}" aria-pressed="${String(s === "gmv")}">${l}</button>`)}</div></div>
+      <div class="chart-wrap" data-chart>${chart("gmv")}</div></section>
     <section class="card mt"><h2>Needs attention</h2><div class="attn-list">
       ${d.ops.payments_test ? html`<a class="attn warn" href="#/integrations"><span class="n">TEST</span><span class="t">Payments are in test mode<small>Buyers pay with practice payments and get TEST tickets the gate refuses${d.ops.test_orders ? ` (${d.ops.test_orders} so far)` : ""}. Switch to Live in Integrations before tickets go on sale.</small></span><span class="go" aria-hidden="true">›</span></a>` : ""}
       ${alert(d.organisers.pending, ["organiser awaiting approval", "organisers awaiting approval"], "#/organisers")}
@@ -302,9 +353,34 @@ async function overview() {
       ${alert(d.ops.support_open, ["open support case", "open support cases"], "#/support")}
       ${alert(d.ops.poster_changes, ["new poster on a live event to check", "new posters on live events to check"], "#/posters-changed")}
       ${Object.values(d.ops).every((x) => !x) && !d.organisers.pending && !d.events.pending ? html`<p class="callout good mb-0">All clear.</p>` : ""}</div></section>
+    <div class="grid-2 mt">
+      <section class="card"><h3>Top events</h3>${rankList(o.topEvents, { label: ev, value: (x) => x.gmv, fmt: moneyExact, none: "No sales in this period yet." })}</section>
+      <section class="card"><h3>Top organisers</h3>${rankList(o.topOrganisers, { label: (x) => html`<a href="#/organisers/${x.id}">${x.name}</a> <span class="muted small">${plural(x.events, "event")}</span>`, value: (x) => x.gmv, fmt: moneyExact, none: "No sales in this period yet." })}</section>
+      <section class="card"><h3>How tickets were sold</h3>${rankList(o.channels.filter((c) => c.gmv > 0), { label: (x) => x.label, value: (x) => x.gmv, fmt: moneyExact, none: "No sales in this period yet." })}</section>
+      <section class="card"><h3>Tickets by city</h3>${rankList(o.cities, { label: (x) => x.city, value: (x) => x.tickets, none: "No tickets in this period yet." })}</section>
+    </div>
+    <section class="card mt"><div class="card-title"><h3>Coming up in the next 14 days</h3><a class="btn btn-ghost btn-sm" href="#/events">All events</a></div>
+      ${tbl(["Event", "When", "City", "#Sold", "Sold of capacity"], o.upcoming.map((x) => html`<tr><td>${ev(x)}</td><td class="small">${fmtDateTime(x.starts_at)}</td><td>${x.city || html`<span class="muted">Not set</span>`}</td><td class="num">${n(x.sold)}${x.capacity ? html`<span class="muted small"> / ${n(x.capacity)}</span>` : ""}</td><td>${sell(x)}</td></tr>`), "No published events in the next 14 days.")}</section>
+    <div class="grid-2 mt">
+      <section class="card"><h3>Latest orders</h3>${tbl(["Order", "Event", "#Amount"], o.recent.map((x) => html`<tr><td><span class="mono small">${x.reference}</span><div class="tiny muted">${x.buyer_name || ""} · ${fmtDateTime(x.paid_at)}</div></td><td class="small">${x.event}</td><td class="num">${moneyExact(x.total_cents)}</td></tr>`), "No paid orders yet.")}</section>
+      <section class="card"><h3>Money</h3><dl class="ov-money">
+        <div><dt>Owed to organisers</dt><dd>${moneyExact(m.heldForOrganisers)}</dd></div>
+        <div><dt><a href="#/payouts">Payouts waiting to be paid</a></dt><dd>${moneyExact(m.payoutsOpen)}</dd></div>
+        <div><dt>Paid out in the last ${period}</dt><dd>${moneyExact(m.payoutsPaid)}</dd></div>
+        <div><dt><a href="#/refunds">Refunds waiting</a></dt><dd>${moneyExact(m.refundsOpen)}</dd></div>
+        <div><dt>Refunded in the last ${period}</dt><dd>${moneyExact(k.refunded.now)}</dd></div></dl>
+        <p class="tiny muted mb-0">Owed to organisers is their share of ticket sales on all events, less payouts already made and money they took at the door.</p></section>
+    </div>
     <section class="card mt"><h2>Ledger integrity</h2><p class="${d.ledger.balanced ? "callout good" : "callout bad"}">${d.ledger.balanced ? `Balanced: ${d.ledger.entries} entries sum to R0.00.` : `UNBALANCED. Investigate journals ${d.ledger.unbalancedJournals.join(", ")}`}</p>
       ${tbl(["Provider clearing", "#Ledger", "#Expected", "Check"], d.ledger.clearing.map((c) => html`<tr><td title="${c.account}">${accountName(c.account)}</td><td class="num">${moneyExact(c.ledgerCents)}</td><td class="num">${moneyExact(c.expectedCents)}</td><td>${badge(c.ok ? "matched" : "failed")}</td></tr>`))}
       ${moneyFindings(d.ledger.exceptions)}</section>`);
+  paintMeters(main);
+  $$("[data-days]", main).forEach((b) => b.addEventListener("click", () => { sessionStorage.setItem("adm_ovdays", b.dataset.days); overview(params, +b.dataset.days); }));
+  $$("[data-series]", main).forEach((b) => b.addEventListener("click", () => {
+    $$("[data-series]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    $("[data-chart-title]", main).textContent = `${SERIES[b.dataset.series][0]} per ${per}`;
+    render($("[data-chart]", main), chart(b.dataset.series));
+  }));
 }
 
 // A search box for the organiser and event lists, remembered for the session.

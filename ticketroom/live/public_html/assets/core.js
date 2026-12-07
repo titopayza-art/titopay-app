@@ -1505,10 +1505,10 @@ export function barChart(data, { height = 180, label = (d) => d.label, value = (
 // Width of meters is set via CSSOM (allowed under CSP), not style attributes.
 // A ranked list with a bar for each row (where visitors came from, top pages).
 // Bars are drawn by paintMeters().
-export function rankList(items, { label = (x) => x.label, value = (x) => x.value, none = "Nothing yet." } = {}) {
+export function rankList(items, { label = (x) => x.label, value = (x) => x.value, fmt = (v) => Number(v).toLocaleString("en-ZA"), none = "Nothing yet." } = {}) {
   if (!items.length) return html`<p class="muted small mb-0">${none}</p>`;
   const top = Math.max(1, ...items.map(value));
-  return html`<ol class="rank-list">${items.map((x) => html`<li><div class="rank-row"><span class="rank-label">${label(x)}</span><strong class="rank-n">${Number(value(x)).toLocaleString("en-ZA")}</strong></div><div class="meter"><i data-pct="${(value(x) / top) * 100}"></i></div></li>`)}</ol>`;
+  return html`<ol class="rank-list">${items.map((x) => html`<li><div class="rank-row"><span class="rank-label">${label(x)}</span><strong class="rank-n">${fmt(value(x))}</strong></div><div class="meter"><i data-pct="${(value(x) / top) * 100}"></i></div></li>`)}</ol>`;
 }
 // Visitors from event page to ticket page to orders, each with its share of the first.
 export function funnel(steps) {

@@ -37,6 +37,90 @@ function adm_ledger(): array { return ledger_check(); }
 function adm_int_or_zero($v): int { return (int) ($v ?? 0); }
 
 // ---- dashboard ---------------------------------------------------------------
+// The Overview's picture of the business for a period (?days=7|30|90|365),
+// each total with the period before it. Test events and test money are left out.
+function adm_overview(int $days): array
+{
+    $days = in_array($days, [7, 30, 90, 365], true) ? $days : 30;
+    $fromDay = an_day(time() - ($days - 1) * 86400);
+    $from = iso_at(strtotime($fromDay . ' 00:00 UTC') - 7200);          // midnight in South Africa
+    $prevFrom = iso_at(strtotime($fromDay . ' 00:00 UTC') - 7200 - $days * 86400);
+    $paid = 'o.status IN ' . REPORT_PAID . ' AND o.test = 0 AND e.is_test = 0';
+    $sales = fn(string $a, string $b) => row("SELECT COALESCE(SUM(o.total_cents),0) AS gmv, COALESCE(SUM(CASE WHEN o.total_cents > 0 THEN 1 ELSE 0 END),0) AS paid_orders, COUNT(*) AS orders,
+                                                     COALESCE(SUM(o.refunded_cents),0) AS refunded
+                                                FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid AND o.paid_at >= ? AND o.paid_at < ?", [$a, $b]);
+    $tickets = fn(string $a, string $b) => (int) val("SELECT count(*) FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id WHERE $paid AND o.paid_at >= ? AND o.paid_at < ?", [$a, $b]);
+    $earned = fn(string $a, string $b) => -(int) val("SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger_entries l JOIN ledger_journals j ON j.id = l.journal_id WHERE l.account LIKE 'revenue:%' AND j.created_at >= ? AND j.created_at < ?", [$a, $b]);
+    $people = fn(string $type, string $a, string $b) => (int) val("SELECT count(*) FROM users WHERE account_type = ? AND guest = 0 AND device_id IS NULL AND status <> 'deleted' AND created_at >= ? AND created_at < ?", [$type, $a, $b]);
+    $orgs = fn(string $a, string $b) => (int) val('SELECT count(*) FROM organisers WHERE is_test = 0 AND created_at >= ? AND created_at < ?', [$a, $b]);
+    $scans = fn(string $a, string $b) => (int) val("SELECT count(*) FROM admission_log a JOIN events e ON e.id = a.event_id WHERE a.outcome = 'admitted' AND e.is_test = 0 AND a.occurred_at >= ? AND a.occurred_at < ?", [$a, $b]);
+    $end = iso_in(60);
+    $now = $sales($from, $end); $was = $sales($prevFrom, $from);
+    $site = an_site($days);
+    $pair = fn($a, $b) => ['now' => (int) $a, 'was' => (int) $b];
+    $kpi = [
+        'gmv' => $pair($now['gmv'], $was['gmv']),
+        'orders' => $pair($now['orders'], $was['orders']),
+        'paidOrders' => $pair($now['paid_orders'], $was['paid_orders']),
+        'refunded' => $pair($now['refunded'], $was['refunded']),
+        'tickets' => $pair($tickets($from, $end), $tickets($prevFrom, $from)),
+        'earned' => $pair($earned($from, $end), $earned($prevFrom, $from)),
+        'customers' => $pair($people('customer', $from, $end), $people('customer', $prevFrom, $from)),
+        'organisers' => $pair($orgs($from, $end), $orgs($prevFrom, $from)),
+        'checkins' => $pair($scans($from, $end), $scans($prevFrom, $from)),
+        'visitors' => $pair($site['totals']['visitors'], $site['totals']['prevVisitors']),
+    ];
+    // Sales per South African day, from hourly totals (works the same on SQLite and MySQL).
+    $byDay = [];
+    foreach (rows("SELECT substr(o.paid_at, 1, 13) AS h, SUM(o.total_cents) AS gmv, COUNT(*) AS orders FROM orders o JOIN events e ON e.id = o.event_id
+                    WHERE $paid AND o.paid_at >= ? GROUP BY substr(o.paid_at, 1, 13)", [$from]) as $r) {
+        $d = an_day(strtotime(str_replace('T', ' ', $r['h']) . ':00:00 UTC'));
+        $byDay[$d]['gmv'] = ($byDay[$d]['gmv'] ?? 0) + (int) $r['gmv'];
+        $byDay[$d]['orders'] = ($byDay[$d]['orders'] ?? 0) + (int) $r['orders'];
+    }
+    $visitorsByDay = array_column($site['daily'], 'visitors', 'day');
+    $daily = array_map(fn($d) => ['day' => $d, 'gmv' => $byDay[$d]['gmv'] ?? 0, 'orders' => $byDay[$d]['orders'] ?? 0, 'visitors' => (int) ($visitorsByDay[$d] ?? 0)], an_days($fromDay));
+    $int = fn(array $rs, array $keys) => array_map(function ($r) use ($keys) { foreach ($keys as $k) $r[$k] = (int) $r[$k]; return $r; }, $rs);
+    $topEvents = $int(rows("SELECT e.id, e.title, e.slug, org.name AS organiser, SUM(o.total_cents) AS gmv, COUNT(DISTINCT o.id) AS orders,
+                                   (SELECT count(*) FROM tickets t JOIN orders o2 ON o2.id = t.order_id WHERE o2.event_id = e.id AND o2.test = 0 AND o2.paid_at >= ? AND o2.status IN " . REPORT_PAID . ") AS tickets
+                              FROM orders o JOIN events e ON e.id = o.event_id JOIN organisers org ON org.id = e.organiser_id
+                             WHERE $paid AND o.paid_at >= ? GROUP BY e.id, e.title, e.slug, org.name ORDER BY gmv DESC, tickets DESC LIMIT 6", [$from, $from]), ['gmv', 'orders', 'tickets']);
+    $topOrgs = $int(rows("SELECT org.id, org.name, SUM(o.total_cents) AS gmv, COUNT(DISTINCT e.id) AS events, COUNT(DISTINCT o.id) AS orders
+                            FROM orders o JOIN events e ON e.id = o.event_id JOIN organisers org ON org.id = e.organiser_id
+                           WHERE $paid AND o.paid_at >= ? GROUP BY org.id, org.name ORDER BY gmv DESC, orders DESC LIMIT 6", [$from]), ['gmv', 'events', 'orders']);
+    $upcoming = $int(rows("SELECT e.id, e.title, e.slug, e.starts_at, e.city, org.name AS organiser,
+                                  COALESCE((SELECT SUM(tt.quantity_sold * tt.admits) FROM ticket_types tt WHERE tt.event_id = e.id),0) AS sold,
+                                  COALESCE((SELECT SUM(tt.quantity_total * tt.admits) FROM ticket_types tt WHERE tt.event_id = e.id),0) AS capacity
+                             FROM events e JOIN organisers org ON org.id = e.organiser_id
+                            WHERE e.status = 'published' AND e.is_test = 0 AND e.starts_at >= ? AND e.starts_at < ? ORDER BY e.starts_at LIMIT 8", [now_iso(), iso_in(14 * 86400)]), ['sold', 'capacity']);
+    $ch = row("SELECT COALESCE(SUM(CASE WHEN o.resale_listing_id IS NOT NULL THEN o.total_cents ELSE 0 END),0) AS resale,
+                      COALESCE(SUM(CASE WHEN o.retail_partner_id IS NOT NULL THEN o.total_cents ELSE 0 END),0) AS retail,
+                      COALESCE(SUM(CASE WHEN o.resale_listing_id IS NULL AND o.retail_partner_id IS NULL AND EXISTS (SELECT 1 FROM door_tenders d WHERE d.order_id = o.id) THEN o.total_cents ELSE 0 END),0) AS door,
+                      COALESCE(SUM(o.total_cents),0) AS total
+                 FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid AND o.paid_at >= ?", [$from]);
+    $channels = [['label' => 'Online', 'gmv' => (int) $ch['total'] - (int) $ch['resale'] - (int) $ch['retail'] - (int) $ch['door']], ['label' => 'Box office at the door', 'gmv' => (int) $ch['door']],
+        ['label' => 'Retail partners', 'gmv' => (int) $ch['retail']], ['label' => 'Resale', 'gmv' => (int) $ch['resale']]];
+    $cities = $int(rows("SELECT COALESCE(NULLIF(e.city, ''), 'Online or not set') AS city, count(*) AS tickets FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id
+                          WHERE $paid AND o.paid_at >= ? GROUP BY COALESCE(NULLIF(e.city, ''), 'Online or not set') ORDER BY tickets DESC LIMIT 6", [$from]), ['tickets']);
+    $recent = $int(rows("SELECT o.reference, o.total_cents, o.paid_at, o.buyer_name, e.title AS event, e.slug
+                           FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid ORDER BY o.paid_at DESC LIMIT 8"), ['total_cents']);
+    $todayFrom = iso_at(strtotime(an_day() . ' 00:00 UTC') - 7200);
+    $today = row("SELECT COALESCE(SUM(o.total_cents),0) AS gmv, COUNT(*) AS orders FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid AND o.paid_at >= ?", [$todayFrom]);
+    $money = [
+        'heldForOrganisers' => -(int) val("SELECT COALESCE(SUM(amount_cents),0) FROM ledger_entries WHERE account LIKE 'organiser:%'"),
+        'payoutsOpen' => (int) val("SELECT COALESCE(SUM(amount_cents),0) FROM payouts WHERE status IN ('requested','approved')"),
+        'payoutsPaid' => (int) val("SELECT COALESCE(SUM(amount_cents),0) FROM payouts WHERE status = 'paid' AND paid_at >= ?", [$from]),
+        'refundsOpen' => (int) val("SELECT COALESCE(SUM(amount_cents),0) FROM refunds WHERE status IN ('requested','manual_pending','processing')"),
+    ];
+    return ['days' => $days, 'from' => $fromDay, 'kpi' => $kpi, 'daily' => $daily, 'topEvents' => $topEvents, 'topOrganisers' => $topOrgs, 'upcoming' => $upcoming,
+        'channels' => $channels, 'cities' => $cities, 'recent' => $recent, 'today' => ['gmv' => (int) $today['gmv'], 'orders' => (int) $today['orders'], 'visitors' => $site['today'], 'liveNow' => $site['liveNow']],
+        'money' => $money, 'funnel' => $site['funnel']];
+}
+route('GET', '/api/admin/overview', function () {
+    adm_any();
+    return adm_overview((int) (qs('days') ?: 30));
+});
+
 route('GET', '/api/admin/dashboard', function () {
     adm_any();
     // Test events (Admin portal, Test event) and everything on them are left out:
