@@ -43,6 +43,7 @@ function org_view(array $o, string $role): array
     return [
         'id' => $o['id'], 'ref' => $o['ref'] ?? null, 'name' => $o['name'], 'slug' => $o['slug'], 'status' => $o['status'], 'contactEmail' => $o['contact_email'], 'contactPhone' => $o['contact_phone'],
         'description' => $o['description'], 'logoUploadId' => $o['logo_upload_id'] ?? null, 'payoutHoldDays' => (int) $o['payout_hold_days'], 'role' => $role,
+        'salesUpdates' => (int) ($o['sales_update_emails'] ?? 1) === 1,
         'bank' => in_array($role, ORG_MONEY, true) || $role === 'admin'
             ? ['bankName' => $o['bank_name'], 'accountHolder' => $o['bank_account_holder'], 'last4' => $o['bank_account_last4'], 'branchCode' => $o['bank_branch_code']]
             : null,
@@ -165,7 +166,7 @@ function org_event_shape(bool $partial = false): array
         'parkRideInfo' => R::text(['optional' => true, 'max' => 1200]),
         'parkRideUrl' => R::str(['optional' => true, 'max' => 500, 'pattern' => '#^https://[^\\s]+$#i', 'message' => 'Use a secure https:// link.']),
         'refundPolicy' => R::text(['optional' => true, 'max' => 2000]), 'accessibilityInfo' => R::text(['optional' => true, 'max' => 2000]), 'ageRestriction' => R::str(['optional' => true, 'max' => 60]),
-        'transfersEnabled' => org_bool(), 'resaleEnabled' => org_bool(), 'cashlessEnabled' => org_bool(), 'imageUploadId' => R::uuid(['optional' => true]),
+        'transfersEnabled' => org_bool(), 'attendeeNamesRequired' => org_bool(), 'resaleEnabled' => org_bool(), 'cashlessEnabled' => org_bool(), 'imageUploadId' => R::uuid(['optional' => true]),
         'serviceFeePayer' => R::oneOf(['customer', 'organiser'], $partial ? $o : ['optional' => true, 'fallback' => 'customer']),
         'isFree' => org_bool(), 'ageGroups' => R::arr(R::oneOf(array_keys(AGE_GROUPS)), ['optional' => true, 'max' => 8]),
         'lineup' => R::text(['optional' => true, 'max' => 4000]),
@@ -231,7 +232,7 @@ function org_age_groups(array $b, ?string $restriction): array
 const ORG_EVENT_COLS = ['title' => 'title', 'summary' => 'summary', 'description' => 'description', 'category' => 'category', 'venueName' => 'venue_name', 'address' => 'address',
     'city' => 'city', 'province' => 'province', 'startsAt' => 'starts_at', 'endsAt' => 'ends_at', 'doorsOpenAt' => 'doors_open_at', 'capacity' => 'capacity',
     'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'presaleQueueEnabled' => 'presale_queue_enabled', 'parkRideInfo' => 'park_ride_info', 'parkRideUrl' => 'park_ride_url', 'refundPolicy' => 'refund_policy', 'accessibilityInfo' => 'accessibility_info',
-    'ageRestriction' => 'age_restriction', 'transfersEnabled' => 'transfers_enabled', 'resaleEnabled' => 'resale_enabled', 'cashlessEnabled' => 'cashless_enabled', 'imageUploadId' => 'image_upload_id', 'isFree' => 'is_free',
+    'ageRestriction' => 'age_restriction', 'transfersEnabled' => 'transfers_enabled', 'attendeeNamesRequired' => 'attendee_names_required', 'resaleEnabled' => 'resale_enabled', 'cashlessEnabled' => 'cashless_enabled', 'imageUploadId' => 'image_upload_id', 'isFree' => 'is_free',
     'ageGroups' => 'age_groups', 'lineup' => 'lineup', 'serviceFeePayer' => 'service_fee_payer', 'prohibitedItems' => 'prohibited_items', 'ticketGroups' => 'ticket_groups'];
 
 function org_assert_upload(string $orgId, ?string $uploadId): void
@@ -802,7 +803,7 @@ route('POST', '/api/organiser/:orgId/events/:eventId/duplicate', function ($a) {
             'status' => 'draft', 'sales_start_at' => null, 'sales_end_at' => null, 'presale_queue_enabled' => 0,
             'park_ride_info' => $source['park_ride_info'], 'park_ride_url' => $source['park_ride_url'],
             'refund_policy' => $source['refund_policy'], 'accessibility_info' => $source['accessibility_info'],
-            'age_restriction' => $source['age_restriction'], 'transfers_enabled' => $source['transfers_enabled'],
+            'age_restriction' => $source['age_restriction'], 'transfers_enabled' => $source['transfers_enabled'], 'attendee_names_required' => $source['attendee_names_required'] ?? 0,
             // Cashless uses real balances and devices, so it must be explicitly enabled per new event.
             'cashless_enabled' => 0, 'is_free' => $source['is_free'], 'created_by' => $u['id'], 'created_at' => $now,
             'updated_at' => $now, 'age_groups' => $source['age_groups'], 'lineup' => $source['lineup'],
@@ -1059,6 +1060,37 @@ route('POST', '/api/organiser/:orgId/events/:eventId/tracking-links', function (
 });
 
 // ============================================================== analytics, orders, attendees
+// Reports to download: one event's sales, daily sales, orders, check-ins and
+// marketing, and every event of the organiser. Read only; each download is audited.
+route('GET', '/api/organiser/:orgId/events/:eventId/reports/:kind', function ($a) {
+    $u = require_auth();
+    ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ['owner', 'manager', 'marketing', 'finance', 'viewer']);
+    $kind = preg_replace('/\.csv$/', '', (string) $a['kind']);
+    if (!isset(REPORT_KINDS[$kind])) throw not_found('Report not found.');
+    limit('reports', 60, 3600, $u['id']);
+    @set_time_limit(120);
+    [$file, $csv] = org_event_report($event, $kind);
+    audit('report.downloaded', ['actor' => $u, 'entityType' => 'event', 'entityId' => $event['id'], 'organiserId' => $event['organiser_id'], 'details' => ['report' => $kind]]);
+    return raw_out($csv, 'text/csv; charset=utf-8', 200, ['Content-Disposition' => "attachment; filename=\"$file\"", 'Cache-Control' => 'no-store']);
+});
+route('GET', '/api/organiser/:orgId/reports/events', function ($a) {
+    $u = require_auth();
+    organiser_access($u, $a['orgId'], ['owner', 'manager', 'marketing', 'finance', 'viewer']);
+    limit('reports', 60, 3600, $u['id']);
+    [$file, $csv] = org_events_report(row('SELECT * FROM organisers WHERE id = ?', [$a['orgId']]));
+    audit('report.downloaded', ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $a['orgId'], 'organiserId' => $a['orgId'], 'details' => ['report' => 'events']]);
+    return raw_out($csv, 'text/csv; charset=utf-8', 200, ['Content-Disposition' => "attachment; filename=\"$file\"", 'Cache-Control' => 'no-store']);
+});
+// The 5-day sales update email: on unless the owner switches it off.
+route('PUT', '/api/organiser/:orgId/sales-updates', function ($a) {
+    $u = require_auth();
+    organiser_access($u, $a['orgId'], ['owner', 'manager']);
+    $b = check(body(), ['on' => R::bool()]);
+    q('UPDATE organisers SET sales_update_emails = ? WHERE id = ?', [$b['on'] ? 1 : 0, $a['orgId']]);
+    audit('organiser.sales_updates', ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $a['orgId'], 'organiserId' => $a['orgId'], 'details' => ['on' => $b['on']]]);
+    return ['on' => $b['on']];
+});
+
 route('GET', '/api/organiser/:orgId/events/:eventId/analytics', function ($a) {
     ['event' => $event] = event_access(require_auth(), $a['orgId'], $a['eventId'], ORG_ALL);
     return org_event_analytics($event);

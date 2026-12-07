@@ -53,6 +53,12 @@ What is ready, what only you can do, and the first marketing steps.
 10. **Remove sample content.** Make sure no test or sample events are
     published (test events never show to the public, but check drafts too).
 
+## Organiser reports and sales updates
+
+- Organisers download reports from each event's Reports tab (sales by ticket type, daily sales, orders, check-ins, promo codes and tracking links, attendee list) and an all-events report under Settings. Downloads are recorded in the audit log.
+- Every 5 days while an event is on sale, the owner, managers and marketing team get a sales update email: tickets sold and left, the pace needed to sell out, and advice. It needs the cron job (every 5 minutes) to be running. Organisers can switch it off under Settings.
+- Poster size shown to organisers: 1920 × 1080 pixels (16:9 landscape), JPEG or WebP, under 2 MB, with the name, date and venue kept away from the edges.
+
 ## Security switches (Admin portal, Site settings, Security)
 
 - **Two-step sign-in for staff:** each staff member opens My password, Two-step

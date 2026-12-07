@@ -129,7 +129,7 @@ function eventForm(e = {}, submitLabel = "") {
     <div class="field"><label for="description">Description</label><textarea id="description" name="description" maxlength="8000">${e.description || ""}</textarea></div>
     <div class="field"><label for="lineup">Line up <span class="muted">(optional)</span></label><textarea id="lineup" name="lineup" maxlength="4000" rows="4" placeholder="${"20:00 Headline act\n21:30 Support act\nResident DJ"}">${lineupText(e.lineup)}</textarea>
       <span class="hint">One act per line, headliner first. Start a line with a time to show set times. Shown in the Line up tab and in Trending artists.</span></div>
-    <div class="field"><label for="img">Poster image</label><input id="img" type="file" accept="image/png,image/jpeg,image/webp"><input type="hidden" name="imageUploadId" value="${e.image_upload_id || ""}"><span class="hint">PNG, JPEG or WebP, up to 2 MB. 16:9 works best.</span></div>
+    <div class="field"><label for="img">Poster image</label><input id="img" type="file" accept="image/png,image/jpeg,image/webp"><input type="hidden" name="imageUploadId" value="${e.image_upload_id || ""}"><span class="hint">Best at <strong>1920 × 1080 pixels</strong> (16:9, landscape), JPEG or WebP, under 2 MB. Keep the name, date and venue in the middle, away from the edges, so phones never cut them off. A portrait flyer shows small, so make a landscape version.</span></div>
     <div class="grid-2"><div class="field"><label for="salesStartAt">Sales open <span class="muted">(optional)</span></label><input id="salesStartAt" name="salesStartAt" type="datetime-local" value="${toLocalInput(e.sales_start_at)}"></div>
       <div class="field"><label for="salesEndAt">Sales close <span class="muted">(default: event end)</span></label><input id="salesEndAt" name="salesEndAt" type="datetime-local" value="${toLocalInput(e.sales_end_at)}"></div></div>
     <label class="check"><input type="checkbox" name="presaleQueueEnabled" ${raw(e.presale_queue_enabled ? "checked" : "")}><span>Use TicketRoom’s presale queue <span class="muted">(opens 15 minutes before sales and runs through the first hour; admitted buyers get 10 minutes to check out)</span></span></label>
@@ -147,6 +147,7 @@ function eventForm(e = {}, submitLabel = "") {
       <span class="hint">Shown on your event page, and people can filter events by age group.</span></fieldset>
     <div class="field"><label for="ageRestriction">Age restriction <span class="muted">(entry rule)</span></label><input id="ageRestriction" name="ageRestriction" maxlength="60" value="${e.age_restriction || ""}" placeholder="e.g. 18+"><span class="hint">Leave empty if anyone may enter.</span></div>
     <label class="check"><input type="checkbox" name="transfersEnabled" ${raw(e.transfers_enabled === false ? "" : "checked")}><span>Allow ticket holders to transfer tickets</span></label>
+    <label class="check"><input type="checkbox" name="attendeeNamesRequired" ${raw(e.attendee_names_required ? "checked" : "")}><span>Buyers must name everyone coming <span class="muted">(each ticket in an order needs a guest name at checkout)</span></span></label>
     <label class="check"><input type="checkbox" name="resaleEnabled" ${raw(e.resale_enabled === false ? "" : "checked")}><span>Allow fan resale on TicketRoom Exchange <span class="muted">(never above face value; your waitlist gets first offer; turning it off takes listings down)</span></span></label>
     <label class="check" data-feature="cashless"><input type="checkbox" name="cashlessEnabled" ${raw(e.cashless_enabled ? "checked" : "")}><span>Cashless event (wristbands / tags and vendor POS)</span></label>
     <button class="btn btn-primary" type="submit">${submitLabel || (e.id ? "Save changes" : "Create draft")}</button></form>`;
@@ -200,7 +201,7 @@ function eventPayload(v) {
   const ageGroups = Object.keys(AGE_GROUPS).filter((k) => v[`ag_${k}`]);
   for (const k of Object.keys(AGE_GROUPS)) delete v[`ag_${k}`];
   return { ...v, ageGroups, capacity: Number(v.capacity), startsAt: toIso(v.startsAt), endsAt: toIso(v.endsAt), salesStartAt: toIso(v.salesStartAt), salesEndAt: toIso(v.salesEndAt),
-    imageUploadId: v.imageUploadId || undefined, province: v.province || "", transfersEnabled: !!v.transfersEnabled, resaleEnabled: !!v.resaleEnabled, cashlessEnabled: !!v.cashlessEnabled, presaleQueueEnabled: !!v.presaleQueueEnabled, parkRideInfo: v.parkRideInfo, parkRideUrl: v.parkRideUrl, isFree: !!v.isFree };
+    imageUploadId: v.imageUploadId || undefined, province: v.province || "", transfersEnabled: !!v.transfersEnabled, attendeeNamesRequired: !!v.attendeeNamesRequired, resaleEnabled: !!v.resaleEnabled, cashlessEnabled: !!v.cashlessEnabled, presaleQueueEnabled: !!v.presaleQueueEnabled, parkRideInfo: v.parkRideInfo, parkRideUrl: v.parkRideUrl, isFree: !!v.isFree };
 }
 
 // "All ages" and the specific groups exclude each other.
@@ -240,7 +241,7 @@ function newEvent() {
 }
 
 // ---------------- event workspace ----------------
-const TABS = [["", "Overview"], ["tickets", "Tickets & pricing"], ["extras", "Extras"], ["seating", "Seat map"], ["box-office", "Box office"], ["promos", "Promos & links"], ["promote", "Promote"], ["orders", "Orders"], ["attendees", "Attendees"], ["staff", "Gate staff"], ["devices", "Devices"], ["team", "Team activity"], ["passes", "Gate passes"], ["vendors", "Vendors & POS"], ["wristbands", "Wristbands & desk"], ["checks", "Permits & checks"], ["details", "Details"]];
+const TABS = [["", "Overview"], ["tickets", "Tickets & pricing"], ["extras", "Extras"], ["seating", "Seat map"], ["box-office", "Box office"], ["promos", "Promos & links"], ["promote", "Promote"], ["orders", "Orders"], ["attendees", "Attendees"], ["reports", "Reports"], ["staff", "Gate staff"], ["devices", "Devices"], ["team", "Team activity"], ["passes", "Gate passes"], ["vendors", "Vendors & POS"], ["wristbands", "Wristbands & desk"], ["checks", "Permits & checks"], ["details", "Details"]];
 
 async function eventWorkspace({ id, tab = "", vendor, section }) {
   const d = await get(`${base()}/events/${id}`);
@@ -312,7 +313,7 @@ async function eventWorkspace({ id, tab = "", vendor, section }) {
     const r = await post(`${base()}/events/${id}/request-cancellation`, { reason }); toast(r.status === "cancelled" ? "Event cancelled." : "Cancellation requested.", "good"); eventWorkspace({ id, tab });
   });
   const el = $("#tab");
-  const fns = { "": overviewTab, tickets: ticketsTab, extras: extrasTab, seating: seatingTab, "box-office": boxOfficeTab, promos: promosTab, promote: promoteTab, orders: ordersTab, attendees: attendeesTab, staff: staffTab, devices: devicesTab, team: teamTab, passes: passesTab, vendors: vendorsTab, wristbands: wristbandsTab, checks: checksTab, details: detailsTab };
+  const fns = { "": overviewTab, tickets: ticketsTab, extras: extrasTab, seating: seatingTab, "box-office": boxOfficeTab, promos: promosTab, reports: reportsTab, promote: promoteTab, orders: ordersTab, attendees: attendeesTab, staff: staffTab, devices: devicesTab, team: teamTab, passes: passesTab, vendors: vendorsTab, wristbands: wristbandsTab, checks: checksTab, details: detailsTab };
   render(el, spinner());
   await fns[tab](el, d, () => eventWorkspace({ id, tab, vendor, section }), { vendor, section });
 }
@@ -760,6 +761,23 @@ function downloadCsv(name, rows) {
 function downloadGuestCodes(d, r) {
   downloadCsv(`${d.event.slug || "event"}-${(r.label || "guest").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-codes.csv`,
     [["Code", "Ticket", "Batch", "Tickets per code"], ...r.codes.map((c) => [c, r.ticketType, r.label, r.ticketsPerCode])]);
+}
+// Reports to download as spreadsheets (CSV, opens in Excel or Google Sheets).
+const REPORTS = [
+  ["sales", "Sales by ticket type", "Capacity, tickets issued, remaining, free tickets, sales and check-ins for each ticket type."],
+  ["daily", "Daily sales", "Orders, tickets and sales for every day since the first sale, with a running total."],
+  ["orders", "Orders", "Every order with the buyer, tickets, discount, fees, refunds, promo code and tracking link."],
+  ["checkins", "Check-ins", "Every ticket with its holder and when it was scanned at the gate."],
+  ["marketing", "Promo codes and tracking links", "Clicks, orders and sales per tracking link, and use of every code."],
+];
+async function reportsTab(el, d) {
+  const { organiser: o } = await get(`${base()}`);
+  const url = (k) => `${base()}/events/${d.event.id}/reports/${k}.csv`;
+  render(el, html`<section class="card"><div class="card-title"><h3>Reports</h3></div>
+    <p class="small muted">Download your numbers as spreadsheets that open in Excel or Google Sheets. Test orders are left out. Times are South African time.</p>
+    <ul class="report-list">${REPORTS.map(([k, name, note]) => html`<li class="report-item"><div><strong>${name}</strong><p class="small muted mb-0">${note}</p></div><a class="btn btn-ghost btn-sm" href="${url(k)}" download>Download</a></li>`)}
+      ${can("owner", "manager", "viewer") ? html`<li class="report-item"><div><strong>Attendee list</strong><p class="small muted mb-0">Every ticket with the holder's name, for the guest list at the door.</p></div><a class="btn btn-ghost btn-sm" href="${base()}/events/${d.event.id}/attendees?format=csv" download>Download</a></li>` : ""}</ul></section>
+    <section class="card mt"><h3>Sales update by email</h3><p class="small mb-0">Every 5 days while this event is selling, we email the owner, managers and marketing team the tickets sold and left, and advice on selling faster. ${o.salesUpdates === false ? html`It is <strong>off</strong> for your organisation.` : html`It is <strong>on</strong>.`} Change it in <a href="#/settings">Settings</a>.</p></section>`);
 }
 async function promosTab(el, d, reload) {
   const editable = can("owner", "manager", "marketing");
@@ -1273,7 +1291,7 @@ async function detailsTab(el, d, reload) {
   const reviewRequired = ["published", "suspended"].includes(d.event.status);
   const pending = d.eventChangeRequests?.find((r) => r.status === "pending");
   const history = (d.eventChangeRequests || []).filter((r) => r.status !== "pending").slice(0, 5);
-  const fields = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image" };
+  const fields = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image" };
   const changeValue = (v) => typeof v === "string" ? v : JSON.stringify(v);
   const changesList = (r) => html`<ul class="small">${Object.entries(r.changes?.event || {}).map(([k, v]) => html`<li><strong>${fields[k] || k}:</strong> ${changeValue(r.before?.event?.[k]) || "none"} to ${changeValue(v) || "none"}</li>`)}${r.changes?.ticketType ? html`<li><strong>${r.changes.ticketType.id ? "Ticket type" : "New ticket type"}:</strong> ${Object.entries(r.changes.ticketType.changes || {}).map(([k, v]) => `${k}: ${changeValue(r.before?.ticketType?.fields?.[k]) || "none"} to ${changeValue(v)}`).join(" · ")}</li>` : ""}</ul>`;
   render(el, html`${reviewRequired && pending ? html`<section class="card stack"><div class="row between"><h3 class="mb-0">Change request awaiting review</h3>${badge("pending")}</div><p class="mb-0">${pending.request_reason}</p>${changesList(pending)}<p class="small muted mb-0">The live event remains unchanged until an admin completes the review.</p><button class="btn btn-ghost btn-sm" data-withdraw>Withdraw request</button></section>` : ""}
@@ -1789,6 +1807,11 @@ async function settings() {
   const { organiser: o } = await get(`${base()}`);
   const currentUser = await me(true);
   render(main, html`${head("Settings")}<div class="grid-2">
+    <section class="card"><h2>Reports and updates</h2>
+      <p class="small">Every 5 days while an event is selling, we email the owner, managers and marketing team the tickets sold and left, and advice on selling faster.</p>
+      <label class="check"><input type="checkbox" id="su-on" ${raw(o.salesUpdates === false ? "" : "checked")} ${raw(can("owner", "manager") ? "" : "disabled")}><span>Email me a sales update every 5 days</span></label>
+      <p class="small mt">All your events in one spreadsheet: tickets, sales, refunds and check-ins.</p>
+      <a class="btn btn-ghost btn-sm" href="${base()}/reports/events" download>Download events report</a></section>
     <section class="card"><h2>Organisation</h2>${o.ref ? html`<p class="small">Organiser ID <strong class="mono">${o.ref}</strong>. Quote it when you contact TicketRoom.</p>` : ""}<form class="stack" id="of">
       <div class="field"><label for="on">Name</label><input id="on" name="name" required value="${o.name}"></div>
       <div class="field"><label for="oe">Contact email</label><input id="oe" name="contactEmail" type="email" required value="${o.contactEmail}"></div>
@@ -1822,6 +1845,10 @@ async function settings() {
   });
   $("[data-logo-remove]", of).addEventListener("click", () => showLogo(""));
   onSubmit(of, async (v) => { await patch(`${base()}`, v); toast("Saved.", "good"); });
+  $("#su-on")?.addEventListener("change", async (ev) => {
+    try { await put(`${base()}/sales-updates`, { on: ev.target.checked }); toast(ev.target.checked ? "Sales updates are on." : "Sales updates are off.", "good"); }
+    catch (err) { ev.target.checked = !ev.target.checked; toast(err.message, "bad"); }
+  });
   onSubmit($("#login-otp-settings"), async (v, f) => { await put("/api/auth/me/email-otp", v); f.elements.password.value = ""; toast(v.enabled ? "Email sign-in codes enabled." : "Email sign-in codes disabled.", "good"); });
   $("#org-delete-request").addEventListener("click", () => accountDeletionDialog({ email: currentUser?.email }));
   if ($("#bf")) onSubmit($("#bf"), async (v, f) => { await put(`${base()}/bank`, v); toast("Bank details saved.", "good"); f.elements.accountNumber.value = ""; await loadOrg(); settings(); });

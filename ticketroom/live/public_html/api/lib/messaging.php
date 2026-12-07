@@ -390,6 +390,40 @@ function tpl_text(string $name, array $a): array
             $o = $a['order']; $e = $a['event'];
             return ['subject' => "Your refund for {$e['title']} ({$o['reference']})",
                 'body' => $hi . 'We have refunded ' . format_zar((int) $a['amountCents']) . " for your order {$o['reference']} ({$e['title']}).\n\nIt goes back to the card or account you paid with. Banks usually show it within 3 to 7 working days. Any refunded tickets no longer work at the gate.\n\nQuestions? Reply to this email or ask us to call you back at $B/contact." . FOOTER];
+        case 'salesUpdate':
+            $e = $a['event']; $d = $a['data']; $free = !empty($e['is_free']);
+            $trend = $d['last'] > $d['prev'] ? 'up from ' . $d['prev'] . ' the 5 days before' : ($d['last'] < $d['prev'] ? 'down from ' . $d['prev'] . ' the 5 days before' : 'the same as the 5 days before');
+            $types = array_map(fn($t) => "- {$t['name']}: {$t['sold']} sold, " . ($t['status'] === 'on_sale' ? ($t['left'] ? "{$t['left']} left" : 'sold out') : ($t['status'] === 'hidden' ? "{$t['left']} left (hidden, guest codes)" : 'paused')), $d['byType']);
+            $pace = $d['remaining'] === 0 ? 'Everything on sale is sold. Well done.'
+                : 'To sell out you need about ' . plural($d['perDay'], 'ticket') . ' a day for the ' . plural($d['daysLeft'], 'day') . ' left. '
+                  . ($d['onPace'] >= $d['remaining'] ? 'At this week\'s pace you are on track.' : 'At this week\'s pace about ' . $d['onPace'] . ' more will sell, so it is worth a push now.');
+            return ['subject' => "{$e['title']}: {$d['sold']} sold, {$d['remaining']} left",
+                'body' => $hi . "Here is your " . SALES_UPDATE_DAYS . "-day sales update for {$e['title']} (" . when_str($e['starts_at']) . ").
+
+"
+                    . "- Tickets sold: {$d['sold']} ({$d['pct']}% of what's on sale)
+- Tickets left: {$d['remaining']}
+- Sold in the last 5 days: {$d['last']}, $trend"
+                    . ($free ? '' : "
+- Ticket sales so far: " . format_zar((int) $d['salesCents'])) . "
+
+"
+                    . "By ticket:
+" . implode("
+", $types) . "
+
+" . $pace . "
+
+"
+                    . "How to sell faster:
+" . implode("
+", array_map(fn($t) => "- $t", $d['tips'])) . "
+
+"
+                    . "See the full numbers: $B/organiser#/events/{$e['id']}/reports
+
+"
+                    . "You get this update every 5 days while the event is selling. The owner can switch it off in the organiser portal under Settings." . FOOTER];
         case 'payoutRequested':
             return ['subject' => "Payout {$a['reference']} requested", 'body' => $hi . "We've received your payout request of " . format_zar((int) $a['amountCents']) . " for {$a['organiser']}. TicketRoom finance checks every request, then pays it by EFT to {$a['bank']}. You'll get an email when it's paid.\n\nSee your balance: $B/organisers#/finance" . FOOTER];
         case 'payoutPaid':
@@ -637,6 +671,10 @@ function email_catalog(): array
         ['key' => 'supportReply', 'name' => 'Reply to a customer question', 'audience' => 'Everyone', 'trigger' => 'When customer care or the organiser replies to a question', 'sample' => fn() => tpl('supportReply', ['name' => 'Lerato Mokoena', 'subject' => 'Is there parking at the venue?', 'reference' => 'SC-3QJAPVRK', 'message' => 'Yes, there is secure parking at the venue for R20 per car. Gates open an hour before the show.', 'from' => 'Ayanda, TicketRoom customer care'])],
         ['key' => 'queryPassedOn', 'name' => 'Question passed to the organiser', 'audience' => 'Everyone', 'trigger' => 'When customer care passes a question to the organiser', 'sample' => fn() => tpl('queryPassedOn', ['name' => 'Lerato Mokoena', 'organiser' => 'Soweto Community Arts', 'reference' => 'SC-3QJAPVRK'])],
         ['key' => 'queryForOrganiser', 'name' => 'Customer question for the organiser', 'audience' => 'Organiser', 'trigger' => 'When customer care passes a question to the organiser', 'sample' => fn() => tpl('queryForOrganiser', ['organiser' => 'Soweto Community Arts', 'reference' => 'SC-3QJAPVRK', 'customer' => 'Lerato Mokoena', 'event' => 'Soweto Sunset Sessions', 'subject' => 'Is there parking at the venue?', 'body' => 'Hi, I have two tickets for Saturday. Is there safe parking nearby?', 'note' => 'Customer asks about parking.'])],
+        ['key' => 'salesUpdate', 'name' => 'Sales update every 5 days', 'audience' => 'Organiser', 'trigger' => 'Every 5 days while an event is on sale, to the owner, managers and marketing', 'sample' => fn() => tpl('salesUpdate', ['name' => 'Naledi', 'event' => $ev + ['id' => '00000000-0000-0000-0000-000000000000', 'is_free' => false],
+            'data' => ['sold' => 412, 'remaining' => 588, 'pct' => 41, 'last' => 63, 'prev' => 48, 'daysLeft' => 24, 'perDay' => 25, 'onPace' => 302, 'salesCents' => 8240000,
+                'byType' => [['name' => 'Early bird', 'sold' => 200, 'left' => 0, 'status' => 'on_sale'], ['name' => 'General', 'sold' => 192, 'left' => 558, 'status' => 'on_sale'], ['name' => 'VIP', 'sold' => 20, 'left' => 30, 'status' => 'hidden']],
+                'tips' => ['Early bird sold out. Say so in your posts and point people to General. A sold-out tier tells buyers the rest will go too.', 'Make a tracking link for each place you share the event (Instagram, WhatsApp groups, radio, posters). Your reports then show which one sells, so you spend your time where it works.']]])],
         ['key' => 'payoutRequested', 'name' => 'Payout requested', 'audience' => 'Organiser', 'trigger' => 'When an organiser asks for a payout', 'sample' => fn() => tpl('payoutRequested', ['name' => 'Naledi', 'reference' => 'PO-4H8T2W', 'amountCents' => 1250000, 'organiser' => 'Soweto Community Arts', 'bank' => 'FNB ••••4321'])],
         ['key' => 'payoutRejected', 'name' => 'Payout not approved', 'audience' => 'Organiser', 'trigger' => 'When finance turns down a payout request', 'sample' => fn() => tpl('payoutRejected', ['name' => 'Naledi', 'reference' => 'PO-4H8T2W', 'amountCents' => 1250000, 'note' => 'The bank account name does not match the organisation. Please update your bank details.'])],
         ['key' => 'eventReminderDay', 'name' => 'Event reminder: day before', 'audience' => 'Attendee', 'trigger' => 'Automatic, about 24 hours before the event starts', 'setting' => 'reminderDayBefore', 'sample' => fn() => tpl('eventReminder', ['name' => 'Lerato Mokoena', 'event' => $ev, 'ticketCount' => 2, 'soon' => false])],

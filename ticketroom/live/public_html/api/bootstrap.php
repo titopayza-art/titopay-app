@@ -35,6 +35,7 @@ require TR_APP . '/lib/seo.php';
 require TR_APP . '/lib/extras.php';
 require TR_APP . '/lib/devices.php';
 require TR_APP . '/lib/security.php';
+require TR_APP . '/lib/reports.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
@@ -235,7 +236,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 60;
+const SCHEMA_VERSION = 62;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -635,6 +636,25 @@ const UPGRADES = [
             'ALTER TABLE promo_codes ADD COLUMN ticket_type_id VARCHAR(64) NULL, ADD COLUMN tickets_per_use BIGINT NULL, ADD COLUMN batch_label VARCHAR(191) NULL',
         ],
     ],
+    // Who each ticket in an order is for, and the organiser's "names required".
+    61 => [
+        'ALTER TABLE events ADD COLUMN attendee_names_required INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE orders ADD COLUMN attendees TEXT',
+        'mysql' => [
+            'ALTER TABLE events ADD COLUMN attendee_names_required BIGINT NOT NULL DEFAULT 0',
+            'ALTER TABLE orders ADD COLUMN attendees MEDIUMTEXT NULL',
+        ],
+    ],
+    // Sales updates every 5 days, and the organiser's switch for them.
+    62 => [
+        'ALTER TABLE organisers ADD COLUMN sales_update_emails INTEGER NOT NULL DEFAULT 1',
+        'CREATE TABLE IF NOT EXISTS event_sales_updates (id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), slot INTEGER NOT NULL, sent_at TEXT NOT NULL, recipients INTEGER, sold INTEGER, remaining INTEGER)',
+        'CREATE UNIQUE INDEX IF NOT EXISTS event_sales_updates_slot_uq ON event_sales_updates (event_id, slot)',
+        'mysql' => [
+            'ALTER TABLE organisers ADD COLUMN sales_update_emails BIGINT NOT NULL DEFAULT 1',
+            'CREATE TABLE IF NOT EXISTS event_sales_updates (id VARCHAR(64) NOT NULL PRIMARY KEY, event_id VARCHAR(64) NOT NULL, slot BIGINT NOT NULL, sent_at VARCHAR(40) NOT NULL, recipients BIGINT NULL, sold BIGINT NULL, remaining BIGINT NULL, UNIQUE KEY event_sales_updates_slot_uq (event_id, slot)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+        ],
+    ],
     // Linked devices: handhelds and phones at a gate or top-up desk.
     58 => [
         'ALTER TABLE users ADD COLUMN device_id TEXT',
@@ -816,6 +836,8 @@ function jobs(): array
     return [
         ['expire-orders', 60, fn() => expire_due_orders()],
         ['event-reminders', 600, fn() => send_reminders()],
+        // Every 5 days while an event sells: tickets sold and left, and how to sell faster.
+        ['sales-updates', 3600, fn() => send_sales_updates()],
         ['abandoned-checkouts', 900, fn() => send_abandoned()],
         ['complete-events', 900, fn() => q("UPDATE events SET status = 'completed', updated_at = ? WHERE status = 'published' AND ends_at < ?", [now_iso(), iso_in(-2 * 86400)])],
         // Unused cashless balances go up for refund a couple of days after the event.

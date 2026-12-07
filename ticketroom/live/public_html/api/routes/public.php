@@ -87,7 +87,7 @@ route('GET', '/api/public/events/:slug', function ($a) {
     // waiting for approval exactly as buyers will see it, without sales.
     $pv = qs('preview') ? verify_link(qs('preview')) : null;
     $states = "'published','cancelled','completed'" . ($pv ? ",'draft','pending_approval'" : '');
-    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.transfers_enabled, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo
+    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.transfers_enabled, e.attendee_names_required, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo
                 FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.slug = ? AND e.status IN ($states)", [$a['slug']]);
     if (!$ev || ($pv && ($pv['pv'] ?? '') !== $ev['id'] && $ev['status'] !== 'published')) throw not_found('Event not found.');
     $preview = $pv && ($pv['pv'] ?? '') === $ev['id'];
@@ -263,6 +263,8 @@ route('POST', '/api/public/events/:slug/click', function ($a) {
 
 function items_rule(): Closure { return R::arr(R::obj(['ticketTypeId' => R::uuid(), 'quantity' => R::int(['min' => 1, 'max' => 50])]), ['min' => 1, 'max' => 10]); }
 function addons_rule(): Closure { return R::arr(R::obj(['addonId' => R::uuid(), 'quantity' => R::int(['min' => 1, 'max' => 20])]), ['optional' => true, 'max' => 10]); }
+// Who each ticket is for: a name, and an email to send that person their own ticket.
+function attendees_rule(): Closure { return R::arr(R::obj(['ticketTypeId' => R::uuid(), 'fullName' => R::str(['optional' => true, 'max' => 120]), 'email' => R::email(['optional' => true])]), ['optional' => true, 'max' => 50]); }
 function seats_rule(): Closure { return R::arr(R::uuid(), ['optional' => true, 'max' => 50]); }
 
 route('POST', '/api/public/checkout/quote', function () {
@@ -299,7 +301,7 @@ route('POST', '/api/public/events/:slug/unlock', function ($a) {
 route('POST', '/api/public/orders', function () {
     $b = check(body(), [
         'eventSlug' => R::str(['max' => 120]), 'items' => items_rule(), 'promoCode' => R::str(['optional' => true, 'max' => 40]),
-        'addons' => addons_rule(), 'seats' => seats_rule(), 'whatsapp' => R::bool(['optional' => true]),
+        'addons' => addons_rule(), 'seats' => seats_rule(), 'whatsapp' => R::bool(['optional' => true]), 'attendees' => attendees_rule(),
         'ref' => R::str(['optional' => true, 'max' => 40, 'pattern' => '/^[A-Za-z0-9_-]+$/']), 'buyerPhone' => R::phone(['optional' => true]),
         'marketingOptIn' => R::obj(['email' => R::bool(), 'sms' => R::bool()], ['optional' => true]), 'idempotencyKey' => R::idemKey(),
         'paymentMethod' => R::oneOf(['card', 'titopay_wallet'], ['optional' => true, 'fallback' => 'card']),

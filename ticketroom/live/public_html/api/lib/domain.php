@@ -433,6 +433,7 @@ function create_order(array $user, array $in): array
         $commissionRate = $orgBps === null ? (int) ($feeSettings['organiserCommissionBps'] ?? 500) : (int) $orgBps;
         $organiserCommission = bps_of($qt['subtotal'] - $qt['discount'], $commissionRate)
             + (($qt['subtotal'] - $qt['discount']) > 0 ? (int) ($feeSettings['organiserCommissionFixedCents'] ?? 250) * $paidTicketCount : 0);
+        $attendees = order_attendees($event, $qt['lines'], $in['attendees'] ?? [], (string) ($user['email'] ?? ''));
         $retailPartnerId = !empty($in['retailPartnerId']) ? (string) $in['retailPartnerId'] : null;
         if ($retailPartnerId !== null && empty(settings_all()['retail']['enabled'])) {
             $retailSettings = settings_all()['retail'];
@@ -451,6 +452,7 @@ function create_order(array $user, array $in): array
             'promo_code_id' => $qt['promo']['id'] ?? null, 'tracking_link_id' => $trackingId ?: null, 'idempotency_key' => $in['idempotencyKey'],
             'expires_at' => iso_in(HOLD_MINUTES * 60), 'created_at' => $now, 'updated_at' => $now,
             'link_shows_tickets' => order_link_shows_tickets($user),
+            'attendees' => $attendees ? json_encode($attendees) : null,
             'addons_cents' => $qt['addons'], 'whatsapp_opt_in' => !empty($in['whatsapp']) && ($in['buyerPhone'] ?? $user['phone'] ?? null) && whatsapp_ready() ? 1 : 0,
         ]);
         if ($waitEntry) q('UPDATE waitlist_entries SET order_id = ? WHERE id = ?', [$order['id'], $waitEntry]);
@@ -468,6 +470,47 @@ function create_order(array $user, array $in): array
     });
 }
 // Converts holds into sales and issues tickets (free orders, in this edition).
+// The attendee list for an order: at most one entry per ticket, for ticket
+// types in the order. With "names required" every ticket but the buyer's own
+// (the first) needs a name.
+function order_attendees(array $event, array $lines, array $list, string $buyerEmail): array
+{
+    $count = [];
+    foreach ($lines as $l) $count[$l['ticketType']['id']] = ($count[$l['ticketType']['id']] ?? 0) + (int) $l['quantity'];
+    $out = []; $used = []; $emails = [];
+    foreach ($list as $a) {
+        $tt = $a['ticketTypeId'];
+        if (!isset($count[$tt])) throw bad('A guest is listed for a ticket that is not in this order.');
+        if (($used[$tt] = ($used[$tt] ?? 0) + 1) > $count[$tt]) throw bad('More guests than tickets.');
+        $name = trim(preg_replace('/\s+/', ' ', (string) ($a['fullName'] ?? '')));
+        $email = strtolower(trim((string) ($a['email'] ?? '')));
+        if ($name !== '' && mb_strlen($name) < 2) throw bad('Write each guest\'s full name.', ['attendees' => 'Write each guest\'s full name.']);
+        if ($email !== '' && $name === '') throw bad('Add the name of the guest you are sending a ticket to.', ['attendees' => 'Add the guest\'s name.']);
+        if ($email !== '' && ($email === strtolower($buyerEmail) || isset($emails[$email]))) $email = '';
+        if ($email !== '') $emails[$email] = true;
+        $out[] = ['ticketTypeId' => $tt, 'fullName' => $name, 'email' => $email];
+    }
+    if (!empty($event['attendee_names_required'])) {
+        $total = array_sum($count);
+        $named = count(array_filter($out, fn($a) => $a['fullName'] !== ''));
+        if ($named < $total - 1) throw bad('This organiser needs the name of everyone coming. Add a name for each ticket.', ['attendees' => 'Add a name for each ticket.']);
+    }
+    $out = array_values(array_filter($out, fn($a) => $a['fullName'] !== ''));
+    if (count($out) > array_sum($count) - 1) throw bad('One ticket is yours. Add guests for the other tickets only.', ['attendees' => 'One ticket is yours.']);
+    return $out;
+}
+// After the tickets are issued: guests with an email get their ticket sent to
+// them as a transfer (their own account and QR code). Never stops the order.
+function order_send_to_guests(array $order, array $sent): void
+{
+    if (!$sent) return;
+    $buyer = row('SELECT id, email, full_name FROM users WHERE id = ?', [$order['user_id']]);
+    if (!$buyer) return;
+    foreach ($sent as [$ticketId, $email]) {
+        try { start_transfer(['id' => $buyer['id'], 'email' => $buyer['email'], 'fullName' => $buyer['full_name']], $ticketId, $email); }
+        catch (Throwable $e) { error_log('[attendees] ticket not sent on: ' . $e->getMessage()); }
+    }
+}
 function fulfil_order(string $orderId): array
 {
     $order = row('SELECT * FROM orders WHERE id = ?', [$orderId]);
@@ -480,13 +523,20 @@ function fulfil_order(string $orderId): array
     $n = 0;
     $seatLabels = [];
     $seated = array_flip(seated_type_ids($order['event_id']));
+    // Guests named at checkout, in order, per ticket type; the rest are the buyer's.
+    $guests = [];
+    foreach (json_decode((string) ($order['attendees'] ?? ''), true) ?: [] as $a) $guests[$a['ticketTypeId']][] = $a;
+    $sendOn = [];
     foreach ($items as $it) {
         for ($i = 0; $i < $it['quantity']; $i++) {
             // A seated ticket takes the seat held for it (or the best one still open).
             $seat = isset($seated[$it['ticket_type_id']]) ? seat_for_ticket($orderId, $it['ticket_type_id']) : null;
             $tid = uuid();
+            // Named guests take the last tickets of their type; the buyer keeps the rest (at least one).
+            $guest = $i >= (int) $it['quantity'] - count($guests[$it['ticket_type_id']] ?? []) && !empty($guests[$it['ticket_type_id']]) ? array_shift($guests[$it['ticket_type_id']]) : null;
+            if ($guest && $guest['email'] !== '') $sendOn[] = [$tid, $guest['email']];
             insert('tickets', ['id' => $tid, 'code' => new_pass_code(), 'qr_version' => 1, 'order_id' => $orderId, 'order_item_id' => $it['id'], 'event_id' => $order['event_id'],
-                'ticket_type_id' => $it['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $order['buyer_name'], 'price_cents' => $it['unit_price_cents'],
+                'ticket_type_id' => $it['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $guest['fullName'] ?? $order['buyer_name'], 'price_cents' => $it['unit_price_cents'],
                 'fee_cents' => $it['unit_fee_cents'], 'status' => 'valid', 'test' => (int) ($order['test'] ?? 0), 'created_at' => $now, 'updated_at' => $now,
                 'seat_id' => $seat['id'] ?? null, 'seat_label' => $seat ? seat_label($seat) : null]);
             if ($seat) { seat_sold($seat, $orderId, $tid); $seatLabels[] = seat_label($seat); }
@@ -495,6 +545,7 @@ function fulfil_order(string $orderId): array
     }
     addons_fulfil($orderId);
     seats_release($orderId); // any held seat left over
+    order_send_to_guests($order, $sendOn);
     // A waitlist place that was held for this order is now used.
     q("UPDATE waitlist_entries SET status = 'claimed', offer_token_hash = NULL, updated_at = ? WHERE order_id = ? AND status = 'offered'", [$now, $orderId]);
     $event = row('SELECT * FROM events WHERE id = ?', [$order['event_id']]);

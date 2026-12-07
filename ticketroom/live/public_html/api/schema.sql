@@ -109,6 +109,7 @@ CREATE TABLE organisers (
   bank_account_last4  TEXT,
   bank_branch_code    TEXT,
   payout_hold_days    INTEGER NOT NULL DEFAULT 3,
+  sales_update_emails INTEGER NOT NULL DEFAULT 1,
   commission_bps      INTEGER CHECK (commission_bps IS NULL OR commission_bps BETWEEN 0 AND 5000),
   created_at          TEXT NOT NULL,
   approved_at         TEXT,
@@ -119,6 +120,18 @@ CREATE TABLE organisers (
   is_test             INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX organisers_ref_uq ON organisers (ref);
+
+-- Sales updates emailed to organisers every 5 days: one row per event and 5-day slot.
+CREATE TABLE event_sales_updates (
+  id         TEXT PRIMARY KEY,
+  event_id   TEXT NOT NULL REFERENCES events(id),
+  slot       INTEGER NOT NULL,
+  sent_at    TEXT NOT NULL,
+  recipients INTEGER,
+  sold       INTEGER,
+  remaining  INTEGER
+);
+CREATE UNIQUE INDEX event_sales_updates_slot_uq ON event_sales_updates (event_id, slot);
 
 CREATE TABLE organiser_members (
   organiser_id TEXT NOT NULL REFERENCES organisers(id),
@@ -207,6 +220,7 @@ CREATE TABLE events (
   accessibility_info        TEXT,
   age_restriction           TEXT,
   transfers_enabled         INTEGER NOT NULL DEFAULT 1,
+  attendee_names_required   INTEGER NOT NULL DEFAULT 0,
   cashless_enabled          INTEGER NOT NULL DEFAULT 0,
   featured                  INTEGER NOT NULL DEFAULT 0,
   is_free                   INTEGER NOT NULL DEFAULT 0,
@@ -379,6 +393,7 @@ CREATE TABLE orders (
   -- Upgrade 56: the buyer asked for their tickets on WhatsApp; and the part
   -- of the subtotal that is add-ons (parking, merchandise, upgrades).
   whatsapp_opt_in     INTEGER NOT NULL DEFAULT 0,
+  attendees           TEXT,
   addons_cents        INTEGER NOT NULL DEFAULT 0 CHECK (addons_cents >= 0),
   UNIQUE (user_id, idempotency_key)
 );

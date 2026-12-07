@@ -124,6 +124,7 @@ CREATE TABLE organisers (
   bank_account_last4 MEDIUMTEXT,
   bank_branch_code MEDIUMTEXT,
   payout_hold_days BIGINT NOT NULL DEFAULT 3,
+  sales_update_emails BIGINT NOT NULL DEFAULT 1,
   commission_bps BIGINT,
   created_at MEDIUMTEXT NOT NULL,
   approved_at MEDIUMTEXT,
@@ -132,13 +133,27 @@ CREATE TABLE organisers (
   logo_upload_id MEDIUMTEXT,
   is_test BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_organisers_21 (slug),
+  UNIQUE KEY uq_organisers_22 (slug),
   FOREIGN KEY (approved_by) REFERENCES users (id),
   CHECK (status IN ('pending','approved','suspended','rejected')),
   CHECK (commission_bps IS NULL OR commission_bps BETWEEN 0 AND 5000)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
 CREATE UNIQUE INDEX organisers_ref_uq ON organisers (ref)
+;;
+CREATE TABLE event_sales_updates (
+  id VARCHAR(191) NOT NULL,
+  event_id VARCHAR(191) NOT NULL,
+  slot BIGINT NOT NULL,
+  sent_at MEDIUMTEXT NOT NULL,
+  recipients BIGINT,
+  sold BIGINT,
+  remaining BIGINT,
+  PRIMARY KEY (id),
+  FOREIGN KEY (event_id) REFERENCES events (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE UNIQUE INDEX event_sales_updates_slot_uq ON event_sales_updates (event_id, slot)
 ;;
 CREATE TABLE organiser_members (
   organiser_id VARCHAR(191) NOT NULL,
@@ -243,6 +258,7 @@ CREATE TABLE events (
   accessibility_info MEDIUMTEXT,
   age_restriction MEDIUMTEXT,
   transfers_enabled BIGINT NOT NULL DEFAULT 1,
+  attendee_names_required BIGINT NOT NULL DEFAULT 0,
   cashless_enabled BIGINT NOT NULL DEFAULT 0,
   featured BIGINT NOT NULL DEFAULT 0,
   is_free BIGINT NOT NULL DEFAULT 0,
@@ -262,7 +278,7 @@ CREATE TABLE events (
   ticket_groups MEDIUMTEXT,
   is_test BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_events_45 (slug),
+  UNIQUE KEY uq_events_46 (slug),
   FOREIGN KEY (created_by) REFERENCES users (id),
   FOREIGN KEY (image_upload_id) REFERENCES uploads (id),
   FOREIGN KEY (organiser_id) REFERENCES organisers (id),
@@ -459,10 +475,11 @@ CREATE TABLE orders (
   resale_listing_id VARCHAR(191),
   link_shows_tickets BIGINT NOT NULL DEFAULT 1,
   whatsapp_opt_in BIGINT NOT NULL DEFAULT 0,
+  attendees MEDIUMTEXT,
   addons_cents BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_orders_33 (user_id, idempotency_key),
-  UNIQUE KEY uq_orders_34 (reference),
+  UNIQUE KEY uq_orders_34 (user_id, idempotency_key),
+  UNIQUE KEY uq_orders_35 (reference),
   FOREIGN KEY (retail_partner_id) REFERENCES retail_partners (id),
   FOREIGN KEY (tracking_link_id) REFERENCES tracking_links (id),
   FOREIGN KEY (promo_code_id) REFERENCES promo_codes (id),

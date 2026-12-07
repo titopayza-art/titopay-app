@@ -826,6 +826,8 @@ async function eventPage(slug, opts = {}) {
     catch (err) { if (promo) { toast(err.message, "bad"); return drawCheckout(u, ""); } throw err; }
     // A free event booked at no charge: no payment step, fees or promo codes.
     const freeOrder = !!e.is_free && quote.totalCents === 0;
+    // Every ticket after the buyer's own, one row each, to name the person using it.
+    const guestSlots = selection().flatMap((s) => Array.from({ length: s.quantity }, () => ({ id: s.ticketTypeId, name: ticketTypes.find((t) => t.id === s.ticketTypeId)?.name || "Ticket" }))).slice(1);
     const key = sessionStorage.getItem(`tr_idem_${slug}`) || idem();
     sessionStorage.setItem(`tr_idem_${slug}`, key);
     setStep(1);
@@ -849,6 +851,18 @@ async function eventPage(slug, opts = {}) {
           <div class="field"><label for="g-email2">Confirm email</label><input id="g-email2" name="gEmail2" type="email" autocomplete="email" required><span class="hint">Your tickets are sent here, so check it twice.</span></div>
           <div class="field"><label for="ph">Mobile number <span class="muted">(optional)</span></label><input id="ph" name="buyerPhone" type="tel" autocomplete="tel" placeholder="082 123 4567"></div>
         ${cfg.features?.whatsapp ? html`<label class="check"><input type="checkbox" name="whatsapp"><span>Also send my tickets on WhatsApp <span class="muted">(to this mobile number)</span></span></label>` : ""}</fieldset>`}
+        ${guestSlots.length ? html`<section class="guests" aria-labelledby="gs-h">
+          <div class="guests-head"><h3 id="gs-h">Who's coming?</h3><span class="guests-count">${guestSlots.length + 1} tickets</span></div>
+          <p class="guests-note">${e.attendee_names_required ? "The organiser needs a name for every ticket." : "Optional. You can also add names later in My tickets."}</p>
+          <ol class="guest-list">
+            <li class="guest is-you"><span class="guest-num" aria-hidden="true">1</span><div class="guest-main"><span class="guest-type">${ticketTypes.find((t) => t.id === selection()[0]?.ticketTypeId)?.name || "Ticket"}</span><span class="guest-you">Your ticket</span></div></li>
+            ${guestSlots.map((t, i) => html`<li class="guest"><span class="guest-num" aria-hidden="true">${i + 2}</span><div class="guest-main">
+              <span class="guest-type">${t.name}</span>
+              <input id="a${i}n" name="a${i}n" class="guest-input" autocomplete="off" maxlength="120" placeholder="Guest's full name" aria-label="Full name for ticket ${i + 2}" ${raw(e.attendee_names_required ? "required" : "")}>
+              ${e.transfers_enabled ? html`<label class="guest-send"><input type="checkbox" data-send="${i}"><span>Email them their own ticket</span></label>
+              <input id="a${i}e" name="a${i}e" type="email" class="guest-input" autocomplete="off" placeholder="Their email address" aria-label="Email for ticket ${i + 2}" hidden>` : ""}</div></li>`)}
+          </ol>
+          ${e.transfers_enabled ? html`<p class="guests-foot">Emailed guests get their own QR code once they accept. Until then it stays with you.</p>` : ""}</section>` : ""}
         ${quote.totalCents > 0 ? html`<fieldset class="stack card flat"><legend class="label">Pay with</legend>
           <label class="check"><input type="radio" name="paymentMethod" value="card" checked><span>Card, EFT or instant EFT</span></label>
           ${pm.titopayAvailable ? (titopay ? html`<label class="check"><input type="radio" name="paymentMethod" value="titopay_wallet"><span>TitoPay wallet <span class="muted small">${titopay.display_handle}</span></span></label>`
@@ -866,6 +880,8 @@ async function eventPage(slug, opts = {}) {
       </form></div>`);
     window.scrollTo({ top: 0, behavior: "smooth" });
     $("#promo")?.addEventListener("submit", (ev) => { ev.preventDefault(); drawCheckout(u, $("#pc").value.trim()); });
+    // "Email them their own ticket" shows that guest's email field.
+    $$("[data-send]", box).forEach((c) => c.addEventListener("change", () => { const f = $(`#a${c.dataset.send}e`, box); f.hidden = !c.checked; f.required = c.checked; if (c.checked) f.focus(); else f.value = ""; }));
     $("[data-signin]", box)?.addEventListener("click", () => authDialog("signin", { portal: "customer", onDone: async () => { header($("#header")); drawCheckout(await me(true), promo); } }));
     $("[data-back]", box).addEventListener("click", drawSelect);
     onSubmit($("#pay"), async (v) => {
@@ -878,6 +894,7 @@ async function eventPage(slug, opts = {}) {
         retailPartnerRef: new URLSearchParams(location.search).get("retailer") || sessionStorage.getItem(`tr_retail_${slug}`) || undefined,
         ...(queueToken ? { presaleQueueToken: queueToken } : {}),
         buyerPhone: v.buyerPhone, marketingOptIn: { email: !!v.mEmail, sms: !!v.mSms }, idempotencyKey: key, paymentMethod: v.paymentMethod || "card",
+        attendees: guestSlots.map((t, i) => ({ ticketTypeId: t.id, fullName: String(v[`a${i}n`] || "").trim(), email: String(v[`a${i}e`] || "").trim() || undefined })).filter((a) => a.fullName || a.email),
         ...(u ? {} : { guest: { fullName: v.gName, email: v.gEmail, ...(v.buyerPhone ? { phone: v.buyerPhone } : {}) } }),
       };
       // On a big on-sale the server can be briefly too busy to answer. Try
