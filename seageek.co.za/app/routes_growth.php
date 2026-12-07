@@ -505,3 +505,9 @@ $r->add('GET|POST', '/admin/security', function () {
         'no2fa' => DB::all("SELECT name, email FROM users WHERE is_admin = 1 AND disabled_at IS NULL AND totp_enabled_at IS NULL"),
         'me' => Shield::ip()], 'app');
 });
+
+$r->add('GET', '/admin/analytics', function () {
+    $me = Auth::requireAdmin('system');
+    render('admin/analytics', ['title' => 'Website analytics', 'me' => $me, 's' => Analytics::summary()], 'app');
+});
+

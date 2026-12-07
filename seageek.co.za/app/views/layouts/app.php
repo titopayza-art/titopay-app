@@ -47,6 +47,7 @@ $openTickets = $isAdmin
       <?php if ($can('staff') || $can('settings') || $can('system')): ?>
       <h6>System</h6>
       <?php if ($can('staff')): ?><a class="nav<?= $on('/admin/staff') ?>" href="/admin/staff"><?= icon('staff') ?>Staff &amp; permissions</a><?php endif; ?>
+      <?php if ($can('system')): ?><a class="nav<?= $on('/admin/analytics') ?>" href="/admin/analytics"><?= icon('chart') ?>Website analytics</a><?php endif; ?>
       <?php if ($can('settings')): ?><a class="nav<?= $on('/admin/settings') ?>" href="/admin/settings"><?= icon('cog') ?>Settings</a><?php endif; ?>
       <?php if ($can('system')): ?><a class="nav<?= $on('/admin/system') ?>" href="/admin/system"><?= icon('server') ?>Jobs &amp; logs</a><?php endif; ?>
       <?php if ($can('system')): ?><a class="nav<?= $on('/admin/security') ?>" href="/admin/security"><?= icon('shield') ?>Security</a><?php endif; ?>

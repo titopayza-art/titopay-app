@@ -35,5 +35,7 @@ header('Cross-Origin-Opener-Policy: same-origin');
 if (str_starts_with(app_url(), 'https://')) header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 
 start_session();
+require_once APP_DIR . '/analytics.php';
+register_shutdown_function(static fn() => Analytics::track($path, $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $router = require APP_DIR . '/routes.php';
 $router->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $path);

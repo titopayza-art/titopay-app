@@ -189,6 +189,11 @@ final class Schema
                 "CREATE TABLE wa_templates (id {PK}, org_id {ID} NOT NULL, name VARCHAR(60) NOT NULL, category VARCHAR(20) NOT NULL, language VARCHAR(10) NOT NULL, header_type VARCHAR(10) NOT NULL DEFAULT 'none', header_text VARCHAR(60), body {TEXT} NOT NULL, footer VARCHAR(60), buttons {TEXT}, samples {TEXT}, status VARCHAR(20) NOT NULL DEFAULT 'draft', created_at {TS} NOT NULL, updated_at {TS} NOT NULL){ENGINE}",
                 "CREATE UNIQUE INDEX wa_templates_u ON wa_templates (org_id, name, language)",
             ],
+            9 => [
+                // Website analytics: one row per page view, no IP addresses stored
+                "CREATE TABLE page_views (id {PK}, day VARCHAR(10) NOT NULL, path VARCHAR(190) NOT NULL, ref_host VARCHAR(120) NOT NULL DEFAULT '', visitor VARCHAR(40) NOT NULL, created_at VARCHAR(19) NOT NULL)",
+                "CREATE INDEX page_views_day ON page_views (day)",
+            ],
             7 => [
                 // Startup offers: a plan discount for a period
                 "ALTER TABLE orgs ADD COLUMN plan_discount_pct INTEGER NOT NULL DEFAULT 0",
