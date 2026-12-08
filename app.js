@@ -471,7 +471,11 @@ async function refreshCustomerSession() {
 async function api(path, options = {}) {
   const canAbort = typeof AbortController !== "undefined";
   const controller = canAbort ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
+  const timer = controller ? setTimeout(() => controller.abort(), Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000) : null;
+  if (controller && options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
   const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
   if (options.auth !== false && state.auth && state.auth.accessToken) {
     headers.Authorization = `Bearer ${state.auth.accessToken}`;
@@ -512,6 +516,13 @@ async function api(path, options = {}) {
     }
     return payload;
   } catch (error) {
+    if (error.name === "AbortError" && options.signal && options.signal.aborted) {
+      const cancelled = new Error("Request cancelled.");
+      cancelled.status = 0;
+      cancelled.cancelled = true;
+      cancelled.path = path;
+      throw cancelled;
+    }
     if (error.name === "AbortError") {
       const timeoutError = new Error("TitoPay services are taking too long to respond. Please try again.");
       timeoutError.status = 0;
@@ -622,7 +633,7 @@ function mergeServiceCatalogue(defaults = [], remote = []) {
 
 async function loadDefaultServices() {
   try {
-    const response = await fetch("./services-default.json?v=194", { cache: "no-store" });
+    const response = await fetch("./services-default.json?v=195", { cache: "no-store" });
     if (!response.ok) throw new Error("Default service catalogue unavailable");
     const payload = await response.json();
     return payload.items || [];
@@ -1478,7 +1489,7 @@ function topbar() {
     <header class="topbar app-topbar" data-app-topbar>
       <img src="./assets/titopay-logo.png" alt="TitoPay" class="brand-logo">
       <div>
-        <button class="icon-btn" type="button" data-action="chatbot" aria-label="Open TitoPay chatbot">${icon("chatbot")}</button>
+        <button class="icon-btn" type="button" data-action="chatbot" aria-label="Open AskTito">${icon("chatbot")}</button>
         <button class="avatar notification-avatar" type="button" data-action="notifications" aria-label="Open notifications">
           ${icon("bell")}
           ${unread ? `<span class="notification-count" aria-label="${unread} unread notifications">${unread > 9 ? "9+" : unread}</span>` : ""}
@@ -2651,12 +2662,18 @@ async function onClick(event) {
     }
     return;
   }
+  const askTitoAsk = event.target.closest("[data-asktito-ask]");
+  if (askTitoAsk) {
+    try { await submitChatbotMessage({ message: askTitoAsk.dataset.asktitoAsk }); } catch (error) { showToast(error.message || "AskTito could not send that.", "error"); }
+    return;
+  }
   const assistantFeedback = event.target.closest("[data-assistant-feedback]");
   if (assistantFeedback) {
     await sendAssistantFeedback(assistantFeedback);
     return;
   }
   if (event.target.closest("[data-assistant-reset]")) {
+    if (askTitoRequest) { askTitoRequest.abort(); askTitoRequest = null; }
     clearAssistantTranscript();
     openChatbotModal();
     return;
@@ -11679,7 +11696,7 @@ function openLandingMenu() {
       id: "contact",
       title: "Contact us",
       icon: "chat",
-      body: "Signed in, the free TitoPay Customer Care chatbot is the fastest route. If you cannot sign in, reach us on WhatsApp or by email.",
+      body: "Signed in, AskTito, the free TitoPay Customer Care assistant, is the fastest route. If you cannot sign in, reach us on WhatsApp or by email.",
       links: [
         { label: "WhatsApp 072 667 1183", href: "https://wa.me/27726671183" },
         { label: "support@titopay.co.za", href: "mailto:support@titopay.co.za" }
@@ -14333,28 +14350,30 @@ function openChatbotModal() {
     "General FAQs"
   ];
   openModal(`
-    <div class="modal-head chatbot-head">
-      <div><p class="eyebrow">TitoPay Assistant</p><h2>${business ? "Business support" : "Personal support"}</h2><p class="lead">Ask a question, choose a quick topic, or request Customer Care.</p></div>
-      <button class="icon-btn" data-close aria-label="Close">${icon("x")}</button>
+    <div class="modal-head chatbot-head asktito-head">
+      <div><p class="eyebrow">${business ? "Business support" : "Personal support"}</p><h2>AskTito</h2><p class="lead asktito-tagline">Smart Payments. Simplified.</p></div>
+      <button class="icon-btn" data-close aria-label="Close AskTito">${icon("x")}</button>
     </div>
-    <section class="chat-panel chatbot-panel" data-clickatell-ready="true" aria-label="TitoPay chatbot conversation">
+    <section class="chat-panel chatbot-panel" data-clickatell-ready="true" aria-label="AskTito conversation">
       <div class="chat-thread" aria-live="polite">
         <article class="chat-message assistant">
           <span class="icon-bubble">${icon("chatbot")}</span>
-          <p>Hi, I can help with ${business ? "payments, payouts, invoices, reports and account security." : "top ups, transfers, QR Pay, purchases, FICA and wallet security."}</p>
+          <p>${esc(ASKTITO_WELCOME)}</p>
         </article>
       </div>
-      <div class="chatbot-quick-title">Quick help</div>
-      <div class="suggestion-row chatbot-suggestions" aria-label="Suggested chatbot questions">
+      ${askTitoQuickActionsHtml()}
+      <div class="chatbot-quick-title">Popular questions</div>
+      <div class="suggestion-row chatbot-suggestions" aria-label="Suggested questions for AskTito">
         ${suggestions.map((item) => `<button type="button" class="chip" data-chat-suggestion="${esc(item)}">${esc(item)}</button>`).join("")}
       </div>
     </section>
     <form class="chatbot-compose" data-form="chatbot">
       <input type="hidden" name="provider" value="clickatell">
-      <label class="sr-only" for="chatbot-message-input">Message</label>
-      <input id="chatbot-message-input" name="message" placeholder="Type your question..." autocomplete="off" required>
+      <label class="sr-only" for="chatbot-message-input">Message AskTito</label>
+      <input id="chatbot-message-input" name="message" placeholder="Ask Tito anything…" autocomplete="off" required>
       <button class="btn primary" type="submit" aria-label="Send message">${icon("send")}</button>
     </form>
+    <p class="asktito-security">${icon("lock")}<span>Never share your PIN, password or OTP.</span></p>
   `);
   const existingConversationId = sessionStorage.getItem("titopay_support_conversation_id");
   if (existingConversationId) hydrateSupportConversation(existingConversationId).catch(() => null);
@@ -14382,7 +14401,7 @@ async function hydrateSupportConversation(conversationId) {
 
 async function submitChatbotMessage(data) {
   const message = String(data.message || "").trim();
-  if (!message) throw new Error("Enter a message for TitoPay Chatbot.");
+  if (!message) throw new Error("Enter a message for AskTito.");
   const formInput = document.querySelector('form[data-form="chatbot"] input[name="message"]');
   if (formInput) formInput.value = "";
   const secretKind = assistantSecretKind(message);
@@ -14406,7 +14425,17 @@ async function submitChatbotMessage(data) {
     return;
   }
   const loadingId = `chat-loading-${Date.now()}`;
-  appendChatMessage("assistant", "Checking TitoPay support knowledge...", loadingId);
+  appendChatMessage("assistant", "AskTito is thinking", loadingId);
+  const loadingNode = document.getElementById(loadingId);
+  if (loadingNode) loadingNode.classList.add("asktito-thinking");
+  const slowTimer = setTimeout(() => {
+    const node = document.getElementById(loadingId);
+    if (node) node.querySelector("p").textContent = "Still working on it";
+  }, 3000);
+  if (askTitoRequest) askTitoRequest.abort();
+  const request = typeof AbortController !== "undefined" ? new AbortController() : null;
+  askTitoRequest = request;
+  let cancelled = false;
   let answer = "";
   let needsEscalation = false;
   let extras = null;
@@ -14420,9 +14449,11 @@ async function submitChatbotMessage(data) {
         botMessageId: `bot-reply-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         accountType: state.accountType,
         channelProvider: "clickatell"
-      }
+      },
+      signal: request ? request.signal : undefined,
+      timeoutMs: ASKTITO_DEADLINE_MS
     });
-    answer = result.answer || result.message || "TitoPay Chatbot received your message.";
+    answer = result.answer || result.message || "AskTito received your message.";
     needsEscalation = Boolean(result.needsEscalation || result.escalate);
     extras = assistantExtrasFrom(result);
     if (result.conversationId) {
@@ -14430,11 +14461,15 @@ async function submitChatbotMessage(data) {
       sessionStorage.setItem("titopay_support_conversation_status", result.status || "BOT_ACTIVE");
     }
   } catch (error) {
-    answer = "TitoPay Assistant could not connect. Your message was not marked as resolved; please retry when the connection is restored.";
+    cancelled = Boolean(error && error.cancelled);
+    answer = "AskTito could not connect. Your message was not marked as resolved; please retry when the connection is restored.";
     needsEscalation = false;
   }
+  clearTimeout(slowTimer);
+  if (askTitoRequest === request) askTitoRequest = null;
   const loading = document.getElementById(loadingId);
   if (loading) loading.remove();
+  if (cancelled) return;
   if (extras && extras.ai) renderAssistantAiNotice(extras.ai.notice);
   appendChatMessage("assistant", answer);
   if (extras) renderAssistantExtras(extras, message);
@@ -14459,6 +14494,9 @@ function renderSupportEscalation(message) {
   const thread = document.querySelector(".chat-thread");
   if (!thread) return;
   thread.querySelectorAll(".support-escalation").forEach((item) => item.remove());
+  if (sessionStorage.getItem("titopay_pending_support_message") !== message || !sessionStorage.getItem("titopay_support_escalation_key")) {
+    sessionStorage.setItem("titopay_support_escalation_key", `escalation-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
   sessionStorage.setItem("titopay_pending_support_message", message);
   thread.insertAdjacentHTML("beforeend", `
     <section class="support-escalation" aria-label="Customer care escalation">
@@ -14475,7 +14513,17 @@ function renderSupportEscalation(message) {
 }
 
 async function requestSupportEscalation(mode) {
-  const message = sessionStorage.getItem("titopay_pending_support_message") || "Customer requested support from TitoPay Chatbot.";
+  if (supportEscalationInFlight) return;
+  const message = sessionStorage.getItem("titopay_pending_support_message") || "Customer requested support from AskTito.";
+  if (!sessionStorage.getItem("titopay_support_escalation_key")) sessionStorage.setItem("titopay_support_escalation_key", `escalation-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const escalationKey = sessionStorage.getItem("titopay_support_escalation_key");
+  const alreadyCreated = sessionStorage.getItem(`titopay_support_escalation_done:${escalationKey}`);
+  if (alreadyCreated) {
+    appendChatMessage("assistant", `Your request is already with TitoPay Customer Care. Reference ${alreadyCreated}.`);
+    return;
+  }
+  supportEscalationInFlight = true;
+  document.querySelectorAll("[data-support-escalation]").forEach((button) => { button.disabled = true; });
   const modeLabels = {
     live_chat: "Live chat",
     callback: "Callback request",
@@ -14490,7 +14538,8 @@ async function requestSupportEscalation(mode) {
         mode,
         message,
         conversationId: sessionStorage.getItem("titopay_support_conversation_id") || undefined,
-        clientMessageId: `escalation-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        clientMessageId: escalationKey,
+        idempotencyKey: escalationKey,
         accountType: state.accountType,
         channelProvider: "clickatell"
       }
@@ -14502,10 +14551,14 @@ async function requestSupportEscalation(mode) {
       sessionStorage.setItem("titopay_support_conversation_status", result.conversation.status || "WAITING_FOR_AGENT");
     }
   } catch (error) {
+    supportEscalationInFlight = false;
+    document.querySelectorAll("[data-support-escalation]").forEach((button) => { button.disabled = false; });
     appendChatMessage("assistant", "The support request could not be created. Please check your connection and try again.");
     showToast(error.message || "Unable to create support request", "error");
     return;
   }
+  supportEscalationInFlight = false;
+  if (ticketRef) sessionStorage.setItem(`titopay_support_escalation_done:${escalationKey}`, ticketRef);
   appendChatMessage("assistant", `${modeLabels[mode] || "Support request"} created. Reference ${ticketRef}. TitoPay Customer Care will assist you from here.`);
   addInAppNotification({
     id: `support-${ticketRef}`,
@@ -14591,6 +14644,43 @@ async function submitSupportRating(rating) {
 // review, PIN and OTP steps. The model can never trigger a transaction.
 // ---------------------------------------------------------------------------
 const ASSISTANT_TRANSCRIPT_KEY = "titopay_assistant_transcript_v1";
+// AskTito is the customer-facing name of the TitoPay Assistant. Internal names
+// (endpoints, data attributes, storage keys, function names) stay unchanged.
+const ASKTITO_WELCOME = "Hi there! Welcome to TitoPay. I’m AskTito, your digital payments assistant. How can I help you today?";
+const ASKTITO_DEADLINE_MS = 25000;
+var askTitoRequest = null;
+var supportEscalationInFlight = false;
+const ASKTITO_QUICK_ACTIONS = [
+  { label: "Add Money", action: "top-up" },
+  { label: "Send Money", action: "send-money" },
+  { label: "Withdraw Money", action: "withdraw" },
+  { label: "Check Fees", icon: "tag", ask: "What fees does TitoPay charge?" },
+  { label: "Buy Electricity", action: "electricity" },
+  { label: "Airtime & Data", action: "airtime-data" },
+  { label: "Payment Requests", action: "payment-request" },
+  { label: "QR Payments", action: "qr-pay" },
+  { label: "TitoPay Business", icon: "store", ask: "Tell me about TitoPay Business." },
+  { label: "Get Support", icon: "chat", action: "customer-care" }
+];
+
+// Only services that are enabled, operational and visible to this account type.
+function askTitoQuickActions() {
+  return ASKTITO_QUICK_ACTIONS.filter((item) => item.ask || assistantAction(item.action)).map((item) => {
+    const service = item.action ? visibleServices().find((entry) => entry.id === item.action || entry.action === item.action) : null;
+    return Object.assign({}, item, { iconName: item.icon || (service && service.icon) || "chatbot" });
+  });
+}
+
+function askTitoQuickActionsHtml() {
+  const items = askTitoQuickActions();
+  if (!items.length) return "";
+  return `<div class="chatbot-quick-title">Quick actions</div>
+      <div class="asktito-quick-actions" aria-label="AskTito quick actions">
+        ${items.map((item) => item.ask
+          ? `<button type="button" class="asktito-quick" data-asktito-ask="${esc(item.ask)}">${icon(item.iconName)}<span>${esc(item.label)}</span></button>`
+          : `<button type="button" class="asktito-quick" data-assistant-action="${esc(item.action)}">${icon(item.iconName)}<span>${esc(item.label)}</span></button>`).join("")}
+      </div>`;
+}
 const ASSISTANT_TRANSCRIPT_MAX = 40;
 const ASSISTANT_SERVICE_ACTIONS = new Set([
   "top-up", "withdraw", "send-money", "receive-money", "qr-pay", "payment-request", "bill-split", "send-gift",
@@ -14602,7 +14692,7 @@ const ASSISTANT_SPECIAL_ACTIONS = {
   "profile-security": { label: "Profile & Security", run: () => { closeModal(); location.hash = "profile"; } },
   "fica-verification": { label: "Verify my account", run: () => openFicaVerificationModal() },
   "activity": { label: "View my activity", run: () => { closeModal(); location.hash = "activity"; } },
-  "customer-care": { label: "Speak to Customer Care", run: (message) => renderSupportEscalation(message || "Customer asked the TitoPay Assistant for Customer Care.") }
+  "customer-care": { label: "Speak to Customer Care", run: (message) => renderSupportEscalation(message || "Customer asked AskTito for Customer Care.") }
 };
 
 function assistantAction(id) {
@@ -14673,7 +14763,7 @@ function renderAssistantAiNotice(notice) {
   if (!thread || thread.querySelector(".assistant-ai-note")) return;
   const note = document.createElement("p");
   note.className = "assistant-ai-note";
-  note.textContent = notice || "Answers are written by AI (Google Gemini) from TitoPay's help content. Never share your PIN, OTP or password.";
+  note.textContent = notice || "AskTito's answers are written by AI (Google Gemini) from TitoPay's help content. Never share your PIN, password or OTP.";
   thread.appendChild(note);
 }
 
@@ -15626,6 +15716,7 @@ function openModal(html) {
 }
 
 function closeModal() {
+  if (askTitoRequest) { askTitoRequest.abort(); askTitoRequest = null; }
   if (state.merchantSale && state.merchantSale.status === "waiting") stopMerchantSaleTimers();
   const backdrop = document.querySelector(".modal-backdrop");
   if (backdrop && backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);

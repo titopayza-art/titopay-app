@@ -1,1 +1,1 @@
-TitoPay PWA build: assistant-ai-ready-v194-20261208
+TitoPay PWA build: asktito-v195-20261208

@@ -15,6 +15,7 @@ const ACCOUNT = process.argv[2] || "personal";
 
   const botPosts = [];
   const feedbackPosts = [];
+  const escalationPosts = [];
   let txPosts = 0;
   await ctx.route("https://api.titopay.co.za/**", async (route) => {
     const u = new URL(route.request().url()); const m = route.request().method();
@@ -25,6 +26,8 @@ const ACCOUNT = process.argv[2] || "personal";
       botPosts.push(body);
       const q = String(body.message || "").toLowerCase();
       if (q.includes("plain")) return J({ answer: "Plain answer from the existing bot.", needsEscalation: false });
+      if (q.includes("slow")) { await new Promise((r) => setTimeout(r, 2500)); return J({ answer: "Late answer that must not appear.", needsEscalation: false }).catch(() => {}); }
+      if (q.includes("fees")) return J({ answer: "Published fees answer.", needsEscalation: false });
       return J({
         answer: "Open Send Money and choose a contact. <img src=x onerror=\"window.__xss=1\">",
         needsEscalation: false,
@@ -37,6 +40,11 @@ const ACCOUNT = process.argv[2] || "personal";
         accountCard: { title: "Your wallet", rows: [{ label: "Available", value: "R 12 847.50" }] },
         feedbackToken: "fb-123"
       });
+    }
+    if (u.pathname === "/v1/chatbot/escalations") {
+      escalationPosts.push(JSON.parse(route.request().postData() || "{}"));
+      await new Promise((r) => setTimeout(r, 400));
+      return J({ ticket: { id: "tk1", ticketRef: "TP-SUP-1001" }, conversation: { id: "c9", status: "WAITING_FOR_AGENT" } });
     }
     if (u.pathname === "/v1/chatbot/feedback") { feedbackPosts.push(JSON.parse(route.request().postData() || "{}")); return J({ ok: true }); }
     if (u.pathname.includes("/chat/")) return J({ items: [], messages: [] });
@@ -85,6 +93,64 @@ const ACCOUNT = process.argv[2] || "personal";
     };
   });
 
+  await openBot();
+
+  // 0. AskTito identity, quick actions and security footer.
+  R.brand = await page.evaluate(() => {
+    const card = document.querySelector(".modal-card");
+    return {
+      title: card.querySelector(".modal-head h2")?.textContent.trim(),
+      tagline: card.querySelector(".asktito-tagline")?.textContent.trim(),
+      welcome: card.querySelector(".chat-thread .chat-message.assistant p")?.textContent.trim(),
+      placeholder: card.querySelector("#chatbot-message-input")?.getAttribute("placeholder"),
+      footer: card.querySelector(".asktito-security")?.textContent.trim(),
+      quick: [...card.querySelectorAll(".asktito-quick")].map((b) => b.textContent.trim()),
+      launcher: document.querySelector('[data-action="chatbot"]')?.getAttribute("aria-label"),
+      oldNames: /TitoPay (Assistant|Chatbot|Concierge)/.test(card.innerText)
+    };
+  });
+  check(R.brand.title === "AskTito", "header is AskTito");
+  check(R.brand.tagline === "Smart Payments. Simplified.", "tagline");
+  check(R.brand.welcome === "Hi there! Welcome to TitoPay. I’m AskTito, your digital payments assistant. How can I help you today?", "welcome message");
+  check(R.brand.placeholder === "Ask Tito anything…", "input placeholder");
+  check(R.brand.footer === "Never share your PIN, password or OTP.", "security footer");
+  check(R.brand.launcher === "Open AskTito" && !R.brand.oldNames, "no old assistant names shown");
+  ["Add Money", "Check Fees", "Buy Electricity", "Airtime & Data", "Payment Requests", "QR Payments", "TitoPay Business", "Get Support"].forEach((label) => check(R.brand.quick.includes(label), "quick action " + label));
+  if (ACCOUNT === "personal") check(R.brand.quick.includes("Send Money") && R.brand.quick.includes("Withdraw Money"), "personal: Send and Withdraw quick actions");
+  else check(!R.brand.quick.includes("Send Money") && !R.brand.quick.includes("Withdraw Money"), "business: personal-only quick actions hidden");
+  await page.screenshot({ path: `${OUT}/asktito-${ACCOUNT}.png` });
+
+  // 0b. Check Fees asks AskTito; Get Support asks before creating anything, and never twice.
+  await page.click('[data-asktito-ask="What fees does TitoPay charge?"]');
+  await page.waitForTimeout(900);
+  check(botPosts.at(-1)?.message === "What fees does TitoPay charge?", "Check Fees asks AskTito");
+  await page.click('.asktito-quick[data-assistant-action="customer-care"]');
+  await page.waitForTimeout(300);
+  check(escalationPosts.length === 0 && await page.$(".support-escalation"), "Get Support shows the choices, creates nothing yet");
+  await page.evaluate(() => { const b = document.querySelector('[data-support-escalation="live_chat"]'); b.click(); b.click(); });
+  await page.waitForTimeout(900);
+  await page.evaluate(() => document.querySelector('[data-support-escalation="callback"]')?.click());
+  await page.waitForTimeout(600);
+  check(escalationPosts.length === 1 && escalationPosts[0].idempotencyKey && escalationPosts[0].idempotencyKey === escalationPosts[0].clientMessageId, "one support ticket only, with an idempotency key");
+  R.escalation = { posts: escalationPosts.length, after: await page.evaluate(() => [...document.querySelectorAll(".chat-message.assistant p")].slice(-1)[0]?.textContent) };
+  check(/already with TitoPay Customer Care\. Reference TP-SUP-1001/.test(R.escalation.after || ""), "second request shows the existing reference");
+  await page.evaluate(() => { sessionStorage.removeItem("titopay_support_conversation_id"); sessionStorage.removeItem("titopay_support_conversation_status"); });
+
+  // 0c. Closing AskTito cancels a pending answer.
+  await page.evaluate(() => document.querySelector(".modal-card [data-close]")?.click());
+  await page.waitForTimeout(300);
+  await page.evaluate(() => sessionStorage.removeItem("titopay_assistant_transcript_v1"));
+  await openBot();
+  await page.fill("#chatbot-message-input", "slow question");
+  await page.click('form[data-form="chatbot"] button[type="submit"]');
+  await page.waitForTimeout(400);
+  R.thinking = await page.evaluate(() => document.querySelector(".asktito-thinking")?.textContent.trim());
+  check(R.thinking === "AskTito is thinking", "progress indicator while waiting");
+  await page.evaluate(() => document.querySelector(".modal-card [data-close]")?.click());
+  await page.waitForTimeout(2800);
+  const memory = await page.evaluate(() => sessionStorage.getItem("titopay_assistant_transcript_v1") || "");
+  check(!/Late answer|could not connect/.test(memory), "cancelled answer is not shown or saved");
+  await page.evaluate(() => sessionStorage.removeItem("titopay_assistant_transcript_v1"));
   await openBot();
 
   // 1. A plain reply renders exactly as before.
@@ -169,5 +235,5 @@ const ACCOUNT = process.argv[2] || "personal";
 
   check(txPosts === 0, "no transaction posted");
   await browser.close();
-  console.log(JSON.stringify({ account: ACCOUNT, failures, errors: errs, txPosts, botPosts: botPosts.length, details: R }, null, 2));
+  console.log(JSON.stringify({ account: ACCOUNT, failures, errors: errs, txPosts, botPosts: botPosts.length, escalations: escalationPosts.length, details: R }, null, 2));
 })();

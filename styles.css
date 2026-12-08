@@ -9565,3 +9565,87 @@ button.assistant-card:focus-visible {
   color: var(--muted);
   font-size: 0.86rem;
 }
+
+/* AskTito: customer-facing identity of the TitoPay Assistant (navy, sky blue, white). */
+.asktito-head h2 {
+  color: var(--navy);
+  letter-spacing: -0.01em;
+}
+
+.asktito-tagline {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.asktito-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.asktito-quick {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 76px;
+  padding: 10px 6px;
+  color: var(--navy);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+}
+
+.asktito-quick svg {
+  width: 22px;
+  height: 22px;
+  color: var(--blue);
+}
+
+.asktito-quick:hover,
+.asktito-quick:focus-visible {
+  border-color: var(--blue-2);
+  background: var(--soft-blue);
+}
+
+.asktito-security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.asktito-security svg {
+  width: 14px;
+  height: 14px;
+  color: var(--navy);
+}
+
+.chat-message.asktito-thinking p::after {
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: asktito-dots 1.2s steps(4, end) infinite;
+}
+
+@keyframes asktito-dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-message.asktito-thinking p::after { animation: none; }
+}

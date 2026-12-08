@@ -1,5 +1,6 @@
 # GEMINI AI — MASTER INTEGRATION DIRECTIVE
-## Platform: TitoPay (PWA `app.titopay.co.za` + TitoPay API `/v1`)
+## Platform: TitoPay (PWA `app.titopay.co.za`, website `www.titopay.co.za`, TitoPay API `/v1`)
+## Customer-facing name: **AskTito**
 
 ### 0. Ground rules (non-negotiable)
 
@@ -142,3 +143,88 @@ Rules:
 - All existing tests pass, plus the new AI suite.
 - The live key test succeeds from the production host.
 - The owner has seen the chat on their own phone.
+
+### 10. AskTito: official identity and branding
+
+- The official customer-facing name of the TitoPay AI Assistant is **AskTito**. It replaces "TitoPay Assistant" and
+  "TitoPay Concierge" in customer-facing text across the PWA, the public website, the chat interface and the admin
+  management section.
+- Existing API endpoints, database identifiers, internal references and functionality stay unchanged.
+- Keep TitoPay's navy blue, sky blue and white visual identity.
+
+**Wording:**
+- Header: **AskTito**
+- Tagline: **Smart Payments. Simplified.**
+- Welcome: "Hi there! Welcome to TitoPay. I’m AskTito, your digital payments assistant. How can I help you today?"
+- Placeholder: **Ask Tito anything…**
+- Security footer: **Never share your PIN, password or OTP.**
+
+**Quick actions** (existing icons; only services that are enabled and operational):
+- Add Money
+- Send Money
+- Withdraw Money
+- Check Fees
+- Buy Electricity
+- Airtime & Data
+- Payment Requests
+- QR Payments
+- TitoPay Business
+- Get Support
+
+### 11. Public website integration
+
+- AskTito on `www.titopay.co.za` uses the same backend AI engine. Do not create a duplicate engine.
+- It covers:
+  - product discovery;
+  - registration guidance;
+  - published fees and limits;
+  - merchant onboarding;
+  - business solutions;
+  - developer integration guidance;
+  - FAQs;
+  - customer support;
+  - direct links to `app.titopay.co.za`.
+- Public visitors never reach authenticated wallet functions or private customer information.
+- Separate public and authenticated feature flags, rate limits and permission scopes.
+
+### 12. Additional financial-grade safeguards
+
+- Enforce all authorisation and ownership checks independently of Gemini.
+- Support escalation is a controlled write: it needs the customer's explicit confirmation, and idempotency controls
+  prevent duplicate tickets.
+- Never rely solely on regular expressions to detect personal information. Block or locally handle messages
+  containing sensitive information that cannot be reliably sanitised.
+- Never transmit private account cards or their underlying data to Gemini.
+- Never store raw, unsanitised prompts in AI logs.
+- Store encryption keys separately from encrypted Gemini credentials.
+- Restrict outbound AI requests to approved Google endpoints.
+- Keep public, customer, merchant and administrative contexts strictly isolated.
+- Never expose internal compliance, fraud-detection or security rules.
+
+### 13. Performance
+
+- Standard fallback answers: under 1 second where practical.
+- AI first response: under 3 seconds under normal conditions.
+- Show a progress indicator during longer requests.
+- Enforce a hard overall deadline across all model attempts and function calls.
+- Cancel outstanding requests when the customer closes or resets the conversation.
+- Never interrupt payment processing or other app functionality.
+- If Gemini fails after a partial streamed answer, do not silently combine responses from different models. Recover
+  clearly with the existing fallback experience.
+
+### 14. Production readiness
+
+Before activating AskTito, confirm each of these:
+- Gemini connectivity from TitoPay's own production server.
+- The currently supported Gemini models.
+- Google's applicable data-processing terms (reviewed).
+- No private customer information leaves TitoPay.
+- Financial integrity, and the full regression passes.
+- The kill switch works.
+- Public and authenticated access are strictly separated.
+- The owner has tested AskTito on an actual phone.
+
+If any requirement fails, keep the relevant AI feature disabled and report the blocker. AskTito must enhance TitoPay
+without introducing any financial, operational, security or privacy risk that has not been assessed and accepted.
+
+**ZERO DATA LOSS — ENHANCEMENTS ONLY.**

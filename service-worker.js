@@ -1,12 +1,12 @@
-const CACHE_NAME = "titopay-pwa-v194-assistant-ai-ready";
+const CACHE_NAME = "titopay-pwa-v195-asktito";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=194",
+  "./styles.css?v=195",
   "./assets/jsQR.min.js?v=137",
-  "./app.js?v=194",
-  "./services-default.json?v=194",
-  "./manifest.webmanifest?v=194",
+  "./app.js?v=195",
+  "./services-default.json?v=195",
+  "./manifest.webmanifest?v=195",
   "./offline.html",
   "./assets/titopay-logo.png",
   "./assets/icon-192.png?v=165",

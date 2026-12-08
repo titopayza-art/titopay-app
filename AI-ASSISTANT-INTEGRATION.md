@@ -1,4 +1,7 @@
-# TitoPay Assistant: Gemini AI integration (app side ready, v194)
+# AskTito: Gemini AI integration (app side ready, v195)
+
+**AskTito** is the customer-facing name of the TitoPay Assistant. Internal names (endpoints such as
+`/v1/chatbot/*`, database identifiers, data attributes, storage keys, function names) are unchanged.
 
 The PWA is ready for the AI upgrade. **Nothing changes for users until the API starts sending the new fields.**
 The AI itself (Gemini key, model calls, redaction, function calling, limits, admin) is built on the TitoPay API,
@@ -81,9 +84,88 @@ Any 2xx works. The app ignores failures, so the button works before the endpoint
 5. Admin: key (encrypted), model (Flash / Flash-Lite backup), limits, analytics, unanswered questions, kill switch.
 6. Outbound HTTPS from the API host to `generativelanguage.googleapis.com:443`.
 
+## AskTito in the app (v195)
+
+- Header **AskTito**, tagline **Smart Payments. Simplified.**, welcome *"Hi there! Welcome to TitoPay. I’m AskTito,
+  your digital payments assistant. How can I help you today?"*, placeholder **Ask Tito anything…**, security footer
+  **Never share your PIN, password or OTP.**
+- Quick actions with the existing service icons:
+  - Add Money
+  - Send Money
+  - Withdraw Money
+  - Check Fees: asks AskTito.
+  - Buy Electricity
+  - Airtime & Data
+  - Payment Requests
+  - QR Payments
+  - TitoPay Business: asks AskTito.
+  - Get Support
+
+  Service actions appear only when the service is enabled and visible to that account type in the live catalogue.
+- **Support escalation is a controlled write.** Get Support (or an escalation reply) shows the choices first. A ticket is
+  created only when the customer taps one. While it is being created, the buttons are disabled, and a second tap is ignored.
+  Every request carries `idempotencyKey` (equal to `clientMessageId`) that stays the same for that issue. The API must
+  return the existing ticket for a repeated key. If a ticket already exists in the session, the app shows its
+  reference instead of creating another.
+- **Performance:**
+  - a progress indicator ("AskTito is thinking", then "Still working on it" after 3 s);
+  - a hard client deadline of 25 s for `/v1/chatbot/messages` (other API calls keep their 15 s);
+  - the pending request is cancelled when the customer closes AskTito or starts a new conversation, and a late
+    answer is never shown or saved;
+  - payments and other screens are never blocked by AskTito.
+
+## Requirements for the API (sections 10–14 of the directive)
+
+- **Deadline:** keep the whole AI answer (all model attempts and function calls) under **20 s**, so the app's 25 s
+  deadline is never the one that fires. First response target: under 3 s.
+- **No mixing models mid-answer.** If Gemini fails after part of an answer was produced, discard it. Reply with the
+  standard (non-AI) answer and `ai` omitted. Never stitch text from two models together.
+- **Authorisation:** every `accountCard` and every action is authorised by the API for the signed-in user,
+  independently of Gemini. Private account cards and their underlying data are never sent to Gemini.
+- **Personal information:** do not rely on regular expressions alone (the app's guard is only a first line). Use
+  structured detection on the server. Block or answer locally any message that cannot be reliably sanitised.
+- **Logs:** never store raw, unsanitised prompts in AI logs.
+- **Keys:** store the encryption key separately from the encrypted Gemini credential.
+- **Network:** restrict outbound AI calls to approved Google endpoints (`generativelanguage.googleapis.com`).
+- **Isolation:** keep public, customer, merchant and admin contexts strictly separate.
+- **Confidentiality:** never reveal internal compliance, fraud-detection or security rules in answers.
+
+## Public website (www.titopay.co.za): same engine, separate scope
+
+The public site's code is not in this repository. When it is added, AskTito on the website uses the **same AI
+engine** through a separate, unauthenticated scope. It must never be a second engine.
+
+- **Endpoint:** for example `POST /v1/public/asktito/messages`, with no auth.
+- **Its own controls:** a separate feature flag, its own rate limits (per IP and device) and its own daily cap, plus
+  CSRF/origin checks.
+- **What it covers:** product discovery, registration guidance, published fees and limits, merchant onboarding,
+  business solutions, developer integration guidance, FAQs and support, with links to `https://app.titopay.co.za`.
+- **Scope:** public functions only. No account cards, no wallet or customer data, and no authenticated actions.
+  Buttons are links to the app or to public pages.
+- **Admin:** the management section shows public and app usage separately, and has separate on/off switches and
+  kill switches.
+
+## Production readiness (keep AI off until every item passes)
+
+1. Gemini connectivity verified from TitoPay's **own production server** (admin Test connection, not only telnet).
+2. Currently supported Gemini models verified (model names change; keep the Flash-Lite backup).
+3. Google's data-processing terms reviewed. A paid tier if any customer data could ever be processed.
+4. Confirmed that no private customer information leaves TitoPay (inspect recorded outbound requests).
+5. Financial-integrity and full regression tests pass (`npm test` here, plus the API suites).
+6. The emergency kill switch is tested (app and public site separately).
+7. Public and authenticated access are tested as strictly separated.
+8. The owner has tested AskTito on an actual phone.
+
+If any item fails, keep that AI feature disabled and report the blocker.
+
 ## Testing
 
 `tests/assistant-ai.js` mocks the API and checks the following:
+
+- AskTito branding, the welcome message, the placeholder, the security footer and the quick actions shown for each account type;
+- Check Fees asks AskTito; Get Support creates nothing until the customer taps a choice, and exactly one ticket
+  is created, with an idempotency key;
+- closing AskTito cancels a pending answer;
 
 - a plain reply renders exactly as before;
 - AI replies show the notice, cards, buttons, account card and feedback;
