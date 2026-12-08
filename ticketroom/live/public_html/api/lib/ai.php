@@ -36,7 +36,7 @@ const AI_CANARY = 'TR-RULES-5Q8V';
 
 final class AiError extends RuntimeException
 {
-    public function __construct(public string $note, string $message) { parent::__construct($message); }
+    public function __construct(public string $note, string $message, public array $info = []) { parent::__construct($message); }
 }
 
 function ai_settings(): array { return setting('ai'); }
@@ -59,15 +59,132 @@ function ai_generation_config(string $model, int $answerTokens, bool $thinking =
     if ($thinking && preg_match('/^gemini-\d/', $model) && !str_contains($model, 'lite')) $g['thinkingConfig'] = ['thinkingLevel' => 'low'];
     return $g;
 }
-// One call, retried once without the thinking setting if the model does not take it.
-function gemini_call(string $model, array $payload, ?callable $onText, int $timeout): array
+// One call. A model that does not take the thinking setting is asked again at
+// once without it; a dropped connection or a Google outage is tried again after
+// a short wait (see ai_retry), but never once part of an answer has been shown.
+function gemini_call(string $model, array $payload, ?callable $onText, int $timeout, int $tries = 2): array
 {
-    try { return gemini_request($model, $payload, $onText, $timeout); }
-    catch (AiError $e) {
-        if ($e->note !== 'error' || !isset($payload['generationConfig']['thinkingConfig']) || stripos($e->getMessage(), 'think') === false) throw $e;
-        unset($payload['generationConfig']['thinkingConfig']);
-        return gemini_request($model, $payload, $onText, $timeout);
+    $streamed = false;
+    $relay = $onText ? function (string $t) use ($onText, &$streamed) { $streamed = true; $onText($t); } : null;
+    return ai_retry(function (int $left, string $ip) use ($model, &$payload, $relay, &$streamed) {
+        try { return gemini_request($model, $payload, $relay, $left, $ip); }
+        catch (AiError $e) {
+            if ($streamed) $e->info['streamed'] = true;
+            if ($e->note !== 'error' || !isset($payload['generationConfig']['thinkingConfig']) || stripos($e->getMessage(), 'think') === false) throw $e;
+            unset($payload['generationConfig']['thinkingConfig']);
+            return gemini_request($model, $payload, $relay, $left, $ip);
+        }
+    }, $tries, $timeout, 'generate');
+}
+
+// ---- Connection to Google ---------------------------------------------------
+// The certificate check always stays on. A connection must open within 10
+// seconds; the admin connection check waits up to 60 seconds for an answer.
+// "IPv4 only" is for servers whose IPv6 route does not work.
+const AI_CONNECT_SECONDS = 10;
+const AI_CHECK_SECONDS = 60;
+const AI_TRANSIENT = ['dns', 'connect', 'tls', 'network', 'unavailable'];
+const AI_CHECK_STEPS = ['php', 'dns', 'connect', 'key', 'minimal', 'full'];
+function ai_ip_mode(?array $s = null): string { $s ??= ai_settings(); return ($s['ipMode'] ?? 'auto') === 'v4' ? 'v4' : 'auto'; }
+function ai_key_fp(): string { $k = ai_key(); return $k === '' ? '' : substr(hash('sha256', 'tr-gemini|' . $k), 0, 16); }
+function ai_curl_options(int $timeout, string $ip): array
+{
+    return [CURLOPT_TIMEOUT => max(1, $timeout), CURLOPT_CONNECTTIMEOUT => min(AI_CONNECT_SECONDS, max(1, $timeout)), CURLOPT_NOSIGNAL => true,
+        CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2, CURLOPT_USERAGENT => 'TicketRoom',
+        CURLOPT_IPRESOLVE => $ip === 'v4' ? CURL_IPRESOLVE_V4 : ($ip === 'v6' ? CURL_IPRESOLVE_V6 : CURL_IPRESOLVE_WHATEVER)];
+}
+// How long each part took: address lookup, connection, secure handshake, first byte.
+function ai_curl_timing($ch): array
+{
+    $i = curl_getinfo($ch);
+    $ms = fn(string $k) => (int) round((float) ($i[$k] ?? 0) * 1000);
+    $ip = (string) ($i['primary_ip'] ?? '');
+    return ['http' => (int) ($i['http_code'] ?? 0), 'ip' => $ip, 'family' => $ip === '' ? null : (str_contains($ip, ':') ? 'IPv6' : 'IPv4'),
+        'dnsMs' => $ms('namelookup_time'), 'connectMs' => $ms('connect_time'), 'tlsMs' => $ms('appconnect_time'), 'firstByteMs' => $ms('starttransfer_time'), 'totalMs' => $ms('total_time'),
+        'connected' => (float) ($i['connect_time'] ?? 0) > 0, 'secured' => (float) ($i['appconnect_time'] ?? 0) > 0];
+}
+// A curl failure in words, from the part of the connection that failed.
+function ai_curl_failure(int $errno, string $error, array $t, bool $https): AiError
+{
+    [$note, $msg] = match (true) {
+        $errno === 5 || $errno === 6 => ['dns', "The server could not look up Google's address (DNS)."],
+        $errno === 7 => ['connect', 'The server could not open a connection to Google on port 443.'],
+        $errno === 28 && !$t['connected'] => ['connect', 'No connection to Google within ' . AI_CONNECT_SECONDS . ' seconds. Outbound HTTPS from the server looks blocked.'],
+        $errno === 28 && $https && !$t['secured'] => ['tls', 'The connection opened, but the secure (TLS) handshake with Google did not finish.'],
+        $errno === 28 => ['timeout', 'Gemini did not answer in time.'],
+        in_array($errno, [35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91], true) => ['ssl', "The secure connection to Google failed its certificate check."],
+        default => ['network', 'The connection to Google failed.'],
+    };
+    unset($t['connected'], $t['secured']);
+    return new AiError($note, $msg, $t + ['errno' => $errno, 'curlError' => ai_scrub($error)]);
+}
+// Never the key, in any form.
+function ai_scrub(string $t, int $max = 400): string
+{
+    $key = ai_key();
+    if (strlen($key) >= 4) $t = str_replace($key, '••••', $t);
+    $t = (string) preg_replace(['/AIza[0-9A-Za-z_\-]{10,}/', '/([?&]key=)[^&\s"]+/i'], ['••••', '$1••••'], $t);
+    return integration_scrub(mb_substr($t, 0, $max));
+}
+// Up to $tries tries within $timeout seconds, waiting 0.5 s, then 1 s, then 2 s
+// (give or take a little) between them, for failures that can pass: no address,
+// no connection, a dropped connection or Google unavailable. After a connection
+// failure the next try goes over IPv4 only. Every failed try is logged.
+function ai_retry(callable $attempt, int $tries, int $timeout, string $what): mixed
+{
+    $deadline = microtime(true) + $timeout;
+    $ip = ai_ip_mode();
+    for ($n = 1; ; $n++) {
+        try {
+            $r = $attempt(max(1, (int) floor($deadline - microtime(true))), $ip);
+            if ($n > 1) ai_log('retry_ok', ['what' => $what, 'try' => $n, 'ipMode' => $ip]);
+            return $r;
+        } catch (AiError $e) {
+            ai_log('try_failed', ['what' => $what, 'try' => $n, 'note' => $e->note, 'ipMode' => $ip, 'message' => $e->getMessage()] + $e->info);
+            if ($n >= $tries || !in_array($e->note, AI_TRANSIENT, true) || !empty($e->info['streamed'])) throw $e;
+            if ($ip !== 'v4' && in_array($e->note, ['connect', 'tls', 'network'], true)) $ip = 'v4';
+            $wait = min(4.0, 0.5 * 2 ** ($n - 1)) * (0.8 + mt_rand(0, 400) / 1000);
+            if ($deadline - microtime(true) < $wait + 2) throw $e;
+            usleep((int) round($wait * 1e6));
+        }
     }
+}
+// Connection log in the data folder (logs/gemini.log, about 512 KB, then one
+// older file). Times, addresses and error codes only: never the key, questions or answers.
+function ai_log_file(): string { return data_dir() . '/logs/gemini.log'; }
+function ai_log(string $event, array $data): void
+{
+    try {
+        $f = ai_log_file();
+        if (!is_dir(dirname($f))) @mkdir(dirname($f), 0700, true);
+        if (is_file($f) && filesize($f) > 512 * 1024) @rename($f, "$f.1");
+        $line = ai_scrub((string) json_encode(['at' => now_iso(), 'event' => $event] + $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 4000);
+        @file_put_contents($f, $line . "\n", FILE_APPEND | LOCK_EX);
+        if ($event === 'try_failed') error_log('[ticketroom] gemini ' . $line);
+    } catch (Throwable) {}
+}
+function ai_log_tail(int $n = 20): array
+{
+    $f = ai_log_file();
+    if (!is_file($f)) return [];
+    $lines = array_slice(file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -$n);
+    return array_values(array_filter(array_map(fn($l) => json_decode($l, true), $lines), 'is_array'));
+}
+function ai_settings_save(array $patch, ?string $by = null): array
+{
+    $next = array_merge(settings_all(true)['ai'], $patch);
+    q('INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at',
+        ['ai', json_encode($next, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $by, now_iso()]);
+    return settings_all(true)['ai'];
+}
+// Gemini is turned on only after the connection check passed, in the last 7
+// days, with the same key and model.
+function ai_check_passed(?array $s = null): bool
+{
+    $s ??= ai_settings();
+    $c = $s['lastCheck'] ?? null;
+    return is_array($c) && !empty($c['ok']) && ($c['model'] ?? '') === ai_model($s) && ($c['keyFp'] ?? '') !== '' && ($c['keyFp'] ?? '') === ai_key_fp()
+        && to_unix((string) ($c['at'] ?? '')) > time() - 7 * 86400;
 }
 // South African day and month, for the usage limits.
 function ai_day_start(): string { return iso_at(strtotime(an_day() . ' 00:00 UTC') - 7200); }
@@ -309,7 +426,7 @@ function ai_system_prompt(array $s, array $cfg, array $hours, array $kb): string
 }
 // One request to Gemini. With $onText the answer is streamed and each new
 // piece of text is passed on as it arrives.
-function gemini_request(string $model, array $payload, ?callable $onText, int $timeout): array
+function gemini_request(string $model, array $payload, ?callable $onText, int $timeout, string $ip = 'auto'): array
 {
     $key = ai_key();
     if ($key === '') throw new AiError('no_key', 'No Gemini API key is saved.');
@@ -332,7 +449,7 @@ function gemini_request(string $model, array $payload, ?callable $onText, int $t
         }
     };
     $ch = curl_init($url);
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => min(5, $timeout),
+    curl_setopt_array($ch, ai_curl_options($timeout, $ip) + [CURLOPT_POST => true,
         CURLOPT_HTTPHEADER => ['content-type: application/json', 'x-goog-api-key: ' . $key],
         CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         CURLOPT_WRITEFUNCTION => function ($ch, string $data) use (&$buf, &$body, $onText, $take, &$httpCode) {
@@ -348,24 +465,32 @@ function gemini_request(string $model, array $payload, ?callable $onText, int $t
         }]);
     $ok = curl_exec($ch);
     $errno = curl_errno($ch);
+    $error = curl_error($ch);
     $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $timing = ai_curl_timing($ch);
     curl_close($ch);
-    if ($ok === false) throw new AiError($errno === 28 ? 'timeout' : 'network', $errno === 28 ? 'Gemini did not answer in time.' : 'Could not reach Gemini.');
-    if ($httpCode !== 200) {
-        $err = json_decode($body, true)['error'] ?? [];
-        $msg = integration_scrub(mb_substr((string) ($err['message'] ?? "HTTP $httpCode"), 0, 300));
-        $note = match (true) {
-            $httpCode === 429 => 'quota',
-            $httpCode === 404 => 'model',
-            $httpCode === 401 || $httpCode === 403 || str_contains((string) ($err['status'] ?? ''), 'PERMISSION') || str_contains($msg, 'API key') => 'key',
-            $httpCode >= 500 => 'unavailable',
-            default => 'error',
-        };
-        throw new AiError($note, $msg);
-    }
+    if ($ok === false) throw ai_curl_failure($errno, $error, $timing, str_starts_with($url, 'https:'));
+    unset($timing['connected'], $timing['secured']);
+    if ($httpCode !== 200) throw ai_http_error($httpCode, $body, $timing);
     if (!$onText) { $j = json_decode($body, true); if (!is_array($j)) throw new AiError('error', 'Gemini sent an answer TicketRoom could not read.'); $take($j); }
     elseif (trim($buf) !== '' && str_starts_with(trim($buf), 'data:')) { $j = json_decode(trim(substr(trim($buf), 5)), true); if (is_array($j)) $take($j); }
-    return ['parts' => $parts, 'usage' => $usage, 'finish' => $finish, 'blocked' => $blocked];
+    return ['parts' => $parts, 'usage' => $usage, 'finish' => $finish, 'blocked' => $blocked, 'timing' => $timing];
+}
+// Google's error answer in TicketRoom's terms.
+function ai_http_error(int $httpCode, string $body, array $timing): AiError
+{
+    $err = json_decode($body, true)['error'] ?? [];
+    $msg = ai_scrub(mb_substr((string) ($err['message'] ?? "HTTP $httpCode"), 0, 300));
+    $note = match (true) {
+        $httpCode === 429 => 'quota',
+        $httpCode === 404 => 'model',
+        $httpCode === 401 || $httpCode === 403 || str_contains((string) ($err['status'] ?? ''), 'PERMISSION') || str_contains($msg, 'API key') => 'key',
+        $httpCode >= 500 => 'unavailable',
+        default => 'error',
+    };
+    $reason = '';
+    foreach ((array) ($err['details'] ?? []) as $d) if (is_array($d) && !empty($d['reason'])) { $reason = (string) $d['reason']; break; }
+    return new AiError($note, $msg, $timing + ['status' => (string) ($err['status'] ?? ''), 'reason' => $reason]);
 }
 function ai_clean_text(string $t): string
 {
@@ -443,20 +568,225 @@ function ai_answer(string $question, array $history, array $cfg, array $hours, a
         'callback' => $ctx['escalated'], 'escalated' => $ctx['escalated']];
 }
 // Admin portal: a tiny request to check the key and model.
+function ai_minimal(array $s): array
+{
+    return gemini_call(ai_model($s), ['contents' => [['role' => 'user', 'parts' => [['text' => 'Reply with the single word OK.']]]], 'generationConfig' => ai_generation_config(ai_model($s), 20)], null, AI_CHECK_SECONDS, 3);
+}
 function ai_test_connection(): array
 {
     $s = ai_settings();
     $t = microtime(true);
+    @set_time_limit(AI_CHECK_SECONDS + 30);
     try {
-        $r = gemini_call(ai_model($s), ['contents' => [['role' => 'user', 'parts' => [['text' => 'Reply with the single word OK.']]]], 'generationConfig' => ai_generation_config(ai_model($s), 20)], null, min(30, max(10, (int) $s['timeoutSeconds'])));
+        $r = ai_minimal($s);
     } catch (AiError $e) {
         $why = ['key' => 'Google did not accept the API key. Check it under Integrations, Gemini.', 'model' => 'Google does not know the model ' . ai_model($s) . '. Choose another model.',
-            'quota' => 'Google says the quota is used up (too many requests). Wait, or raise the quota in Google AI Studio.', 'timeout' => 'Gemini did not answer in time.', 'network' => 'TicketRoom could not reach Google.'][$e->note] ?? null;
-        return ['ok' => false, 'detail' => $why ?? integration_scrub($e->getMessage()), 'note' => $e->note];
+            'quota' => 'Google says the quota is used up (too many requests). Wait, or raise the quota in Google AI Studio.', 'timeout' => 'Gemini did not answer within ' . AI_CHECK_SECONDS . ' seconds.'][$e->note] ?? null;
+        if (in_array($e->note, ['dns', 'connect', 'tls', 'ssl', 'network'], true)) $why = $e->getMessage() . ' Run the connection check under AI Chatbot, Gemini settings, to see where it stops.';
+        return ['ok' => false, 'detail' => $why ?? ai_scrub($e->getMessage()), 'note' => $e->note];
     }
     $text = trim(implode('', array_map(fn($p) => (string) ($p['text'] ?? ''), $r['parts'])));
     return ['ok' => true, 'detail' => 'Connected to ' . ai_model($s) . ' in ' . (int) round((microtime(true) - $t) * 1000) . ' ms. It answered: ' . mb_substr($text, 0, 40),
         'model' => ai_model($s), 'tokens' => (int) ($r['usage']['totalTokenCount'] ?? 0)];
+}
+// ---- Connection check (AI Chatbot, Gemini settings) -------------------------
+// Six steps, one request each so no step runs into the server's time limit:
+// the server's software, Google's address, the connection over IPv4 and IPv6
+// with the secure handshake, the key and model, a one-word question, then a
+// real question with live events. Gemini can be turned on once all six pass.
+const AI_STEP_NAMES = ['php' => 'Server software', 'dns' => "Google's address (DNS)", 'connect' => 'Connection to Google', 'key' => 'API key and model', 'minimal' => 'Short test question', 'full' => 'Real question with live events'];
+function ai_target(): array
+{
+    $u = parse_url(ai_base());
+    $https = ($u['scheme'] ?? 'https') === 'https';
+    return ['host' => (string) ($u['host'] ?? ''), 'port' => (int) ($u['port'] ?? ($https ? 443 : 80)), 'https' => $https];
+}
+function ai_addresses(string $host): array
+{
+    if (filter_var($host, FILTER_VALIDATE_IP)) return str_contains($host, ':') ? [[], [$host]] : [[$host], []];
+    $v4 = function_exists('gethostbynamel') ? (@gethostbynamel($host) ?: []) : [];
+    $v6 = [];
+    if ($host !== 'localhost' && function_exists('dns_get_record')) foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $r) if (!empty($r['ipv6'])) $v6[] = (string) $r['ipv6'];
+    return [array_values(array_unique($v4)), array_values(array_unique($v6))];
+}
+function ai_ms(float $since): int { return (int) round((microtime(true) - $since) * 1000); }
+// Open a connection (and the secure handshake) over IPv4 or IPv6 only, without sending anything.
+function ai_probe(string $ip): array
+{
+    $tg = ai_target();
+    $ch = curl_init(($tg['https'] ? 'https' : 'http') . "://{$tg['host']}:{$tg['port']}/");
+    curl_setopt_array($ch, ai_curl_options(AI_CONNECT_SECONDS + 10, $ip) + [CURLOPT_CONNECT_ONLY => true]);
+    $ok = curl_exec($ch);
+    $errno = curl_errno($ch); $error = curl_error($ch); $t = ai_curl_timing($ch);
+    curl_close($ch);
+    if ($ok === false) {
+        $e = ai_curl_failure($errno, $error, $t, $tg['https']);
+        return ['tried' => true, 'ok' => false, 'note' => $e->note, 'text' => rtrim($e->getMessage(), '.') . " (curl $errno: " . $e->info['curlError'] . ')'];
+    }
+    return ['tried' => true, 'ok' => true, 'text' => "{$t['ip']}: connected in {$t['connectMs']} ms" . ($tg['https'] && $t['tlsMs'] > 0 ? ", secure in {$t['tlsMs']} ms" : '')];
+}
+function ai_get_model(string $model, int $timeout, string $ip): array
+{
+    $ch = curl_init(ai_base() . '/models/' . rawurlencode($model));
+    curl_setopt_array($ch, ai_curl_options($timeout, $ip) + [CURLOPT_HTTPGET => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . ai_key()]]);
+    $body = curl_exec($ch);
+    $errno = curl_errno($ch); $error = curl_error($ch); $t = ai_curl_timing($ch);
+    curl_close($ch);
+    if ($body === false) throw ai_curl_failure($errno, $error, $t, str_starts_with(ai_base(), 'https:'));
+    unset($t['connected'], $t['secured']);
+    if ($t['http'] !== 200) throw ai_http_error($t['http'], (string) $body, $t);
+    $j = json_decode((string) $body, true);
+    return ['model' => is_array($j) ? $j : [], 'timing' => $t];
+}
+// The message for the hosting company when the server cannot reach Google.
+function ai_support_text(string $measured): string
+{
+    $tg = ai_target();
+    $v = function_exists('curl_version') ? curl_version() : [];
+    $site = preg_replace('/[^a-z0-9.:-]/i', '', (string) ($_SERVER['HTTP_HOST'] ?? '')) ?: 'our website';
+    return "Hello support team,\n\n"
+        . "Our website $site runs PHP on your hosting. It needs to make outbound HTTPS requests to Google's Gemini API at {$tg['host']}, and from the server these requests do not get through.\n\n"
+        . 'What we measured on the server at ' . gmdate('Y-m-d H:i') . " UTC: $measured\n\n"
+        . "Please allow, for our hosting account:\n"
+        . "1. Outbound TCP port 443 (HTTPS) to {$tg['host']}. Google serves it from changing addresses in its published ranges (https://www.gstatic.com/ipranges/goog.json), so please allow it by host name, or allow those ranges, rather than single IP addresses.\n"
+        . "2. DNS lookups for {$tg['host']} (A records, and AAAA records if the server uses IPv6).\n"
+        . "3. TLS 1.2 or 1.3 straight through to Google, without SSL inspection, so PHP's certificate check passes.\n"
+        . "4. Connections that stay open for up to 60 seconds while Google answers.\n"
+        . "5. If the server has IPv6 but no working IPv6 route, please fix the route or tell us, and we will use IPv4 only.\n"
+        . "6. If outbound traffic has to go through a proxy, its address and port.\n\n"
+        . "A quick test from the server (each should answer HTTP 404 within a second):\n"
+        . "curl -4 -sv --connect-timeout 10 -o /dev/null https://{$tg['host']}/\n"
+        . "curl -6 -sv --connect-timeout 10 -o /dev/null https://{$tg['host']}/\n\n"
+        . 'Server: PHP ' . PHP_VERSION . (isset($v['version']) ? ", curl {$v['version']}" : '') . (!empty($v['ssl_version']) ? ", {$v['ssl_version']}" : '') . ".\n\nThank you.";
+}
+function ai_net_fix(string $note): string
+{
+    return match ($note) {
+        'dns' => 'The server cannot look up Google. Send the message below to the hosting company.',
+        'tls' => 'The connection opens but the secure handshake does not finish: a firewall or proxy is interfering with HTTPS to Google. Send the message below to the hosting company.',
+        'ssl' => "The certificate check failed: the server's certificate store may be out of date, or something is inspecting HTTPS. Send the message below to the hosting company.",
+        default => 'The server cannot open a connection to Google: outbound HTTPS looks blocked. Send the message below to the hosting company.',
+    };
+}
+// What went wrong in a Gemini step, and what to do about it.
+function ai_check_explain(AiError $e, string $step): array
+{
+    $model = ai_model();
+    $net = in_array($e->note, ['dns', 'connect', 'tls', 'ssl', 'network'], true);
+    $holding = $e->note === 'timeout' && $step === 'key';
+    $out = ['note' => $e->note, 'detail' => $e->getMessage()];
+    if ($e->note === 'key' && ($e->info['reason'] ?? '') === 'API_KEY_INVALID') $out = ['note' => 'key', 'detail' => 'Google does not accept the API key.', 'fix' => 'Create a new key in Google AI Studio (Get API key) and save it under Integrations, Gemini.'];
+    elseif ($e->note === 'key') $out = ['note' => 'key', 'detail' => 'Google refused the key: ' . $e->getMessage(), 'fix' => "In Google AI Studio or Google Cloud, check that the Generative Language API is enabled for the key's project, and that the key has no website (HTTP referrer) or app restriction. A key used by a server needs no restriction, or an IP address restriction that includes this server's address."];
+    elseif ($e->note === 'model') $out = ['note' => 'model', 'detail' => "Google does not offer the model $model to this key.", 'fix' => 'Choose Gemini 3.5 Flash-Lite under Model, save, and run the check again.'];
+    elseif ($e->note === 'quota') $out += ['fix' => 'Wait a minute and run the check again. The free tier has a limit per minute and per day; Google AI Studio shows them.'];
+    elseif ($e->note === 'unavailable') $out += ['fix' => "Google's Gemini service is having trouble. Try again in a few minutes."];
+    elseif ($holding) $out = ['note' => 'timeout', 'detail' => 'The connection opened, but Google did not answer a simple request within ' . AI_CHECK_SECONDS . ' seconds.', 'fix' => 'Something between the server and Google is holding the request, usually a firewall or proxy. Send the message below to the hosting company.'];
+    elseif ($e->note === 'timeout') $out = ['note' => 'timeout', 'detail' => 'The connection and the key work, but Gemini did not answer within ' . AI_CHECK_SECONDS . ' seconds.', 'fix' => 'Try again in a few minutes. If it keeps happening, choose Gemini 3.5 Flash-Lite, the fastest model.'];
+    elseif ($net) $out['fix'] = ai_net_fix($e->note);
+    else $out += ['fix' => 'Google said: ' . $e->getMessage()];
+    if ($net || $holding) $out['support'] = ai_support_text(rtrim($out['detail'], '.') . (isset($e->info['errno']) ? " (curl error {$e->info['errno']}: {$e->info['curlError']})" : '') . '.');
+    $out['data'] = array_filter(array_intersect_key($e->info, array_flip(['http', 'family', 'ip', 'dnsMs', 'connectMs', 'tlsMs', 'firstByteMs', 'totalMs', 'errno', 'curlError', 'status', 'reason'])), fn($v) => $v !== '' && $v !== null);
+    return $out;
+}
+function ai_check(string $step, array $u): array
+{
+    $s = ai_settings();
+    $t0 = microtime(true);
+    $tg = ai_target();
+    $out = ['step' => $step, 'name' => AI_STEP_NAMES[$step], 'ok' => false, 'data' => []];
+    $gemini = in_array($step, ['key', 'minimal', 'full'], true);
+    if ($gemini && !empty($s['stopped'])) $out += ['note' => 'stopped', 'detail' => 'The emergency stop is on, so nothing is sent to Gemini.', 'fix' => 'Turn AI back on first, then run the check again.'];
+    elseif ($gemini && ai_key() === '') $out += ['note' => 'no_key', 'detail' => 'No Gemini API key is saved.', 'fix' => 'Create one in Google AI Studio (Get API key) and save it under Integrations, Gemini.'];
+    else try {
+        switch ($step) {
+            case 'php':
+                $have = function_exists('curl_init') && function_exists('curl_exec');
+                $off = array_values(array_intersect(['curl_init', 'curl_exec', 'curl_setopt_array', 'curl_getinfo'], array_map('trim', explode(',', (string) ini_get('disable_functions')))));
+                $v = $have ? curl_version() : [];
+                $tls = (string) ($v['ssl_version'] ?? '');
+                $loc = function_exists('openssl_get_cert_locations') ? openssl_get_cert_locations() : [];
+                $ca = (string) (ini_get('curl.cainfo') ?: ini_get('openssl.cafile') ?: ($loc['default_cert_file'] ?? ''));
+                $caOk = $ca !== '' && @is_readable($ca);
+                $proxy = array_values(array_filter(['https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY'], fn($k) => (string) getenv($k) !== ''));
+                $out['data'] = ['php' => PHP_VERSION, 'curl' => $v['version'] ?? 'missing', 'tls' => $tls ?: 'none', 'openssl' => defined('OPENSSL_VERSION_TEXT') ? OPENSSL_VERSION_TEXT : 'missing',
+                    'ipv6' => $have && (($v['features'] ?? 0) & CURL_VERSION_IPV6) ? 'yes' : 'no', 'certificates' => $ca === '' ? "curl's built-in store" : $ca . ($caOk ? '' : ' (not readable from PHP)'),
+                    'proxy' => $proxy ? implode(', ', $proxy) . ' set' : 'none', 'timeLimit' => ini_get('max_execution_time') . ' s'];
+                if (!$have || $off) { $out += ['note' => 'php', 'detail' => 'PHP cannot make web requests: ' . ($have ? implode(', ', $off) . ' turned off (disable_functions).' : 'the curl extension is missing.'), 'fix' => 'Ask the hosting company to enable the PHP curl extension with OpenSSL' . ($off ? ' and allow ' . implode(', ', $off) : '') . '.']; break; }
+                if ($tls === '') { $out += ['note' => 'php', 'detail' => 'curl on this server was built without TLS, so it cannot use HTTPS.', 'fix' => 'Ask the hosting company for PHP curl with OpenSSL.']; break; }
+                $out['ok'] = true;
+                $out['detail'] = 'PHP ' . PHP_VERSION . ", curl {$v['version']} with $tls. Certificate checks are on." . ($ca !== '' && !$caOk ? ' The certificate file is not readable from PHP; curl uses its own store.' : '') . ($proxy ? ' A proxy is set for outbound requests.' : '');
+                break;
+            case 'dns':
+                $t = microtime(true);
+                [$v4, $v6] = ai_addresses($tg['host']);
+                $ms = ai_ms($t);
+                $out['data'] = ['host' => $tg['host'], 'ipv4' => implode(', ', array_slice($v4, 0, 4)) ?: 'none', 'ipv6' => implode(', ', array_slice($v6, 0, 4)) ?: 'none', 'lookupMs' => $ms];
+                if (!$v4 && !$v6) {
+                    $out += ['note' => 'dns', 'detail' => "The server could not look up {$tg['host']} ($ms ms).", 'fix' => 'The server cannot find Google. Send the message below to the hosting company.'];
+                    $out['support'] = ai_support_text("the DNS lookup of {$tg['host']} returns no address.");
+                    break;
+                }
+                $out['ok'] = true;
+                $out['detail'] = 'Found ' . count($v4) . ' IPv4 and ' . count($v6) . " IPv6 addresses for {$tg['host']} in $ms ms.";
+                break;
+            case 'connect':
+                [$v4, $v6] = ai_addresses($tg['host']);
+                $r4 = $v4 ? ai_probe('v4') : ['tried' => false, 'ok' => false, 'text' => 'not tried (no IPv4 address)'];
+                $r6 = $v6 ? ai_probe('v6') : ['tried' => false, 'ok' => false, 'text' => 'not tried (no IPv6 address)'];
+                $out['data'] = ['IPv4' => $r4['text'], 'IPv6' => $r6['text'], 'port' => $tg['port']];
+                if (!$r4['ok'] && !$r6['ok']) {
+                    $bad = $r4['tried'] ? $r4 : $r6;
+                    $out += ['note' => $bad['note'] ?? 'connect', 'detail' => 'IPv4: ' . $r4['text'] . '. IPv6: ' . $r6['text'] . '.',
+                        'fix' => ai_net_fix($bad['note'] ?? 'connect')];
+                    $out['support'] = ai_support_text("connecting to {$tg['host']} port {$tg['port']} fails. IPv4: {$r4['text']}. IPv6: {$r6['text']}.");
+                    break;
+                }
+                $out['ok'] = true;
+                $out['detail'] = 'IPv4: ' . $r4['text'] . '. IPv6: ' . $r6['text'] . '.';
+                if ($r6['tried'] && !$r6['ok'] && $r4['ok'] && ai_ip_mode($s) !== 'v4') { ai_settings_save(['ipMode' => 'v4'], $u['id']); $out['ipMode'] = 'v4'; $out['detail'] .= ' IPv6 does not work from this server, so TicketRoom now connects over IPv4 only.'; }
+                elseif ($r6['ok'] && !$r4['ok'] && ai_ip_mode($s) === 'v4') { ai_settings_save(['ipMode' => 'auto'], $u['id']); $out['ipMode'] = 'auto'; $out['detail'] .= ' Only IPv6 works from this server, so TicketRoom no longer uses IPv4 only.'; }
+                break;
+            case 'key':
+                $r = ai_retry(fn(int $left, string $ip) => ai_get_model(ai_model($s), $left, $ip), 3, AI_CHECK_SECONDS, 'model');
+                $name = (string) ($r['model']['displayName'] ?? ai_model($s));
+                $out['ok'] = true;
+                $out['detail'] = 'Google accepted the key and offers ' . ai_model($s) . ($name !== ai_model($s) ? " ($name)" : '') . ". It answered in {$r['timing']['totalMs']} ms" . ($r['timing']['family'] ? " over {$r['timing']['family']}" : '') . '.';
+                $out['data'] = array_filter(['model' => ai_model($s), 'name' => $name, 'inputTokenLimit' => $r['model']['inputTokenLimit'] ?? null] + array_intersect_key($r['timing'], array_flip(['http', 'family', 'dnsMs', 'connectMs', 'tlsMs', 'firstByteMs', 'totalMs'])), fn($v) => $v !== null && $v !== '');
+                break;
+            case 'minimal':
+                $r = ai_minimal($s);
+                $said = mb_substr(trim(implode('', array_map(fn($p) => empty($p['thought']) ? (string) ($p['text'] ?? '') : '', $r['parts']))), 0, 40);
+                if ($said === '') { $out += ['note' => 'empty', 'detail' => 'Gemini sent an empty answer.', 'fix' => 'Run the check again. If it keeps happening, choose Gemini 3.5 Flash-Lite.']; break; }
+                $out['ok'] = true;
+                $out['detail'] = "Gemini answered \u{201C}$said\u{201D} in {$r['timing']['totalMs']} ms (first byte after {$r['timing']['firstByteMs']} ms).";
+                $out['data'] = array_intersect_key($r['timing'], array_flip(['family', 'connectMs', 'tlsMs', 'firstByteMs', 'totalMs'])) + ['tokens' => (int) ($r['usage']['totalTokenCount'] ?? 0)];
+                break;
+            case 'full':
+                $cfg = settings_all(true);
+                $cfg['ai']['timeoutSeconds'] = AI_CHECK_SECONDS;
+                $cfg['ai']['stream'] = false;
+                $t = microtime(true);
+                $r = ai_answer("What's on this month?", [], $cfg, hours_status($cfg['hours']), kb_articles(), null);
+                $names = ['search_events' => 'event search', 'get_event_details' => 'event details', 'get_ticket_categories' => 'ticket prices', 'check_ticket_availability' => 'availability', 'get_venue_information' => 'venue details', 'get_organiser_information' => 'organiser details'];
+                $used = array_map(fn($x) => $names[$x] ?? $x, $r['tools']);
+                $out['ok'] = true;
+                $out['detail'] = 'Gemini answered a real question in ' . number_format(ai_ms($t) / 1000, 1) . ' s' . ($used ? ' using ' . implode(', ', $used) : '') . ($r['cards'] ? ', with ' . count($r['cards']) . ' event card' . (count($r['cards']) === 1 ? '' : 's') : '') . '.';
+                $out['data'] = ['tokensIn' => $r['tokensIn'], 'tokensOut' => $r['tokensOut'], 'functions' => implode(', ', $r['tools']) ?: 'none'];
+                break;
+        }
+    } catch (AiError $e) {
+        $out = array_merge($out, ai_check_explain($e, $step));
+    } catch (Throwable $e) {
+        $out += ['note' => 'error', 'detail' => 'The check stopped: ' . ai_scrub($e->getMessage(), 200), 'fix' => 'Run the check again. If it keeps happening, send the report to TicketRoom support.'];
+    }
+    $out['detail'] ??= '';
+    $out['ms'] = ai_ms($t0);
+    ai_log('check', ['step' => $step, 'ok' => $out['ok'], 'note' => $out['note'] ?? null, 'ms' => $out['ms'], 'detail' => $out['detail']]);
+    // All six steps passed once the last one does; a failed step clears an earlier pass.
+    $mark = ['at' => now_iso(), 'model' => ai_model($s), 'keyFp' => ai_key_fp(), 'ipMode' => ai_ip_mode()];
+    if ($step === 'full' && $out['ok']) ai_settings_save(['lastCheck' => ['ok' => true] + $mark], $u['id']);
+    elseif (!$out['ok']) ai_settings_save(['lastCheck' => ['ok' => false, 'step' => $step, 'note' => $out['note'] ?? null] + $mark], $u['id']);
+    return $out;
 }
 // Usage and quality for the AI Chatbot page.
 function ai_report(): array
@@ -473,7 +803,7 @@ function ai_report(): array
     foreach (rows("SELECT ai_tools FROM chat_messages WHERE ai_tools IS NOT NULL AND created_at >= ?", [$month]) as $r) foreach (json_decode((string) $r['ai_tools'], true) ?: [] as $t) $tools[$t] = ($tools[$t] ?? 0) + 1;
     arsort($tools);
     $rated = (int) $m['up'] + (int) $m['down'];
-    return ['blocked' => ai_blocked($s), 'blockedText' => ($b = ai_blocked($s)) ? AI_BLOCKED_TEXT[$b] : null, 'keySet' => ai_key() !== '', 'model' => ai_model($s),
+    return ['check' => $s['lastCheck'] ?? null, 'checkPassed' => ai_check_passed($s), 'checkSteps' => AI_STEP_NAMES, 'ipMode' => ai_ip_mode($s), 'blocked' => ai_blocked($s), 'blockedText' => ($b = ai_blocked($s)) ? AI_BLOCKED_TEXT[$b] : null, 'keySet' => ai_key() !== '', 'model' => ai_model($s),
         'usage' => ai_usage() + ['dailyLimit' => (int) $s['dailyLimit'], 'monthlyLimit' => (int) $s['monthlyLimit']],
         'month' => ['answers' => (int) $m['answers'], 'tokensIn' => (int) $m['tin'], 'tokensOut' => (int) $m['tout'], 'avgLatencyMs' => (int) round((float) $m['latency']), 'failed' => (int) $m['failed'],
             'escalated' => (int) $m['escalated'], 'helpful' => (int) $m['up'], 'unhelpful' => (int) $m['down'], 'helpfulPct' => $rated ? (int) round((int) $m['up'] * 100 / $rated) : null,

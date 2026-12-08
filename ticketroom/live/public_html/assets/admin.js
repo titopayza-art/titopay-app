@@ -1274,7 +1274,8 @@ async function careersAdmin() {
 }
 
 // ---------------- assistant: knowledge base + conversations ----------------
-const AI_NOTES = { timeout: "Gemini took too long", quota: "Google quota used up", key: "API key refused", model: "Unknown model", unavailable: "Gemini unavailable", network: "Could not reach Google", blocked: "Answer held back", empty: "Empty answer", error: "Gemini error", no_key: "No API key" };
+const AI_NOTES = { timeout: "Gemini took too long", quota: "Google quota used up", key: "API key refused", model: "Unknown model", unavailable: "Gemini unavailable", network: "Could not reach Google",
+  dns: "Could not look up Google", connect: "No connection to Google", tls: "Secure connection stalled", ssl: "Certificate check failed", blocked: "Answer held back", empty: "Empty answer", error: "Gemini error", no_key: "No API key" };
 const AI_TOOL_NAMES = { search_events: "Event search", get_event_details: "Event details", get_ticket_categories: "Ticket prices", check_ticket_availability: "Availability", get_venue_information: "Venue", get_organiser_information: "Organiser", find_my_tickets: "Find my tickets", request_human_help: "Handed to the team" };
 async function assistantPage() {
   const tab = sessionStorage.getItem("adm_as") || "kb";
@@ -1289,6 +1290,7 @@ async function assistantPage() {
       <div class="row">${isA() && !st.stopped ? html`<button class="btn ${st.gemini ? "btn-ghost" : "btn-primary"}" data-ai-switch>${st.gemini ? "Turn off" : "Turn on"}</button>` : ""}
         ${st.stopped ? (isA() ? html`<button class="btn btn-good" data-ai-start>Turn AI back on</button>` : "") : isA() || isS() ? html`<button class="btn btn-danger" data-ai-stop>Emergency stop</button>` : ""}</div></div>
       ${st.stopped ? html`<p class="callout bad mb-0"><strong>Emergency stop is on</strong> since ${fmtDateTime(st.stoppedAt)}${st.stoppedBy ? ` (${st.stoppedBy})` : ""}. No question goes to any AI service; the knowledge base answers. Only an admin can turn AI back on.</p>` : ""}
+      <p class="small mb-0" data-ai-checkline>${aiCheckLine(r)}</p>
       ${!r.keySet ? html`<p class="callout warn mb-0">No Gemini API key yet. Create one in Google AI Studio (Get API key), then save it under <a href="#/integrations">Integrations</a>, Gemini. It is kept encrypted and never shown again.</p>` : ""}
       ${r.problems.length ? html`<p class="small mb-0"><strong>Last 7 days:</strong> ${r.problems.map((p) => `${AI_NOTES[p.note] || p.note} (${p.n})`).join(", ")}. The knowledge base answered instead each time.</p>` : ""}</section>
     <div class="kpis kpis-5 mt">
@@ -1308,18 +1310,17 @@ async function assistantPage() {
   paintMeters(main);
   const saveAi = async (next, msg) => { try { await put("/api/admin/settings/ai", next); toast(msg, "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } };
   const cur = () => ({ gemini: st.gemini, model: st.model, customModel: st.customModel || "", instructions: st.instructions || "", features: st.features, dailyLimit: st.dailyLimit, monthlyLimit: st.monthlyLimit,
-    maxOutputTokens: st.maxOutputTokens, timeoutSeconds: st.timeoutSeconds, stream: st.stream, inputCentsPerMillion: st.inputCentsPerMillion, outputCentsPerMillion: st.outputCentsPerMillion, randPerDollarCents: st.randPerDollarCents, retentionDays: st.retentionDays });
-  $("[data-ai-switch]", main)?.addEventListener("click", () => saveAi({ ...cur(), gemini: !st.gemini }, st.gemini ? "Gemini smart answers are off. The knowledge base answers." : "Gemini smart answers are on."));
+    maxOutputTokens: st.maxOutputTokens, timeoutSeconds: st.timeoutSeconds, stream: st.stream, inputCentsPerMillion: st.inputCentsPerMillion, outputCentsPerMillion: st.outputCentsPerMillion, randPerDollarCents: st.randPerDollarCents, retentionDays: st.retentionDays, ipMode: st.ipMode || "auto" });
+  $("[data-ai-switch]", main)?.addEventListener("click", () => {
+    if (!st.gemini && !r.checkPassed) { sessionStorage.setItem("adm_as", "gemini"); toast("Run the connection check first. Gemini can be turned on once it passes.", "bad"); assistantPage(); return; }
+    saveAi({ ...cur(), gemini: !st.gemini }, st.gemini ? "Gemini smart answers are off. The knowledge base answers." : "Gemini smart answers are on.");
+  });
   $("[data-ai-stop]", main)?.addEventListener("click", async () => {
     if (!(await confirmDialog("Stop all AI answers now?", "No question will go to Gemini or any other AI service until an admin turns AI back on. The knowledge base keeps answering.", { confirm: "Stop AI now", danger: true }))) return;
     try { await post("/api/admin/ai/stop", {}); toast("AI answers are stopped.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); }
   });
   $("[data-ai-start]", main)?.addEventListener("click", async () => { try { await post("/api/admin/ai/start", {}); toast("AI answers can run again.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } });
-  $("[data-ai-test]", main)?.addEventListener("click", async (e) => {
-    const out = $("[data-ai-result]", main); e.target.disabled = true; render(out, html`<span class="muted">Checking…</span>`);
-    try { const t = await post("/api/admin/ai/test", {}); render(out, html`<p class="callout ${t.ok ? "good" : "bad"} mb-0">${t.detail}</p>`); } catch (err) { render(out, html`<p class="callout bad mb-0">${err.message}</p>`); }
-    e.target.disabled = false;
-  });
+  $("[data-ai-check]", main)?.addEventListener("click", (e) => aiRunCheck(e.target, r));
   const f = $("#f-gem", main);
   if (f) {
     const other = () => { $("[data-custom]", f).hidden = f.elements.model.value !== "other"; };
@@ -1336,7 +1337,7 @@ async function assistantPage() {
       saveAi({ ...cur(), model: v.model.value === "other" ? st.model : v.model.value, customModel: v.model.value === "other" ? v.customModel.value.trim() : "", instructions: v.instructions.value,
         features: Object.fromEntries(Object.keys(r.features).map((k) => [k, v[`ft-${k}`].checked])), dailyLimit: +v.dailyLimit.value, monthlyLimit: +v.monthlyLimit.value,
         maxOutputTokens: +v.maxOutputTokens.value, timeoutSeconds: +v.timeoutSeconds.value, stream: v.stream.checked, inputCentsPerMillion: cents(v.inPrice), outputCentsPerMillion: cents(v.outPrice),
-        randPerDollarCents: cents(v.rate), retentionDays: +v.retentionDays.value }, "Gemini settings saved.");
+        randPerDollarCents: cents(v.rate), retentionDays: +v.retentionDays.value, ipMode: v.ipMode.value }, "Gemini settings saved.");
     });
   }
   const editor = (a = {}) => {
@@ -1807,6 +1808,52 @@ function practiceTickets(e, tickets) {
 })();
 
 // Gemini settings (AI Chatbot page). Admins edit; everyone else reads.
+// The connection check: six steps, one request each, then a report to copy.
+function aiCheckLine(r) {
+  const c = r.check;
+  if (r.checkPassed) return `Connection check passed ${fmtDateTime(c.at)} with ${c.model}.`;
+  if (c && !c.ok) return `The last connection check stopped at "${r.checkSteps?.[c.step] || c.step}" (${fmtDateTime(c.at)}). Gemini settings shows why.`;
+  if (c && c.ok) return "The last connection check was for another key or model, or is older than 7 days. Run it again under Gemini settings before turning Gemini on.";
+  return "Connection check not run yet. Run it under Gemini settings; Gemini can be turned on once it passes.";
+}
+const AI_TICK = raw('<svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>');
+const AI_CROSS = raw('<svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>');
+async function aiRunCheck(btn, r) {
+  const box = btn.closest(".ai-check"), list = $("[data-ai-steps]", box), out = $("[data-ai-result]", box);
+  const steps = Object.entries(r.checkSteps || {}), done = [];
+  const paint = (running) => render(list, html`${steps.map(([k, name]) => {
+    const d = done.find((x) => x.step === k);
+    const state = d ? (d.ok ? "ok" : "bad") : k === running ? "run" : "wait";
+    return html`<li class="ai-step ${state}"><span class="ai-dot">${d ? (d.ok ? AI_TICK : AI_CROSS) : ""}</span><div><strong>${name}</strong>${d ? html`<div class="small muted">${d.detail}</div>` : k === running ? html`<div class="small muted">Checking…</div>` : ""}</div></li>`;
+  })}`);
+  btn.disabled = true; list.hidden = false; render(out, "");
+  for (const [k] of steps) {
+    paint(k);
+    let d;
+    try { d = await post("/api/admin/ai/check", { step: k }); } catch (err) { d = { step: k, ok: false, detail: err.message }; }
+    done.push(d);
+    if (!d.ok) break;
+  }
+  paint(null);
+  const passed = done.length === steps.length && done.every((d) => d.ok), fail = done.find((d) => !d.ok);
+  let log = [];
+  try { log = (await get("/api/admin/ai/log")).entries || []; } catch { /* the report works without it */ }
+  const report = [`TicketRoom Gemini connection check`, `Site: ${location.host}`, `Time: ${new Date().toISOString()}`, `Model: ${r.model}`, `Result: ${passed ? "passed" : `stopped at ${fail?.name || fail?.step}`}`, "",
+    ...done.flatMap((d, i) => [`${i + 1}. ${d.name || d.step}: ${d.ok ? "ok" : "FAILED"}${d.ms != null ? ` (${d.ms} ms)` : ""}`, `   ${d.detail}`, ...Object.entries(d.data || {}).map(([k, v]) => `   ${k}: ${v}`), ...(d.fix ? [`   What to do: ${d.fix}`] : [])]),
+    "", "Recent connection log:", ...(log.length ? log.slice(-15).map((l) => JSON.stringify(l)) : ["(empty)"])].join("\n");
+  render(out, html`<div class="callout ${passed ? "good" : "bad"} stack">
+    <p class="mb-0"><strong>${passed ? "Passed. Gemini can be turned on." : "Not passed."}</strong> ${fail?.fix || ""}</p>
+    ${fail?.support ? html`<div class="field"><label for="ai-support">Message for the hosting company</label><textarea id="ai-support" rows="12" readonly>${fail.support}</textarea></div>` : ""}
+    <div class="row"><button type="button" class="btn btn-ghost btn-sm" data-ai-copy>Copy report</button>${fail?.support ? html`<button type="button" class="btn btn-ghost btn-sm" data-ai-copy-support>Copy message</button>` : ""}</div></div>`);
+  const copy = async (text, msg) => { try { await navigator.clipboard.writeText(text); toast(msg, "good"); } catch { toast("Copying was blocked by the browser. Select the text and copy it.", "bad"); } };
+  $("[data-ai-copy]", out).addEventListener("click", () => copy(report, "Report copied."));
+  $("[data-ai-copy-support]", out)?.addEventListener("click", () => copy(fail.support, "Message copied."));
+  r.checkPassed = passed;
+  r.check = { ok: passed, at: new Date().toISOString(), model: r.model, step: fail?.step };
+  const line = $("[data-ai-checkline]"); if (line) line.textContent = aiCheckLine(r);
+  const ip = done.find((d) => d.ipMode); if (ip) { const sel = $("#gm-ip"); if (sel) sel.value = ip.ipMode; }
+  btn.disabled = false;
+}
 function aiSettingsForm(st, r) {
   const ro = raw(isA() ? "" : "disabled");
   const custom = !!st.customModel;
@@ -1815,7 +1862,10 @@ function aiSettingsForm(st, r) {
     <div class="grid-2"><div class="field"><label for="gm-m">Model</label><select id="gm-m" name="model" ${ro}>${Object.entries(r.models).map(([k, l]) => html`<option value="${k}" ${raw(!custom && k === st.model ? "selected" : "")}>${l}</option>`)}<option value="other" ${raw(custom ? "selected" : "")}>Another Gemini model</option></select>
         <span class="hint">Flash-Lite is the fastest and costs least. Flash gives better answers to harder questions. Both have a free tier.</span></div>
       <div class="field" data-custom><label for="gm-c">Model name</label><input id="gm-c" name="customModel" maxlength="60" value="${st.customModel || ""}" placeholder="gemini-3.8-flash" ${ro}><span class="hint">Exactly as Google AI Studio lists it.</span></div></div>
-    ${isA() ? html`<div class="row"><button type="button" class="btn btn-ghost" data-ai-test>Test connection</button><span class="small muted">Sends one short test question with the saved key and model.</span></div><div data-ai-result></div>` : ""}
+    ${isA() ? html`<div class="stack ai-check"><div class="row"><button type="button" class="btn btn-ghost" data-ai-check>Run connection check</button><span class="small muted">Checks the server's connection to Google step by step, then asks Gemini a short and a real question with the saved key and model. Gemini can be turned on once it passes.</span></div>
+      <ol class="ai-steps" data-ai-steps hidden></ol><div data-ai-result></div></div>` : ""}
+    <div class="grid-2"><div class="field"><label for="gm-ip">Connect to Google over</label><select id="gm-ip" name="ipMode" ${ro}><option value="auto" ${raw(st.ipMode !== "v4" ? "selected" : "")}>IPv6 or IPv4 (automatic)</option><option value="v4" ${raw(st.ipMode === "v4" ? "selected" : "")}>IPv4 only</option></select>
+      <span class="hint">IPv4 only is for servers whose IPv6 connection does not work. The connection check sets it when it finds that.</span></div></div>
     <div class="field"><label for="gm-i">Instructions for the assistant <span class="muted">(optional)</span></label><textarea id="gm-i" name="instructions" rows="4" maxlength="2000" ${ro}>${st.instructions || ""}</textarea>
       <span class="hint">Tone and extra guidance, for example: mention that festival tickets are non-transferable. TicketRoom's safety rules always come first: it never invents events or prices and never sees accounts or orders.</span></div>
     <fieldset class="stack ai-fs"><legend class="label">What it may help with</legend><div class="ai-feats">${Object.entries(r.features).map(([k, l]) => html`<label class="check"><input type="checkbox" name="ft-${k}" ${raw(st.features?.[k] !== false ? "checked" : "")} ${ro}><span>${l}</span></label>`)}</div></fieldset>

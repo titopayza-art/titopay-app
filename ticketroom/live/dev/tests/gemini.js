@@ -1,4 +1,4 @@
-// AI Chatbot with Gemini, GM1-GM10, against a harness instance and the local
+// AI Chatbot with Gemini, GM1-GM11, against a harness instance and the local
 // mock Gemini (dev/mock-gemini.js, started here). Nothing reaches Google.
 //
 //   GM1  off by default: no question reaches Gemini, the knowledge base answers;
@@ -23,6 +23,10 @@
 //   GM9  daily limit, and the emergency stop (admin or support; only an admin
 //        turns AI back on; settings cannot undo it), all audited
 //   GM10 the AI Chatbot page and the website chat in a browser
+//   GM11 the connection check: six steps with timings, a wrong key stops at the
+//        key step and clears the pass, Gemini turns on only after a pass, IPv4
+//        only, a refused first try is retried after a short wait, and the
+//        connection log has timings but never the key or the question
 //
 //   node tests/gemini.js <dir from serve.sh> [port] [mockPort]
 const path = require("path");
@@ -68,12 +72,18 @@ function writeConfig(gem) {
 const freshLimits = () => q(`DELETE FROM rate_limits WHERE "key" LIKE 'chat%'`);
 
 const SETTING_KEYS = ["gemini", "model", "customModel", "instructions", "features", "dailyLimit", "monthlyLimit", "maxOutputTokens", "timeoutSeconds", "stream",
-  "inputCentsPerMillion", "outputCentsPerMillion", "randPerDollarCents", "retentionDays"];
+  "inputCentsPerMillion", "outputCentsPerMillion", "randPerDollarCents", "retentionDays", "ipMode"];
 let admin;
 async function setAi(patch, who = admin) {
   const { settings } = await admin.call("GET", "/api/admin/ai");
   const body = Object.fromEntries(SETTING_KEYS.map((k) => [k, settings[k]]));
   return (await who.call("PUT", "/api/admin/settings/ai", { ...body, ...patch })).value;
+}
+// The connection check, step by step, as the admin page runs it.
+async function runCheck(who = admin) {
+  const out = [];
+  for (const step of ["php", "dns", "connect", "key", "minimal", "full"]) { const r = await who.call("POST", "/api/admin/ai/check", { step }); out.push(r); if (!r.ok) break; }
+  return out;
 }
 async function visitor() { const c = new Client(BASE, DATA); await c.refreshCsrf(); c.conv = "gm" + crypto.randomBytes(6).toString("hex"); return c; }
 const chat = (c, message, extra = {}) => c.call("POST", "/api/site/chat", { message, conversation: c.conv, ...extra });
@@ -166,7 +176,12 @@ async function main() {
     const nt = await admin.call("POST", "/api/admin/ai/test", {});
     const two = await calls();
     assert(nt.ok && two.length === 2 && two[0].body.generationConfig.thinkingConfig && !two[1].body.generationConfig.thinkingConfig, "retry without thinking: " + js({ nt, n: two.length }));
-    const on = await setAi({ customModel: "", model: "gemini-3.5-flash-lite", gemini: true });
+    await setAi({ customModel: "", model: "gemini-3.5-flash-lite" });
+    // Gemini turns on only after the connection check passed with this key and model.
+    assert(await status(setAi({ gemini: true })) === 409, "turned on without a connection check");
+    const checked = await runCheck();
+    assert(checked.length === 6 && checked.every((x) => x.ok), "connection check: " + js(checked.map((x) => [x.step, x.ok, x.detail])));
+    const on = await setAi({ gemini: true });
     assert(on.gemini === true && (await admin.call("GET", "/api/admin/ai")).report.blocked === null, "did not turn on");
     assert((await (await visitor()).call("GET", "/api/site")).chatbot.smart === true, "public config not smart");
     const support = await staff("support");
@@ -367,12 +382,14 @@ async function main() {
       assert((await pg.textContent('a[href="#/assistant"]')).trim() === "AI Chatbot", "nav still says Assistant");
       await pg.click('[data-tab="gemini"]');
       await pg.waitForSelector("#f-gem");
-      assert(await pg.$eval("#gm-m", (s) => s.value) === "gemini-3.5-flash-lite" && (await pg.$("[data-ai-test]")), "settings form");
+      assert(await pg.$eval("#gm-m", (s) => s.value) === "gemini-3.5-flash-lite" && (await pg.$("[data-ai-check]")) && await pg.$eval("#gm-ip", (s) => s.value) === "auto", "settings form");
       await pg.selectOption("#gm-m", "gemini-3.8-flash");
       assert(await pg.$eval("#gm-pi", (i) => i.value) === "0.75" && await pg.$eval("#gm-po", (i) => i.value) === "3.75", "Flash prices not filled in");
       await pg.selectOption("#gm-m", "gemini-3.5-flash-lite");
-      await pg.click("[data-ai-test]");
-      await pg.waitForSelector("[data-ai-result] .callout.good", { timeout: 15000 });
+      await pg.click("[data-ai-check]");
+      await pg.waitForSelector("[data-ai-result] .callout.good", { timeout: 30000 });
+      const shown = await pg.$$eval(".ai-step", (li) => li.map((x) => x.className));
+      assert(shown.length === 6 && shown.every((c) => / ok$/.test(c)) && /passed/.test(await pg.textContent("[data-ai-checkline]")) && (await pg.$("[data-ai-copy]")), "check in the page: " + js(shown));
       await pg.fill("#gm-d", "250");
       await pg.click("#f-gem button.btn-dark");
       await pg.waitForFunction(() => document.querySelector(".kpis")?.textContent.includes("of 250 a day"), null, { timeout: 15000 });
@@ -405,6 +422,50 @@ async function main() {
       assert(!(await vp.$(".msg.typing")), "typing dots left behind");
       assert(errors.length === 0, "page errors: " + errors.join(" | "));
     } finally { await br.close(); }
+  });
+
+  await test("GM11 connection check: timings, wrong key, turn-on gate, IPv4 only, retries, clean log", async () => {
+    freshLimits();
+    q(`DELETE FROM rate_limits WHERE "key" LIKE 'aicheck%'`);
+    const steps = await runCheck();
+    const by = Object.fromEntries(steps.map((x) => [x.step, x]));
+    assert(steps.length === 6 && steps.every((x) => x.ok && typeof x.ms === "number" && x.detail), js(steps));
+    assert(by.php.data.curl !== "missing" && by.php.data.tls !== "none" && /Certificate checks are on/.test(by.php.detail), js(by.php));
+    assert(by.dns.data.ipv4.includes("127.0.0.1") && /IPv4: 127\.0\.0\.1: connected in \d+ ms/.test(by.connect.detail), js([by.dns, by.connect]));
+    assert(/accepted the key/.test(by.key.detail) && by.key.data.http === 200 && /answered/.test(by.minimal.detail) && /event search/.test(by.full.detail), js([by.key, by.minimal, by.full]));
+    let rep = (await admin.call("GET", "/api/admin/ai")).report;
+    assert(rep.checkPassed === true && rep.check.ok === true && rep.check.keyFp && !js(rep).includes(KEY), "pass recorded: " + js(rep.check));
+    // A wrong key stops at the key step, says what to do, and clears the pass.
+    await mock("/__mock/config", { key: "another-key" });
+    const k = (await runCheck()).at(-1);
+    assert(k.step === "key" && !k.ok && k.note === "key" && /does not accept the API key/.test(k.detail) && /AI Studio/.test(k.fix) && !k.support, js(k));
+    rep = (await admin.call("GET", "/api/admin/ai")).report;
+    assert(rep.checkPassed === false && rep.check.ok === false && rep.check.step === "key", js(rep.check));
+    await setAi({ gemini: false });
+    assert(await status(setAi({ gemini: true })) === 409, "turned on after a failed check");
+    await mock("/__mock/config", { key: KEY });
+    assert((await runCheck()).every((x) => x.ok), "check after the key was put right");
+    assert((await setAi({ gemini: true })).gemini === true, "did not turn on after the check passed");
+    // IPv4 only is saved and used; anything else is refused.
+    assert((await setAi({ ipMode: "v4" })).ipMode === "v4", "IPv4 only not saved");
+    assert(await status(setAi({ ipMode: "v9" })) === 422, "a bad IP setting was accepted");
+    assert((await runCheck()).every((x) => x.ok), "check over IPv4 only");
+    await setAi({ ipMode: "auto" });
+    // A refused first try is tried again after a short wait, and the visitor gets the answer.
+    await mock("/__mock/reset");
+    const v = await visitor();
+    const t0 = Date.now();
+    const r = await chat(v, "Is this a flaky question?");
+    const cs = await calls();
+    assert(r.source === "ai" && cs.length === 2 && Date.now() - t0 >= 350, "retry: " + js({ source: r.source, n: cs.length, ms: Date.now() - t0 }));
+    // The log keeps the failed try with its timings, and never the key or the question.
+    const { entries } = await admin.call("GET", "/api/admin/ai/log");
+    const failed = entries.filter((e) => e.event === "try_failed" && e.note === "unavailable");
+    assert(failed.length && failed.at(-1).http === 503 && typeof failed.at(-1).totalMs === "number" && entries.some((e) => e.event === "retry_ok"), js(entries.slice(-4)));
+    const raw = fs.readFileSync(path.join(DATA, "logs", "gemini.log"), "utf8");
+    assert(raw.length > 0 && !raw.includes(KEY) && !raw.includes("flaky question"), "the log has the key or the question");
+    const support = await staff("support");
+    assert(await status(support.call("POST", "/api/admin/ai/check", { step: "php" })) === 403 && await status(support.call("GET", "/api/admin/ai/log")) === 403, "support ran the check");
   });
 }
 

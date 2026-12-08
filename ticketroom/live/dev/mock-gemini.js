@@ -32,10 +32,10 @@ const http = require("http");
 
 const PORT = Number(process.argv[2] || 8806);
 let KEY = process.argv[3] || "mock-key";
-let calls = [];
+let calls = [], gets = 0, flaky = 0;
 
 const json = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
-const err = (res, status, message, s) => json(res, status, { error: { code: status, message, status: s } });
+const err = (res, status, message, s, reason) => json(res, status, { error: { code: status, message, status: s, ...(reason ? { details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com" }] } : {}) } });
 const usage = { promptTokenCount: 120, candidatesTokenCount: 24, totalTokenCount: 144 };
 
 function lastUserText(contents) {
@@ -116,6 +116,16 @@ const server = http.createServer((req, res) => {
     if (url.pathname === "/__mock/calls") return json(res, 200, { pid: process.pid, calls });
     if (url.pathname === "/__mock/reset") { calls = []; return json(res, 200, { ok: true }); }
     if (url.pathname === "/__mock/config") { const b = JSON.parse(raw || "{}"); if (b.key) KEY = b.key; return json(res, 200, { ok: true }); }
+    // Model lookup (the connection check): key first, then the model.
+    const g = url.pathname.match(/^\/v1beta\/models\/([^/:]+)$/);
+    if (req.method === "GET" && g) {
+      gets++;
+      if (req.headers["x-goog-api-key"] !== KEY) return err(res, 400, "API key not valid. Please pass a valid API key.", "INVALID_ARGUMENT", "API_KEY_INVALID");
+      const gm = decodeURIComponent(g[1]);
+      if (!/^gemini-/.test(gm)) return err(res, 404, `models/${gm} is not found for API version v1beta`, "NOT_FOUND");
+      return json(res, 200, { name: `models/${gm}`, displayName: gm.replace(/^gemini-/, "Gemini "), inputTokenLimit: 1048576, outputTokenLimit: 65536, supportedGenerationMethods: ["generateContent"] });
+    }
+    if (url.pathname === "/__mock/gets") return json(res, 200, { gets });
     const m = url.pathname.match(/^\/v1beta\/models\/([^/:]+):(generateContent|streamGenerateContent)$/);
     if (req.method !== "POST" || !m) return err(res, 404, "Not found", "NOT_FOUND");
     let body; try { body = JSON.parse(raw); } catch { return err(res, 400, "Invalid JSON payload", "INVALID_ARGUMENT"); }
@@ -128,6 +138,8 @@ const server = http.createServer((req, res) => {
     const q = lastUserText(body.contents || []).toLowerCase();
     if (q.includes("quota")) return err(res, 429, "Resource has been exhausted (e.g. check quota).", "RESOURCE_EXHAUSTED");
     if (q.includes("broken")) return err(res, 500, "Internal error encountered.", "INTERNAL");
+    // Every other try fails: the first is refused, the retry gets an answer.
+    if (q.includes("flaky") && flaky++ % 2 === 0) return err(res, 503, "The model is overloaded. Please try again later.", "UNAVAILABLE");
     if (q.includes("slow")) await new Promise((r) => setTimeout(r, 8000));
     const d = decide(body);
     const parts = d.parts || [{ text: d.text }];

@@ -34,7 +34,7 @@ function setting_defaults(): array
         // million tokens (Google's price list), for the cost estimate only.
         'ai' => ['gemini' => false, 'stopped' => false, 'stoppedAt' => null, 'stoppedBy' => null, 'model' => AI_DEFAULT_MODEL, 'customModel' => '', 'instructions' => '',
             'features' => array_fill_keys(array_keys(AI_FEATURES), true), 'dailyLimit' => 300, 'monthlyLimit' => 6000, 'maxOutputTokens' => 800, 'timeoutSeconds' => 20, 'stream' => true,
-            'inputCentsPerMillion' => 30, 'outputCentsPerMillion' => 250, 'randPerDollarCents' => 1850, 'retentionDays' => 90],
+            'inputCentsPerMillion' => 30, 'outputCentsPerMillion' => 250, 'randPerDollarCents' => 1850, 'retentionDays' => 90, 'ipMode' => 'auto', 'lastCheck' => null],
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
         // not records and go sooner.
@@ -100,10 +100,16 @@ function setting_clean(string $key, $v): array
                 'features' => R::obj(array_map(fn() => R::bool(), AI_FEATURES)),
                 'dailyLimit' => R::int(['min' => 0, 'max' => 100000]), 'monthlyLimit' => R::int(['min' => 0, 'max' => 3000000]), 'maxOutputTokens' => R::int(['min' => 200, 'max' => 4000]),
                 'timeoutSeconds' => R::int(['min' => 5, 'max' => 60]), 'stream' => R::bool(), 'inputCentsPerMillion' => R::int(['min' => 0, 'max' => 100000]),
-                'outputCentsPerMillion' => R::int(['min' => 0, 'max' => 100000]), 'randPerDollarCents' => R::int(['min' => 100, 'max' => 10000]), 'retentionDays' => R::int(['min' => 7, 'max' => 365])]);
-            // Only the emergency stop buttons change the stop.
+                'outputCentsPerMillion' => R::int(['min' => 0, 'max' => 100000]), 'randPerDollarCents' => R::int(['min' => 100, 'max' => 10000]), 'retentionDays' => R::int(['min' => 7, 'max' => 365]),
+                'ipMode' => R::oneOf(['auto', 'v4'], ['optional' => true, 'fallback' => 'auto'])]);
+            // Only the emergency stop buttons change the stop, and only the connection check records a pass.
             $cur = settings_all(true)['ai'];
-            return $c + ['stopped' => (bool) $cur['stopped'], 'stoppedAt' => $cur['stoppedAt'], 'stoppedBy' => $cur['stoppedBy']];
+            $c['ipMode'] ??= 'auto';
+            $keep = ['stopped' => (bool) $cur['stopped'], 'stoppedAt' => $cur['stoppedAt'], 'stoppedBy' => $cur['stoppedBy'], 'lastCheck' => $cur['lastCheck'] ?? null];
+            // Gemini turns on only after the connection check passed with this key and model.
+            if ($c['gemini'] && empty($cur['gemini']) && !ai_check_passed($c + $keep))
+                throw conflict('Run the connection check first (Gemini settings). Gemini can be turned on once it passes with the saved key and this model.', 'check_needed');
+            return $c + $keep;
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }
     throw bad('Unknown setting.');

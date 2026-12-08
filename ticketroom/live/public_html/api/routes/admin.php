@@ -1097,6 +1097,20 @@ route('POST', '/api/admin/ai/test', function () {
     audit('ai.connection_tested', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'ai', 'details' => ['ok' => $r['ok'], 'model' => ai_model()]]);
     return $r;
 });
+// The connection check, one step per request (see ai_check), and its log.
+route('POST', '/api/admin/ai/check', function () {
+    $u = adm_admin();
+    limit('aicheck', 60, 600, $u['id']);
+    $b = check(body(), ['step' => R::oneOf(AI_CHECK_STEPS)]);
+    @set_time_limit(AI_CHECK_SECONDS * 2 + 30);
+    $r = ai_check($b['step'], $u);
+    if ($b['step'] === 'full' || !$r['ok']) audit('ai.connection_checked', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'ai', 'details' => ['step' => $b['step'], 'ok' => $r['ok'], 'note' => $r['note'] ?? null, 'model' => ai_model()]]);
+    return $r;
+});
+route('GET', '/api/admin/ai/log', function () {
+    adm_admin();
+    return ['entries' => ai_log_tail(30)];
+});
 // Any admin or support person can stop every AI answer at once; only an admin turns it back on.
 function adm_ai_stop(array $u, bool $stop): array
 {

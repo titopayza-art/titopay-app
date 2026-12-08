@@ -1789,3 +1789,16 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .bp-photo { cursor: pointer; }
 @media (max-width: 1100px) { .brand-picks { grid-template-columns: repeat(3, minmax(0, 1fr)); } .brand-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .brand-picks { grid-template-columns: 1fr 1fr; } .brand-grid { grid-template-columns: 1fr; } }
+
+/* AI Chatbot: connection check */
+.ai-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ai-step { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; }
+.ai-step .ai-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line, #D8DEE9); color: #fff; margin-top: 1px; }
+.ai-step.ok .ai-dot { background: #1E7A4C; border-color: #1E7A4C; }
+.ai-step.bad .ai-dot { background: #B42318; border-color: #B42318; }
+.ai-step.run .ai-dot { border-color: #F2A93B; border-top-color: transparent; animation: ai-spin .8s linear infinite; }
+.ai-step.wait { opacity: .55; }
+.ai-step .small { overflow-wrap: anywhere; }
+.ai-check textarea { font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-step.run .ai-dot { animation: none; border-top-color: #F2A93B; } }
