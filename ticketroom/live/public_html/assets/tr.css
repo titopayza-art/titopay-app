@@ -1777,3 +1777,15 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 @media (min-width: 900px) { .ai-feats { grid-template-columns: 1fr 1fr; } }
 .ai-fs { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .ai-fs > legend { padding: 0; margin-bottom: 8px; }
+/* TicketRoom posters (Social posts) */
+.brand-entry { border-color: var(--amber-500); }
+.social-sect { font-size: 1.05rem; margin: 24px 0 10px; }
+.brand-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.brand-pick { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px 14px; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.brand-pick:hover { border-color: var(--amber-500); }
+.brand-pick[aria-checked="true"] { border-color: var(--navy-900); background: var(--navy-900); color: #fff; }
+.brand-pick[aria-checked="true"] .muted { color: #C8D4EA; }
+.brand-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bp-photo { cursor: pointer; }
+@media (max-width: 1100px) { .brand-picks { grid-template-columns: repeat(3, minmax(0, 1fr)); } .brand-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { .brand-picks { grid-template-columns: 1fr 1fr; } .brand-grid { grid-template-columns: 1fr; } }

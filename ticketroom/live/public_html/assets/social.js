@@ -59,9 +59,10 @@ function background(g, W, H) {
   const lg = g.createLinearGradient(0, 0, W, H);
   lg.addColorStop(0, "#10265A"); lg.addColorStop(0.55, NAVY); lg.addColorStop(1, DEEP);
   g.fillStyle = lg; g.fillRect(0, 0, W, H);
-  g.strokeStyle = "rgba(255,255,255,0.035)"; g.lineWidth = 1;
-  for (let x = 54; x < W; x += 54) { g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); g.stroke(); }
-  for (let y = 54; y < H; y += 54) { g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); g.stroke(); }
+  const step = Math.round(54 * W / 1080);
+  g.strokeStyle = "rgba(255,255,255,0.035)"; g.lineWidth = Math.max(1, Math.round(W / 1080));
+  for (let x = step; x < W; x += step) { g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); g.stroke(); }
+  for (let y = step; y < H; y += step) { g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); g.stroke(); }
   const glow = g.createRadialGradient(W * 0.88, H * 0.42, 0, W * 0.88, H * 0.42, W * 0.75);
   glow.addColorStop(0, "rgba(242,169,59,0.16)"); glow.addColorStop(1, "rgba(242,169,59,0)");
   g.fillStyle = glow; g.fillRect(0, 0, W, H);
@@ -112,24 +113,25 @@ function posterCard(g, img, x, y, w, h, title) {
 }
 // The ticket at the bottom: price on the left, a tear line, the QR code.
 function ticketStrip(g, d, x, y, w, h, bg) {
-  g.save(); g.shadowColor = "rgba(0,0,0,0.35)"; g.shadowBlur = 50; g.shadowOffsetY = 18;
-  g.fillStyle = WHITE; rr(g, x, y, w, h, 30); g.fill(); g.restore();
-  const qrBox = d.qr ? h - 44 : 0, tear = x + w - qrBox - 66;
+  const k = d.scale || 1; // TicketRoom print posters are drawn larger
+  g.save(); g.shadowColor = "rgba(0,0,0,0.35)"; g.shadowBlur = 50 * k; g.shadowOffsetY = 18 * k;
+  g.fillStyle = WHITE; rr(g, x, y, w, h, 30 * k); g.fill(); g.restore();
+  const qrBox = d.qr ? h - 44 * k : 0, tear = x + w - qrBox - 66 * k;
   if (d.qr) {
     // Notches and the dashed tear line before the QR code.
     g.fillStyle = bg; const nr = h * 0.075;
     g.beginPath(); g.arc(tear, y, nr, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(tear, y + h, nr, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "#C3CCDB"; g.lineWidth = 3; g.setLineDash([10, 10]); g.beginPath(); g.moveTo(tear, y + nr + 10); g.lineTo(tear, y + h - nr - 10); g.stroke(); g.setLineDash([]);
-    g.imageSmoothingEnabled = false; g.drawImage(d.qr, x + w - qrBox - 22, y + 22, qrBox, qrBox); g.imageSmoothingEnabled = true;
+    g.strokeStyle = "#C3CCDB"; g.lineWidth = 3 * k; g.setLineDash([10 * k, 10 * k]); g.beginPath(); g.moveTo(tear, y + nr + 10 * k); g.lineTo(tear, y + h - nr - 10 * k); g.stroke(); g.setLineDash([]);
+    g.imageSmoothingEnabled = false; g.drawImage(d.qr, x + w - qrBox - 22 * k, y + 22 * k, qrBox, qrBox); g.imageSmoothingEnabled = true;
   }
-  const lx = x + 46, inner = (d.qr ? tear - 30 : x + w - 46) - lx;
+  const lx = x + 46 * k, inner = (d.qr ? tear - 30 * k : x + w - 46 * k) - lx;
   g.textBaseline = "alphabetic";
-  const label = d.free ? "ENTRY" : d.soldOut || d.hidePrice ? "TICKETS" : "TICKETS FROM";
-  const big = d.free ? "Free" : d.soldOut ? "Sold out" : d.hidePrice ? "On sale now" : d.priceText;
+  const label = d.stripLabel || (d.free ? "ENTRY" : d.soldOut || d.hidePrice ? "TICKETS" : "TICKETS FROM");
+  const big = d.stripBig || (d.free ? "Free" : d.soldOut ? "Sold out" : d.hidePrice ? "On sale now" : d.priceText);
   const ls = h * 0.085;
   g.font = font(900, ls); track(g, ls * 0.22); g.fillStyle = AMBER_DARK; g.fillText(label, lx, y + h * 0.3);
-  const f = fit(g, big, { weight: 900, size: h * 0.38, min: h * 0.2, maxW: inner, maxLines: 1, spacing: -0.03 });
-  g.font = font(900, f.size); track(g, -0.03 * f.size); g.fillStyle = NAVY; g.fillText(f.lines[0], lx - 3, y + h * 0.3 + f.size * 0.98);
+  const f = fit(g, big, { weight: 900, size: h * 0.38, min: h * 0.16, maxW: inner, maxLines: 1, spacing: -0.03 });
+  g.font = font(900, f.size); track(g, -0.03 * f.size); g.fillStyle = NAVY; g.fillText(f.lines[0], lx - 3 * k, y + h * 0.3 + f.size * 0.98);
   const us = h * 0.085;
   const u = fit(g, d.cta, { weight: 800, size: us, min: us * 0.7, maxW: inner, maxLines: 1 });
   g.font = font(800, u.size); track(g, 0); g.fillStyle = MUTED; g.fillText(u.lines[0], lx, y + h - h * 0.13);
@@ -200,11 +202,226 @@ const whenText = (iso) => {
 };
 const randText = (c) => `R${(c / 100).toLocaleString("en-ZA", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }).replace(/,/g, " ")}`;
 
+
+// ---------------------------------------------------------------- TicketRoom posters
+// General posters that market TicketRoom itself (not one event), in the same
+// design, for social media and print. Only facts that are true for everyone:
+// no prices, fees or rates. A photo added here stays in the browser.
+const BRAND_FORMATS = [...FORMATS, { key: "a4", name: "Print poster", size: "A4 · 2480 × 3508", w: 2480, h: 3508, hint: "Print at A4 or A3 (300 dpi)" }];
+const BRAND_LINKS = [["/", "Events (home page)"], ["/sell", "Sell tickets (for organisers)"], ["/help", "Help"]];
+const BRAND = [
+  { key: "discover", name: "Find events", who: "Ticket buyers", path: "/", art: "tickets", ticketWord: "ADMIT ONE",
+    tag: "Your next night out", title: "Find your next event", sub: "Concerts, comedy, festivals, sport and more across South Africa. Book in a minute and your ticket lands on your phone.",
+    list: [], stripLabel: "FIND EVENTS AT", note: "Scan the code to see what's on", tags: "#TicketRoom #SouthAfrica #Events #WhatsOn" },
+  { key: "how", name: "How it works", who: "Ticket buyers", path: "/", art: "steps", ticketWord: "ADMIT ONE",
+    tag: "How it works", title: "Your ticket in three steps", sub: "",
+    list: ["Pick your event", "Book in a minute", "Show the QR code on your phone at the door"], stripLabel: "GET TICKETS AT", note: "Scan the code to find an event", tags: "#TicketRoom #SouthAfrica #Events" },
+  { key: "sell", name: "Sell with TicketRoom", who: "Event organisers", path: "/sell", art: "checks", ticketWord: "ADMIT ONE",
+    tag: "For event organisers", title: "Selling tickets? List your event on TicketRoom", sub: "",
+    list: ["Your event page, ready in minutes", "QR tickets emailed to every buyer", "Scan tickets at the door with any phone", "Sales and check-ins, live"],
+    stripLabel: "START SELLING AT", note: "Scan the code to list your event", tags: "#TicketRoom #EventOrganisers #SouthAfrica" },
+  { key: "free", name: "Free events", who: "Event organisers", path: "/sell", art: "tickets", ticketWord: "FREE ENTRY", ticketBig: "Free",
+    tag: "Free to list", title: "Hosting a free event? List it for free", sub: "Bookings, QR tickets and door scanning at no cost to you or your guests.",
+    list: [], stripLabel: "LIST YOUR EVENT AT", note: "Scan the code to get started", tags: "#TicketRoom #FreeEvents #SouthAfrica" },
+  { key: "own", name: "Your own message", who: "Anyone", path: "/", art: "tickets", ticketWord: "ADMIT ONE",
+    tag: "", title: "Your headline here", sub: "A line or two about your news or offer.", list: [], stripLabel: "FIND OUT MORE AT", note: "Scan the code to open TicketRoom", tags: "#TicketRoom #SouthAfrica" },
+];
+
+// The ticket illustration: three tickets fanned out, the front one with the QR code.
+function ticketShape(g, w, h, tearAt) {
+  const r = h * 0.12, nr = h * 0.1, tx = -w / 2 + w * tearAt;
+  g.beginPath();
+  g.moveTo(-w / 2 + r, -h / 2); g.lineTo(tx - nr, -h / 2); g.arc(tx, -h / 2, nr, Math.PI, 0, true); g.lineTo(w / 2 - r, -h / 2);
+  g.arcTo(w / 2, -h / 2, w / 2, -h / 2 + r, r); g.lineTo(w / 2, h / 2 - r); g.arcTo(w / 2, h / 2, w / 2 - r, h / 2, r);
+  g.lineTo(tx + nr, h / 2); g.arc(tx, h / 2, nr, 0, Math.PI, true); g.lineTo(-w / 2 + r, h / 2);
+  g.arcTo(-w / 2, h / 2, -w / 2, h / 2 - r, r); g.lineTo(-w / 2, -h / 2 + r); g.arcTo(-w / 2, -h / 2, -w / 2 + r, -h / 2, r); g.closePath();
+}
+function ticketsArt(g, x, y, w, h, d) {
+  const tw = Math.min(w * 0.8, h * 1.7), th = tw * 0.5, cx = x + w / 2, cy = y + h / 2, tear = 0.68;
+  const one = (dx, dy, deg, paint) => { g.save(); g.translate(cx + dx * tw, cy + dy * th); g.rotate(deg * Math.PI / 180); paint(); g.restore(); };
+  one(-0.1, -0.12, -11, () => { const ag = g.createLinearGradient(-tw / 2, -th / 2, tw / 2, th / 2); ag.addColorStop(0, "#F6B955"); ag.addColorStop(1, "#C98118"); g.fillStyle = ag; ticketShape(g, tw, th, tear); g.fill(); });
+  one(0.09, 0.04, 7, () => { g.fillStyle = "#1B3770"; ticketShape(g, tw, th, tear); g.fill(); g.strokeStyle = "rgba(255,255,255,0.14)"; g.lineWidth = th * 0.012; g.stroke(); });
+  one(0, 0.02, -3, () => {
+    g.save(); g.shadowColor = "rgba(0,0,0,0.4)"; g.shadowBlur = th * 0.22; g.shadowOffsetY = th * 0.08; g.fillStyle = WHITE; ticketShape(g, tw, th, tear); g.fill(); g.restore();
+    const tx = -tw / 2 + tw * tear, lx = -tw / 2 + tw * 0.08, inner = tx - lx - tw * 0.06;
+    g.strokeStyle = "#C3CCDB"; g.lineWidth = th * 0.014; g.setLineDash([th * 0.05, th * 0.05]); g.beginPath(); g.moveTo(tx, -th / 2 + th * 0.14); g.lineTo(tx, th / 2 - th * 0.14); g.stroke(); g.setLineDash([]);
+    const ls = th * 0.085; g.textBaseline = "alphabetic";
+    g.font = font(900, ls); track(g, ls * 0.22); g.fillStyle = AMBER_DARK; g.fillText(d.ticketWord, lx, -th / 2 + th * 0.26); track(g, 0);
+    if (d.ticketBig) {
+      const f = fit(g, d.ticketBig, { weight: 900, size: th * 0.36, min: th * 0.2, maxW: inner, maxLines: 1, spacing: -0.03 });
+      g.font = font(900, f.size); track(g, -0.03 * f.size); g.fillStyle = NAVY; g.fillText(f.lines[0], lx - 2, -th / 2 + th * 0.26 + f.size * 1.05); track(g, 0);
+    } else {
+      // Lines standing in for the event name, date and venue.
+      [[0.62, 0.1, NAVY], [0.86, 0.06, "#C3CCDB"], [0.55, 0.06, "#C3CCDB"]].forEach(([len, bh, c], i) => {
+        g.fillStyle = c; rr(g, lx, -th / 2 + th * (0.38 + i * 0.15), inner * len, th * bh, th * bh / 2); g.fill();
+      });
+    }
+    g.fillStyle = AMBER; rr(g, lx, th / 2 - th * 0.2, inner * 0.34, th * 0.08, th * 0.04); g.fill();
+    const q = Math.min(tw * (1 - tear) - tw * 0.1, th * 0.62), qx = tx + (tw / 2 - tx - q) / 2, qy = -q / 2;
+    if (d.qr) { g.imageSmoothingEnabled = false; g.drawImage(d.qr, qx, qy, q, q); g.imageSmoothingEnabled = true; }
+    else { g.strokeStyle = NAVY; g.lineWidth = th * 0.02; rr(g, qx, qy, q, q, q * 0.1); g.stroke(); }
+  });
+}
+// Numbered steps or ticked points, in amber circles.
+function listArt(g, items, kind, x, y, w, size) {
+  const c = size * 1.55, rowH = size * 2.05, gap = size * 0.7;
+  items.forEach((text, i) => {
+    const cy = y + i * rowH + c / 2;
+    g.fillStyle = AMBER; g.beginPath(); g.arc(x + c / 2, cy, c / 2, 0, Math.PI * 2); g.fill();
+    if (kind === "steps") {
+      g.font = font(900, size * 0.9); track(g, 0); g.fillStyle = NAVY; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(i + 1), x + c / 2, cy + size * 0.04); g.textAlign = "left";
+    } else {
+      g.strokeStyle = NAVY; g.lineWidth = size * 0.16; g.lineCap = "round"; g.lineJoin = "round";
+      g.beginPath(); g.moveTo(x + c * 0.3, cy + c * 0.02); g.lineTo(x + c * 0.45, cy + c * 0.17); g.lineTo(x + c * 0.72, cy - c * 0.16); g.stroke(); g.lineCap = "butt";
+    }
+    const f = fit(g, text, { weight: 800, size, min: size * 0.7, maxW: w - c - gap, maxLines: 1 });
+    g.font = font(800, f.size); g.fillStyle = WHITE; g.textBaseline = "middle"; g.fillText(f.lines[0], x + c + gap, cy + size * 0.04);
+  });
+  return items.length ? items.length * rowH - (rowH - c) : 0;
+}
+function drawBrand(canvas, fmt, d) {
+  const W = fmt.w, H = fmt.h, u = W / 1080, g = canvas.getContext("2d");
+  canvas.width = W; canvas.height = H;
+  background(g, W, H);
+  const story = fmt.key === "story", square = fmt.key === "square", print = fmt.key === "a4";
+  const P = (story ? 84 : square ? 64 : print ? 96 : 72) * u;
+  const top = (story ? 150 : square ? 56 : print ? 110 : 64) * u, logoH = (story ? 62 : square ? 48 : 58) * u;
+  logo(g, P, top, logoH);
+  g.font = font(800, (story ? 30 : square ? 25 : 27) * u); track(g, 0); g.textBaseline = "middle"; g.fillStyle = SOFT; g.textAlign = "right";
+  g.fillText(d.host || "ticketroom.co.za", W - P, top + logoH / 2); g.textAlign = "left";
+  const pw = W - P * 2;
+  const stripH = (story ? 250 : square ? 164 : print ? 250 : 206) * u, bottom = (story ? 260 : square ? 56 : print ? 130 : 64) * u;
+  const startY = top + logoH + (story ? 70 : square ? 40 : 56) * u, endY = H - bottom - stripH - (story ? 64 : square ? 30 : 44) * u;
+  const tagSize = (story ? 26 : square ? 18 : 22) * u, tagH = d.tag ? tagSize * 2.3 : 0, tagGap = (story ? 30 : square ? 16 : 24) * u;
+  const listSize = (story ? 40 : square ? 28 : print ? 38 : 34) * u, list = d.list.slice(0, 4);
+  const listH = list.length ? list.length * listSize * 2.05 - listSize * 0.5 : 0, listGap = list.length ? (square ? 26 : 40) * u : 0;
+  const subSize = (story ? 36 : square ? 25 : print ? 34 : 31) * u, artGap = (story ? 64 : square ? 30 : 50) * u;
+  let t, s, artH = 0, used = 0;
+  for (let cap = (story ? 132 : square ? 78 : print ? 120 : 104); ; cap -= 4) {
+    t = fit(g, d.title, { weight: 900, size: cap * u, min: Math.min(cap, story ? 64 : 44) * u, maxW: pw, maxLines: 3, spacing: -0.035 });
+    s = d.sub ? fit(g, d.sub, { weight: 500, size: subSize, min: subSize * 0.8, maxW: pw, maxLines: square ? 2 : 3 }) : null;
+    const textH = tagH + (d.tag ? tagGap : 0) + t.lines.length * t.size + (s ? subSize * 0.7 + s.lines.length * s.size * 1.32 : 0) + listGap + listH;
+    artH = endY - startY - textH - artGap;
+    used = textH;
+    if (artH >= pw * 0.34 || cap <= 48) break;
+  }
+  // Too little room for the picture (square posts with points): leave it out.
+  const showArt = artH >= pw * (square ? 0.3 : 0.26);
+  artH = showArt ? Math.min(artH, pw * (print ? 1.0 : 0.82)) : 0;
+  const spare = Math.max(0, endY - startY - used - (showArt ? artH + artGap : 0));
+  let y = startY + spare * (story || !showArt ? 0.5 : 0.35);
+  if (showArt) {
+    if (d.img) posterCard(g, d.img, P, y, pw, artH, d.title);
+    else ticketsArt(g, P, y, pw, artH, d);
+    y += artH + artGap;
+  }
+  if (d.tag) { pill(g, d.tag, P, y, tagSize); y += tagH + tagGap; }
+  g.fillStyle = WHITE; g.textBaseline = "alphabetic"; g.font = font(900, t.size); track(g, -0.035 * t.size);
+  t.lines.forEach((l, i) => g.fillText(l, P - 4 * u, y + t.size * 0.82 + i * t.size));
+  y += t.lines.length * t.size;
+  if (s) {
+    y += subSize * 0.7;
+    g.font = font(500, s.size); track(g, 0); g.fillStyle = SOFT;
+    s.lines.forEach((l, i) => g.fillText(l, P, y + s.size * 0.95 + i * s.size * 1.32));
+    y += s.lines.length * s.size * 1.32;
+  }
+  if (list.length) { y += listGap; listArt(g, list, d.art === "steps" ? "steps" : "checks", P, y, pw, listSize); }
+  ticketStrip(g, { ...d, scale: u, hidePrice: true }, P, H - bottom - stripH, pw, stripH, DEEP);
+  if (story) {
+    g.font = font(800, 28 * u); track(g, 28 * u * 0.2); g.textAlign = "center"; g.fillStyle = SOFT; g.textBaseline = "middle";
+    g.fillText("SCAN THE CODE OR TAP THE LINK", W / 2, H - bottom + Math.min(110 * u, bottom / 2)); g.textAlign = "left"; track(g, 0);
+  }
+}
+
+async function brandStudio(main, head) {
+  await loadFonts();
+  const pick = () => BRAND.find((b) => b.key === sessionStorage.getItem("adm_brand")) || BRAND[0];
+  let tpl = pick(), photo = null, qrCache = {};
+  const state = {};
+  const reset = () => Object.assign(state, { tag: tpl.tag, title: tpl.title, sub: tpl.sub, list: [...tpl.list], path: tpl.path, showQr: true });
+  reset();
+  const url = () => location.origin + (state.path === "/" ? "" : state.path);
+  const shortUrl = () => url().replace(/^https?:\/\//, "");
+  const qrFor = async (link) => qrCache[link] ||= await post("/api/admin/qr", { text: link, dark: "#0B1D3F", light: "#FFFFFF" })
+    .then((r) => loadImage(URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })))).catch(() => null);
+  const caption = () => {
+    const pts = state.list.filter(Boolean);
+    return [state.title, state.sub, pts.length ? pts.map((p, i) => (tpl.art === "steps" ? `${i + 1}. ` : "• ") + p).join("\n") : "", shortUrl(), tpl.tags]
+      .filter((x) => x && String(x).trim()).join("\n\n");
+  };
+
+  render(main, html`${head("TicketRoom posters", "Posters that market TicketRoom itself, for social media and print, in TicketRoom's design. Pick a template, change the words if you like, and download.", html`<a class="btn btn-ghost" href="#/social">Event posts</a><button class="btn btn-primary" data-all>Download all</button>`)}
+    <div class="brand-picks" role="radiogroup" aria-label="Template">${BRAND.map((b) => html`<button class="brand-pick" role="radio" data-t="${b.key}" aria-checked="${b.key === tpl.key}"><strong>${b.name}</strong><span class="tiny muted">${b.who}</span></button>`)}</div>
+    <section class="card stack social-controls mt" id="bp-form"></section>
+    <div class="social-grid brand-grid mt">${BRAND_FORMATS.map((f) => html`<figure class="card social-card" data-fmt="${f.key}">
+      <canvas class="social-canvas social-${f.key}" aria-label="${f.name} preview"></canvas>
+      <figcaption class="row between"><span><strong>${f.name}</strong> <span class="small muted">${f.size}</span><br><span class="tiny muted">${f.hint}</span></span>
+        <button class="btn btn-dark btn-sm" data-dl="${f.key}">Download PNG</button></figcaption></figure>`)}</div>
+    <section class="card stack mt"><div class="card-title"><h3 class="mb-0">Caption</h3><button class="btn btn-ghost btn-sm" data-copy>Copy</button></div>
+      <textarea id="bp-caption" rows="7"></textarea><p class="tiny muted mb-0">Edit before you post.</p></section>`);
+
+  let queued = false;
+  const paint = async () => {
+    const qr = state.showQr ? await qrFor(url()) : null;
+    const d = { ...state, list: state.list.filter(Boolean), art: tpl.art, ticketWord: tpl.ticketWord, ticketBig: tpl.ticketBig, img: photo, qr, stripLabel: tpl.stripLabel, stripBig: shortUrl(), host: location.host, cta: tpl.note };
+    BRAND_FORMATS.forEach((f) => drawBrand($(`[data-fmt="${f.key}"] canvas`, main), f, d));
+    $("#bp-caption").value = caption();
+  };
+  const repaint = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; paint(); }); };
+  const form = () => {
+    render($("#bp-form", main), html`<div class="grid-3">
+        <div class="field"><label for="bp-tag">Label</label><input id="bp-tag" maxlength="26" value="${state.tag}" placeholder="No label"><span class="hint">The amber tag. Leave it empty for none.</span></div>
+        <div class="field"><label for="bp-title">Headline</label><input id="bp-title" maxlength="80" value="${state.title}"><span class="hint">Shorter reads bigger.</span></div>
+        <div class="field"><label for="bp-link">Link and QR code</label><select id="bp-link">${BRAND_LINKS.map(([p, l]) => html`<option value="${p}" ${raw(p === state.path ? "selected" : "")}>${l}</option>`)}</select></div></div>
+      <div class="grid-2">
+        <div class="field"><label for="bp-sub">Text <span class="muted">(optional)</span></label><textarea id="bp-sub" rows="4" maxlength="200">${state.sub}</textarea></div>
+        <div class="field"><label for="bp-list">${tpl.art === "steps" ? "Steps" : "Points"}, one per line <span class="muted">(optional, up to 4)</span></label><textarea id="bp-list" rows="4" maxlength="240">${state.list.join("\n")}</textarea></div></div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="bp-qr" ${raw(state.showQr ? "checked" : "")}><span>Show the QR code</span></label>
+        <label class="btn btn-ghost btn-sm bp-photo">${photo ? "Change photo" : "Add your own photo"}<input type="file" id="bp-photo" accept="image/png,image/jpeg,image/webp" hidden></label>
+        ${photo ? html`<button class="btn-link" data-nophoto>Use the ticket picture</button>` : ""}
+        <button class="btn-link" data-reset>Back to the template's words</button></div>
+      <p class="tiny muted mb-0">A photo you add stays on this computer; it is not uploaded. Keep the words factual: no prices or fees on these posters.</p>`);
+    const on = (id, ev, fn) => $(id, main).addEventListener(ev, fn);
+    on("#bp-tag", "input", (e) => { state.tag = e.target.value.trim(); repaint(); });
+    on("#bp-title", "input", (e) => { state.title = e.target.value.trim() || tpl.title; repaint(); });
+    on("#bp-sub", "input", (e) => { state.sub = e.target.value.trim(); repaint(); });
+    on("#bp-list", "input", (e) => { state.list = e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 4); repaint(); });
+    on("#bp-link", "change", (e) => { state.path = e.target.value; repaint(); });
+    on("#bp-qr", "change", (e) => { state.showQr = e.target.checked; repaint(); });
+    on("#bp-photo", "change", async (e) => {
+      const file = e.target.files?.[0]; if (!file) return;
+      const img = await loadImage(URL.createObjectURL(file));
+      if (!img) { toast("That image could not be opened. Try a JPG or PNG.", "bad"); return; }
+      photo = img; form(); repaint();
+    });
+    $("[data-nophoto]", main)?.addEventListener("click", () => { photo = null; form(); repaint(); });
+    $("[data-reset]", main).addEventListener("click", () => { reset(); form(); repaint(); });
+  };
+  form(); await paint();
+
+  $$("[data-t]", main).forEach((b) => b.addEventListener("click", () => {
+    sessionStorage.setItem("adm_brand", b.dataset.t); tpl = pick(); reset();
+    $$("[data-t]", main).forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    form(); repaint();
+  }));
+  const save = (key) => new Promise((ok) => $(`[data-fmt="${key}"] canvas`, main).toBlob((blob) => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `ticketroom-${tpl.key}-${key}.png`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); ok();
+  }, "image/png"));
+  $$("[data-dl]", main).forEach((b) => b.addEventListener("click", () => save(b.dataset.dl)));
+  $("[data-all]", main).addEventListener("click", async () => { for (const f of BRAND_FORMATS) { await save(f.key); await new Promise((r) => setTimeout(r, 350)); } toast("Four posters downloaded.", "good"); });
+  $("[data-copy]", main).addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#bp-caption").value); toast("Caption copied.", "good"); } catch { $("#bp-caption").select(); } });
+}
+
 export async function socialStudio(main, { id, head }) {
+  if (id === "ticketroom") return brandStudio(main, head);
   if (!id) {
     const { events } = await get("/api/admin/events?status=published");
     const upcoming = events.filter((e) => Date.parse(e.starts_at) > Date.now() - 86400000).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
     render(main, html`${head("Social posts", "Pick an event to make posts for Instagram, Facebook, X, WhatsApp and TikTok in TicketRoom's design, ready to download.")}
+      <a class="card flat row between social-pick brand-entry" href="#/social/ticketroom"><span><strong>TicketRoom posters</strong><br><span class="small muted">Market TicketRoom itself: find events, how it works, sell with TicketRoom, free events, or your own message. Social sizes and an A4 print poster.</span></span><span class="btn btn-primary btn-sm">Make posters</span></a>
+      <h2 class="social-sect">Event posts</h2>
       ${upcoming.length ? html`<div class="stack">${upcoming.map((e) => html`<a class="card flat row between social-pick" href="#/social/${e.id}"><span><strong>${e.title}</strong><br><span class="small muted">${new Date(e.starts_at).toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: TZ })} · ${e.city || ""} · ${e.organiser_name}</span></span><span class="btn btn-ghost btn-sm">Make posts</span></a>`)}</div>`
         : empty("No upcoming published events yet.")}`);
     return;

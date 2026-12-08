@@ -1,9 +1,12 @@
-// Social posts in the admin portal, SO1-SO3:
+// Social posts in the admin portal, SO1-SO4:
 //   SO1 the event's details for posts: the link, the lowest price on sale,
 //       free and sold-out events; staff only
 //   SO2 the page draws the three posts and each downloads as a PNG at its
 //       full size (1080 × 1350, 1080 × 1920, 1080 × 1080), with no errors
 //   SO3 the caption has the title, the link and no long dashes
+//   SO4 TicketRoom's own posters: every template draws, the four sizes
+//       download (1080 × 1350, 1080 × 1920, 1080 × 1080, A4 2480 × 3508),
+//       the link follows the choice, and no prices, long dashes or "!"
 //
 //   node tests/social.js <dir from serve.sh> [port]
 const path = require("path");
@@ -65,6 +68,46 @@ const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
     await test("SO3 the caption has the title and link, and no long dashes", async () => {
       const text = await page.inputValue("#sp-caption");
       assert(text.includes(SEED.events.paid.title || "") && text.includes(`/events/${SEED.events.paid.slug}`) && !/[–—]/.test(text), text);
+    });
+
+    await test("SO4 TicketRoom posters: templates, four sizes, link, clean words", async () => {
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+      await page.goto(`${BASE}/admin#/social`);
+      await page.click('a[href="#/social/ticketroom"]');
+      await page.waitForSelector(".brand-pick[data-t=sell]", { timeout: 15000 });
+      const picks = await page.$$eval(".brand-pick", (els) => els.map((e) => e.dataset.t));
+      assert(picks.length >= 5, js(picks));
+      const clean = (t, where) => assert(!/[–—!]|R\s?\d/.test(t), `${where}: ${t}`);
+      for (const t of picks) {
+        await page.click(`.brand-pick[data-t=${t}]`);
+        await page.waitForFunction((k) => document.querySelector(`.brand-pick[data-t=${k}]`).getAttribute("aria-checked") === "true", t);
+        await page.waitForTimeout(150);
+        const cap = await page.inputValue("#bp-caption");
+        clean(cap, t);
+        clean([await page.inputValue("#bp-tag"), await page.inputValue("#bp-title"), await page.inputValue("#bp-sub"), await page.inputValue("#bp-list")].join(" "), t);
+        // Each preview has drawn something (not a blank canvas).
+        const drawn = await page.$$eval("[data-fmt] canvas", (cs) => cs.map((c) => c.width > 0 && c.toDataURL().length > 20000));
+        assert(drawn.length === 4 && drawn.every(Boolean), `${t}: ${js(drawn)}`);
+      }
+      // The organiser template links to the selling page; downloads come out at full size.
+      await page.click(".brand-pick[data-t=sell]");
+      await page.waitForTimeout(200);
+      assert(await page.inputValue("#bp-link") === "/sell" && (await page.inputValue("#bp-caption")).includes("/sell"), "sell link");
+      const want = { feed: [1080, 1350], story: [1080, 1920], square: [1080, 1080], a4: [2480, 3508] };
+      for (const [k, size] of Object.entries(want)) {
+        const [dl] = await Promise.all([page.waitForEvent("download"), page.click(`[data-dl=${k}]`)]);
+        assert(dl.suggestedFilename() === `ticketroom-sell-${k}.png`, dl.suggestedFilename());
+        const buf = require("fs").readFileSync(await dl.path());
+        assert(js(pngSize(buf)) === js(size) && buf.length > 50000, `${k}: ${js(pngSize(buf))}, ${buf.length} bytes`);
+      }
+      // Editing the words redraws; the caption follows.
+      await page.fill("#bp-title", "Book your Friday night");
+      await page.selectOption("#bp-link", "/");
+      await page.waitForTimeout(300);
+      const cap = await page.inputValue("#bp-caption");
+      assert(cap.startsWith("Book your Friday night") && !cap.includes("/sell"), cap);
+      assert(!errors.length, errors.join(" | "));
     });
   } finally { await b.close(); }
 
