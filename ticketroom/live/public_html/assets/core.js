@@ -66,7 +66,9 @@ let configPromise;
 for (const type of ["pageswap", "pagereveal"]) {
   addEventListener(type, (e) => { const t = e.viewTransition; if (t) for (const k of ["ready", "finished", "updateCallbackDone"]) t[k]?.catch?.(() => {}); });
 }
-export const appConfig = () => (configPromise ||= fetch("/api/config", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+// An answer vt.js already asked for, used once.
+const earlyAnswer = (k) => { const e = self.__trEarly, p = e?.[k]; if (p) e[k] = null; return p || null; };
+export const appConfig = () => (configPromise ||= earlyAnswer("config") || fetch("/api/config", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
 export function features() {
   featurePromise ||= appConfig().then((c) => ({ ...ALL_FEATURES, ...(c.features || {}) }));
   return featurePromise;
@@ -578,7 +580,7 @@ export const badge = (status) => {
     // Promote
     posted: "good", ended: "plain",
     // Waitlists and TicketRoom Exchange
-    resold: "info", sold: "good", "paid to you": "good", "up for resale": "warn", "offered to waitlist": "warn", "being paid": "warn", waiting: "warn", offered: "warn", left: "plain", closed: "plain", "ticket offered": "info", manual_pending: "warn" };
+    resold: "info", "handed back": "plain", sold: "good", "paid to you": "good", "up for resale": "warn", "offered to waitlist": "warn", "being paid": "warn", waiting: "warn", offered: "warn", left: "plain", closed: "plain", "ticket offered": "info", manual_pending: "warn" };
   const text = String(status || "").replace(/_/g, " ");
   return html`<span class="badge ${map[status] || ""}">${text.charAt(0).toUpperCase() + text.slice(1)}</span>`;
 };
@@ -966,6 +968,7 @@ export function cookiePreferences() {
 // ---------- site information: banner, hours, assistant, callback ----------
 let sitePromise;
 export const siteInfo = (force = false) => {
+  if (!sitePromise && !force) sitePromise = earlyAnswer("site");
   if (!sitePromise || force) sitePromise = fetch("/api/site", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   return sitePromise;
 };
@@ -1125,7 +1128,11 @@ function chatWidget(s) {
   const KEY = "tr_chat_v1";
   let state; try { state = JSON.parse(store.get(KEY) || "null"); } catch { state = null; }
   if (!state?.conversation) state = { conversation: idem().replace(/[^A-Za-z0-9]/g, "").slice(0, 24), log: [] };
-  const save = () => store.set(KEY, JSON.stringify({ conversation: state.conversation, log: state.log.slice(-30) }));
+  // South Africa's official languages: "auto" answers in the language people write in.
+  const langs = s.chatbot.languages || [];
+  if (!langs.some((l) => l.code === state.lang)) state.lang = "auto";
+  const langOf = () => langs.find((l) => l.code === state.lang);
+  const save = () => store.set(KEY, JSON.stringify({ conversation: state.conversation, lang: state.lang, log: state.log.slice(-30) }));
   const fab = document.createElement("button");
   fab.className = "chat-fab"; fab.setAttribute("aria-label", "Help and support"); fab.setAttribute("aria-expanded", "false"); fab.setAttribute("aria-controls", "chat-panel");
   render(fab, html`${raw(HEADSET_ICON)}<span>Help</span>`);
@@ -1134,7 +1141,7 @@ function chatWidget(s) {
   const smart = !!s.chatbot.smart;
   const starters = smart ? ["What's on this weekend?", "Find comedy shows near me", "Where are my tickets?", "How do refunds work?"]
     : ["Where are my tickets?", "How do I list a free event?", "What are your fees?", "How do refunds work?"];
-  render(panel, html`<header><span class="chat-head">${raw(HEADSET_ICON)}<div><strong>Help and support</strong><span class="tiny" data-status>${hoursText(s.hours)}</span></div></span><button class="icon-btn" data-x aria-label="Close chat">×</button></header>
+  render(panel, html`<header><span class="chat-head">${raw(HEADSET_ICON)}<div><strong>Help and support</strong><span class="tiny" data-status>${hoursText(s.hours)}</span></div></span>${langs.length ? html`<label class="chat-lang" title="The language the assistant answers in"><span class="sr-only">Language</span><select data-lang><option value="auto">Any language</option>${langs.map((l) => html`<option value="${l.code}" ${raw(l.code === state.lang ? "selected" : "")}>${l.name}</option>`)}</select></label>` : ""}<button class="icon-btn" data-x aria-label="Close chat">×</button></header>
     <div class="chat-log" aria-live="polite"></div>
     <div class="chat-starters">${starters.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>
     <form class="chat-form"><label class="sr-only" for="chat-in">Your question</label><input id="chat-in" maxlength="500" autocomplete="off" placeholder="Ask a question…"><button class="btn btn-primary btn-sm">Send</button></form>
@@ -1144,7 +1151,7 @@ function chatWidget(s) {
   const bubble = (m) => {
     const el = document.createElement("div");
     el.className = `msg ${m.role}`;
-    render(el, html`<p>${chatText(m.text)}</p>${m.link ? html`<a class="small" href="${m.link}">Open this page ${svgIcon("arrow", 14)}</a>` : ""}
+    render(el, html`<p${raw(/^[a-z]{2,3}$/.test(m.lang || "") ? ` lang="${m.lang}"` : "")}>${chatText(m.text)}</p>${m.link ? html`<a class="small" href="${m.link}">Open this page ${svgIcon("arrow", 14)}</a>` : ""}
       ${m.cards?.length ? html`<div class="chat-cards">${m.cards.map(chatCard)}</div>` : ""}
       ${m.ticketHelp ? html`<div class="chat-secure"><p class="small mb-0"><strong>Your tickets</strong><br>For your privacy the assistant cannot see orders or tickets. Sign in with the email you used at checkout to see them, each with its QR code. Your confirmation email also has them as a PDF.</p><a class="btn btn-primary btn-sm" href="/account">Open My tickets</a></div>` : ""}
       ${m.callback ? html`<button class="btn btn-dark btn-sm" data-cbq>Request a callback</button>` : ""}
@@ -1163,7 +1170,9 @@ function chatWidget(s) {
   const lastQuestion = () => [...state.log].reverse().find((m) => m.role === "user")?.text || "";
   const draw = () => {
     log.textContent = "";
-    bubble({ role: "assistant", text: s.chatbot.greeting || "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or selling tickets." });
+    const l = langOf();
+    bubble({ role: "assistant", lang: l?.greet ? l.code : "", text: l?.greet || s.chatbot.greeting || "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or selling tickets." });
+    $("#chat-in").placeholder = l?.placeholder || "Ask a question…";
     state.log.forEach(bubble);
     $(".chat-starters", panel).hidden = state.log.length > 0;
   };
@@ -1185,8 +1194,8 @@ function chatWidget(s) {
       render(live, html`<p>${chatText(sofar)}</p>`); log.scrollTop = log.scrollHeight;
     };
     try {
-      const r = await chatAsk({ message: q, conversation: state.conversation, history, stream: smart }, onDelta);
-      const m = { role: "assistant", id: r.id, text: r.text, link: r.link, callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp };
+      const r = await chatAsk({ message: q, conversation: state.conversation, history, stream: smart, ...(langs.length ? { lang: state.lang } : {}) }, onDelta);
+      const m = { role: "assistant", id: r.id, text: r.text, lang: r.lang || "", link: r.link, callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp };
       state.log.push(m); typing.remove(); live?.remove(); bubble(m);
       if (r.hours) $("[data-status]", panel).textContent = hoursText(r.hours);
     } catch (err) {
@@ -1226,6 +1235,7 @@ function chatWidget(s) {
   $("[data-x]", panel).addEventListener("click", () => { toggle(false); fab.focus(); });
   panel.addEventListener("keydown", (e) => { if (e.key === "Escape") { toggle(false); fab.focus(); } });
   $("[data-cb]", panel).addEventListener("click", () => callbackDialog({ source: "chat", message: lastQuestion() }));
+  $("[data-lang]", panel)?.addEventListener("change", (e) => { state.lang = e.target.value; save(); draw(); });
   $$("[data-q]", $(".chat-starters", panel)).forEach((b) => b.addEventListener("click", () => ask(b.dataset.q)));
   $(".chat-form", panel).addEventListener("submit", (e) => { e.preventDefault(); const i = $("#chat-in"); ask(i.value); i.value = ""; });
   window.addEventListener("tr:chat", (e) => { toggle(true); if (e.detail) ask(e.detail); });
@@ -1751,6 +1761,10 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M7 12h10"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  tag: '<path d="M12 3H4a1 1 0 0 0-1 1v8l9 9 9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+  card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
   download: '<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
   facebook: '<path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.6-1.5h1.7V4.9c-.3 0-1.4-.1-2.6-.1-2.6 0-4.4 1.6-4.4 4.5V11H7v3h2.8v8h3.7Z" fill="currentColor" stroke="none"/>',
 };

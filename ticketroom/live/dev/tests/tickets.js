@@ -69,6 +69,12 @@ async function signUp(email, password) {
 }
 async function guest() { const c = new Client(BASE, DATA); await c.refreshCsrf(); return c; }
 const book = (c, ev, body = {}) => c.call("POST", "/api/public/orders", { eventSlug: ev.slug, items: [{ ticketTypeId: ev.ttId, quantity: 1 }], idempotencyKey: uuid(), ...body });
+// Pays a sandbox order the way the practice payment page does.
+async function pay(c, res) {
+  const u = new URL(res.payment.redirectUrl, BASE);
+  await c.call("POST", `/api/public/payments/${u.searchParams.get("p")}/sandbox`, { k: u.searchParams.get("k"), outcome: "paid" });
+}
+const errOf = async (p) => { try { await p; return "allowed"; } catch (e) { return String(e.message || e); } };
 const ticketsOf = (ref) => sql(DATA, "SELECT t.* FROM tickets t JOIN orders o ON o.id = t.order_id WHERE o.reference = ? ORDER BY t.created_at", [ref]);
 let org, cust, admin;
 const scan = (ev, payload, extra = {}) => org.call("POST", "/api/staff/scan", { eventId: ev.id, payload, ...extra });
@@ -349,6 +355,72 @@ $db->prepare('UPDATE ticket_types SET quantity_sold = 6 WHERE id = ?')->execute(
     } finally { sql(DATA, "UPDATE organiser_members SET role = 'owner' WHERE organiser_id = ? AND user_id = ?", [orgId, userId]); }
   });
 
+  // ---------------------------------------------------------------- "Can't go?"
+  await test("T15 can't go, free ticket: handed back, it stops working and the place goes to the waitlist", async () => {
+    const ev = freeEvent({ total: 1 });
+    const o = (await book(cust, ev)).order;
+    const t = ticketsOf(o.reference)[0];
+    await friend.call("POST", `/api/public/events/${ev.slug}/waitlist`, { ticketTypeId: ev.ttId }, 201);
+    const mine = (await cust.call("GET", "/api/me/tickets")).tickets.find((x) => x.id === t.id);
+    assert(mine.cant_go?.release === true && mine.cant_go.refund === false, `options: ${JSON.stringify(mine.cant_go)}`);
+    let msg = await errOf(friend.call("POST", `/api/me/tickets/${t.id}/release`));
+    assert(/404|not found/i.test(msg), `someone else handing it back: ${msg.slice(0, 160)}`);
+    await cust.call("POST", `/api/me/tickets/${t.id}/release`);
+    const after = one("SELECT status, revoked_reason FROM tickets WHERE id = ?", [t.id]);
+    assert(after.status === "revoked" && after.revoked_reason === "released", `ticket: ${JSON.stringify(after)}`);
+    const tt = one("SELECT quantity_sold, quantity_held FROM ticket_types WHERE id = ?", [ev.ttId]);
+    assert(Number(tt.quantity_sold) === 0 && Number(tt.quantity_held) === 1, `place not passed on: ${JSON.stringify(tt)}`);
+    const w = one("SELECT status FROM waitlist_entries WHERE ticket_type_id = ? ORDER BY created_at LIMIT 1", [ev.ttId]);
+    assert(w?.status === "offered", `waitlist: ${w?.status}`);
+    outbox(DATA, SEED.customer.email, /handed back/);
+    const r = await scan(ev, t.code);
+    assert(r.outcome !== "admitted", `scan after handing back: ${r.outcome}`);
+    msg = await errOf(cust.call("POST", `/api/me/tickets/${t.id}/release`));
+    assert(/ticket_not_valid/.test(msg), `second time: ${msg.slice(0, 160)}`);
+  });
+
+  await test("T16 can't go, paid ticket: the buyer asks for a refund, the ticket is on hold, a turned-down request gives it back", async () => {
+    const ev = freeEvent({ paid: true });
+    const res = await book(cust, ev);
+    await pay(cust, res);
+    const t = ticketsOf(res.order.reference)[0];
+    assert(Number(t.price_cents) > 0 && t.status === "valid", `setup: ${t.status} ${t.price_cents}`);
+    const mine = (await cust.call("GET", "/api/me/tickets")).tickets.find((x) => x.id === t.id);
+    assert(mine.cant_go?.refund === true && mine.cant_go.release === false, `options: ${JSON.stringify(mine.cant_go)}`);
+    let msg = await errOf(cust.call("POST", `/api/me/tickets/${t.id}/release`));
+    assert(/paid_ticket/.test(msg), `handing back a paid ticket: ${msg.slice(0, 160)}`);
+    const out = await cust.call("POST", `/api/me/tickets/${t.id}/refund-request`, { note: "Family emergency" }, 201);
+    const rf = one("SELECT * FROM refunds WHERE reference = ?", [out.refund.reference]);
+    assert(rf && rf.status === "requested" && rf.kind === "customer" && Number(rf.fee_refund_cents) === 0 && JSON.parse(rf.ticket_ids).includes(t.id) && /Family emergency/.test(rf.reason), `refund row: ${JSON.stringify(rf)}`);
+    outbox(DATA, SEED.customer.email, new RegExp(out.refund.reference));
+    msg = await errOf(cust.call("POST", `/api/me/tickets/${t.id}/refund-request`, {}));
+    assert(/refund_in_progress/.test(msg), `asking twice: ${msg.slice(0, 160)}`);
+    // (Sandbox payments make test tickets, so the gate answers "test ticket" first; T3 covers the gate's refund check.)
+    const onHold = (await cust.call("GET", "/api/me/tickets")).tickets.find((x) => x.id === t.id);
+    assert(onHold.refund_open === true && onHold.cant_go.refund === false, `while asked: ${JSON.stringify({ o: onHold.refund_open, c: onHold.cant_go })}`);
+    const held = await scan(ev, t.code);
+    assert(held.outcome !== "admitted", `scan while asked: ${held.outcome}`);
+    await admin.call("POST", `/api/admin/refunds/${rf.id}/decide`, { approve: false, note: "No refunds within 48 hours of the start." });
+    outbox(DATA, SEED.customer.email, /No refunds within 48 hours/);
+    const back = (await cust.call("GET", "/api/me/tickets")).tickets.find((x) => x.id === t.id);
+    assert(back.status === "valid" && !back.refund_open && back.cant_go.refund === true, `after turning it down: ${JSON.stringify({ s: back.status, o: back.refund_open, c: back.cant_go })}`);
+  });
+
+  await test("T17 can't go, paid ticket passed on to a friend: only the buyer can ask for a refund", async () => {
+    const ev = freeEvent({ paid: true });
+    const res = await book(cust, ev);
+    await pay(cust, res);
+    const t = ticketsOf(res.order.reference)[0];
+    const tr = await cust.call("POST", `/api/me/tickets/${t.id}/transfer`, { toEmail: friendEmail });
+    let msg = await errOf(cust.call("POST", `/api/me/tickets/${t.id}/refund-request`, {}));
+    assert(/transfer_pending/.test(msg), `refund while a transfer waits: ${msg.slice(0, 160)}`);
+    await friend.call("POST", "/api/me/transfers/claim", { transferId: tr.transfer?.id || tr.id });
+    const theirs = (await friend.call("GET", "/api/me/tickets")).tickets.find((x) => x.id === t.id);
+    assert(theirs.cant_go?.refund === false && theirs.cant_go.buyer === false, `friend's options: ${JSON.stringify(theirs.cant_go)}`);
+    msg = await errOf(friend.call("POST", `/api/me/tickets/${t.id}/refund-request`, {}));
+    assert(/not_buyer/.test(msg), `friend asking for a refund: ${msg.slice(0, 160)}`);
+  });
+
   // ---------------------------------------------------------------- browser: T14 and P1
   const browser = await chromium.launch({ executablePath: CHROME });
   const ctxFor = async (c) => {
@@ -359,6 +431,29 @@ $db->prepare('UPDATE ticket_types SET quantity_sold = 6 WHERE id = ?')->execute(
   };
   const settle = async (p) => { await p.waitForLoadState("networkidle").catch(() => {}); await p.waitForTimeout(400); };
   try {
+    await test("T18 can't go dialog: a free ticket offers Hand it back, and handing it back takes it off My tickets", async () => {
+      const ev = freeEvent();
+      const t = ticketsOf((await book(cust, ev)).order.reference)[0];
+      const ctx = await ctxFor(cust);
+      const p = await ctx.newPage();
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      try {
+        await p.goto(`${BASE}/account#/tickets`); await settle(p);
+        const btn = p.locator(`[data-cantgo="${t.id}"]`);
+        await btn.scrollIntoViewIfNeeded(); await btn.click();
+        await p.waitForSelector(".cg-opt[data-cg=release]", { timeout: 5000 });
+        const opts = await p.$$eval(".cg-opt", (els) => els.map((e) => e.dataset.cg));
+        assert(opts.includes("release") && !opts.includes("refund") && !opts.includes("sell"), `options: ${opts.join(", ")}`);
+        await p.click(".cg-opt[data-cg=release]");
+        await p.click("dialog[open] .btn-danger");
+        await p.waitForFunction((id) => !document.querySelector(`[data-cantgo="${id}"]`), t.id, { timeout: 8000 });
+        const st = one("SELECT status FROM tickets WHERE id = ?", [t.id]).status;
+        assert(st === "revoked", `ticket after the dialog: ${st}`);
+        assert(!errors.length, `script errors: ${errors.join(" | ")}`);
+      } finally { await ctx.close(); }
+    });
+
     await test("P1(a) a staff session on /scan gets the wrong-portal page, with no script error", async () => {
       const ctx = await ctxFor(admin); const p = await ctx.newPage();
       const errors = []; p.on("pageerror", (e) => errors.push(e.message));

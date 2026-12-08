@@ -174,6 +174,11 @@ function fin_decide_refund(array $u, string $id, bool $approve, ?string $note): 
             // Unused cashless balance that was waiting to be refunded goes back on the balance.
             if ($r['kind'] === 'wallet_balance') wallet_refund_rejected($r);
             audit('refund.rejected', ['actor' => $u, 'entityType' => 'refund', 'entityId' => $r['id'], 'details' => ['note' => $note]]);
+            // The customer asked for it themselves ("Can't go?"): tell them, and their ticket works again.
+            $o = $r['order_id'] ? row('SELECT * FROM orders WHERE id = ?', [$r['order_id']]) : null;
+            if ($o && $r['kind'] === 'customer' && $r['requested_by'] && $r['requested_by'] === $o['user_id']) {
+                outbox_enqueue(['to' => $o['buyer_email'], 'userId' => $o['user_id']] + tpl('refundDeclined', ['order' => $o, 'event' => row('SELECT * FROM events WHERE id = ?', [$o['event_id']]), 'note' => $note]));
+            }
             // A cancelled event: the whole order is now raised for refund.
             if ($r['order_id'] && $r['kind'] !== 'event_cancelled') refund_cancelled_event_rest($r['order_id'], $u);
             return row('SELECT * FROM refunds WHERE id = ?', [$r['id']]);

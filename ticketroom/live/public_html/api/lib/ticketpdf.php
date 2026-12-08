@@ -1,7 +1,10 @@
 <?php
 // Tickets as a PDF, attached to the order email. Built here, with no outside
 // library or service: one A4 page per ticket, the QR code drawn as vector
-// squares so it prints sharp at any size.
+// squares so it prints sharp at any size. The page follows TicketRoom's ticket
+// design, the same as the ticket in My tickets and the saved ticket image:
+// logo, navy header with the event, the details, the QR code in a frame, a
+// tear line, the ticket code, and the tagline underneath.
 declare(strict_types=1);
 
 const TICKET_PDF_MAX = 60; // larger orders get the link only (the email would get too big)
@@ -9,7 +12,7 @@ const TICKET_PDF_MAX = 60; // larger orders get the link only (the email would g
 // Text for the PDF's built-in fonts (Windows-1252), escaped for a PDF string.
 function pdf_str(string $s): string
 {
-    $s = str_replace(["\u{2019}", "\u{2018}", "\u{201C}", "\u{201D}", "\u{2013}", "\u{2014}", "\u{00B7}"], ["'", "'", '"', '"', '-', '-', "\xB7"], $s);
+    $s = str_replace(["\u{2019}", "\u{2018}", "\u{201C}", "\u{201D}", "\u{2013}", "\u{2014}"], ["'", "'", '"', '"', '-', '-'], $s);
     $w = @iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $s);
     if ($w === false) $w = preg_replace('/[^\x20-\x7e]/', '?', $s);
     return '(' . strtr($w, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)', "\r" => '', "\n" => ' ']) . ')';
@@ -21,20 +24,105 @@ function pdf_wrap(string $s, float $size, float $max, bool $bold = false, int $l
     $out = []; $cur = '';
     foreach (preg_split('/\s+/', trim($s)) as $word) {
         $try = $cur === '' ? $word : "$cur $word";
-        if ($cur !== '' && pdf_width($try, $size, $bold) > $max) { $out[] = $cur; $cur = $word; } else $cur = $try;
+        if ($cur !== '' && pdf_tw($try, $size, $bold) > $max) { $out[] = $cur; $cur = $word; } else $cur = $try;
     }
     if ($cur !== '') $out[] = $cur;
-    if (count($out) > $lines) { $out = array_slice($out, 0, $lines); $out[$lines - 1] = rtrim(mb_substr($out[$lines - 1], 0, max(1, mb_strlen($out[$lines - 1]) - 1))) . '...'; }
+    if (count($out) > $lines) {
+        $out = array_slice($out, 0, $lines);
+        $last = $out[$lines - 1];
+        while (mb_strlen($last) > 1 && pdf_tw("$last...", $size, $bold) > $max) $last = mb_substr($last, 0, -1);
+        $out[$lines - 1] = rtrim($last) . '...';
+    }
     return $out;
+}
+// Exact widths of the built-in Helvetica fonts (Adobe's metrics in 1/1000 em,
+// characters 32 to 126), so text can be centred and right-aligned properly.
+const PDF_HELV = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+    1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+    333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+const PDF_HELV_BOLD = [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+    975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+    333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584];
+// Width of text in points; $spacing is the extra space between letters.
+function pdf_tw(string $s, float $size, bool $bold = false, float $spacing = 0): float
+{
+    $m = $bold ? PDF_HELV_BOLD : PDF_HELV;
+    $w = 0; $n = 0;
+    foreach (mb_str_split($s) as $ch) { $o = mb_ord($ch); $w += $o >= 32 && $o <= 126 ? $m[$o - 32] : ($o === 0xB7 ? 278 : 556); $n++; }
+    return $w * $size / 1000 + max(0, $n - 1) * $spacing;
 }
 function pdf_rgb(string $hex): string
 {
     $h = ltrim($hex, '#');
     return sprintf('%.3F %.3F %.3F', hexdec(substr($h, 0, 2)) / 255, hexdec(substr($h, 2, 2)) / 255, hexdec(substr($h, 4, 2)) / 255);
 }
-function pdf_text(float $x, float $y, string $font, float $size, string $s, string $colour = '#0B1A33'): string
+function pdf_text(float $x, float $y, string $font, float $size, string $s, string $colour = '#0B1A33', float $spacing = 0): string
 {
-    return 'BT ' . pdf_rgb($colour) . " rg /$font " . sprintf('%.1F', $size) . ' Tf ' . sprintf('%.2F %.2F', $x, $y) . ' Td ' . pdf_str($s) . " Tj ET\n";
+    return 'BT ' . pdf_rgb($colour) . " rg /$font " . sprintf('%.1F', $size) . ' Tf ' . sprintf('%.2F Tc %.2F %.2F', $spacing, $x, $y) . ' Td ' . pdf_str($s) . " Tj ET\n";
+}
+// Centred on $mid, or ending at $right. Fonts: F1 Helvetica, F2 Helvetica-Bold.
+function pdf_center(float $mid, float $y, string $font, float $size, string $s, string $colour, float $spacing = 0): string
+{
+    return pdf_text($mid - pdf_tw($s, $size, $font === 'F2', $spacing) / 2, $y, $font, $size, $s, $colour, $spacing);
+}
+function pdf_right(float $right, float $y, string $font, float $size, string $s, string $colour): string
+{
+    return pdf_text($right - pdf_tw($s, $size, $font === 'F2'), $y, $font, $size, $s, $colour);
+}
+// The largest size (down to $min) at which the text fits in $max points.
+function pdf_fit(string $s, float $size, float $max, bool $bold = true, float $min = 8): float
+{
+    while ($size > $min && pdf_tw($s, $size, $bold) > $max) $size -= 0.5;
+    return $size;
+}
+
+// Shapes. Curves use the usual 0.5523 factor for quarter circles.
+const PDF_K = 0.5523;
+// A rectangle with rounded corners; ($x, $y) is the bottom-left corner.
+function pdf_rrect(float $x, float $y, float $w, float $h, float $r): string
+{
+    $k = PDF_K * $r;
+    $p = fn(float ...$v) => implode(' ', array_map(fn($n) => sprintf('%.2F', $n), $v));
+    return $p($x + $r, $y) . " m\n" . $p($x + $w - $r, $y) . " l\n" . $p($x + $w - $r + $k, $y, $x + $w, $y + $r - $k, $x + $w, $y + $r) . " c\n"
+        . $p($x + $w, $y + $h - $r) . " l\n" . $p($x + $w, $y + $h - $r + $k, $x + $w - $r + $k, $y + $h, $x + $w - $r, $y + $h) . " c\n"
+        . $p($x + $r, $y + $h) . " l\n" . $p($x + $r - $k, $y + $h, $x, $y + $h - $r + $k, $x, $y + $h - $r) . " c\n"
+        . $p($x, $y + $r) . " l\n" . $p($x, $y + $r - $k, $x + $r - $k, $y, $x + $r, $y) . " c h\n";
+}
+function pdf_circle(float $cx, float $cy, float $r): string
+{
+    $k = PDF_K * $r;
+    return sprintf("%.2F %.2F m %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F %.2F %.2F %.2F %.2F c h\n",
+        $cx + $r, $cy, $cx + $r, $cy + $k, $cx + $k, $cy + $r, $cx, $cy + $r, $cx - $k, $cy + $r, $cx - $r, $cy + $k, $cx - $r, $cy,
+        $cx - $r, $cy - $k, $cx - $k, $cy - $r, $cx, $cy - $r, $cx + $k, $cy - $r, $cx + $r, $cy - $k, $cx + $r, $cy);
+}
+// The logo's ticket shape (rounded corners, a notch on each side), in the
+// logo's own coordinates (y pointing down, as in logo-mark.svg).
+function pdf_ticket_shape(float $x, float $y, float $w, float $h, float $r, float $n): string
+{
+    $k = PDF_K * $r; $nk = PDF_K * $n; $m = $y + $h / 2;
+    $p = fn(float ...$v) => implode(' ', array_map(fn($v) => sprintf('%.3F', $v), $v));
+    return $p($x + $r, $y) . ' m ' . $p($x + $w - $r, $y) . ' l ' . $p($x + $w - $r + $k, $y, $x + $w, $y + $r - $k, $x + $w, $y + $r) . ' c '
+        . $p($x + $w, $m - $n) . ' l ' . $p($x + $w - $nk, $m - $n, $x + $w - $n, $m - $nk, $x + $w - $n, $m) . ' c ' . $p($x + $w - $n, $m + $nk, $x + $w - $nk, $m + $n, $x + $w, $m + $n) . ' c '
+        . $p($x + $w, $y + $h - $r) . ' l ' . $p($x + $w, $y + $h - $r + $k, $x + $w - $r + $k, $y + $h, $x + $w - $r, $y + $h) . ' c '
+        . $p($x + $r, $y + $h) . ' l ' . $p($x + $r - $k, $y + $h, $x, $y + $h - $r + $k, $x, $y + $h - $r) . ' c '
+        . $p($x, $m + $n) . ' l ' . $p($x + $nk, $m + $n, $x + $n, $m + $nk, $x + $n, $m) . ' c ' . $p($x + $n, $m - $nk, $x + $nk, $m - $n, $x, $m - $n) . ' c '
+        . $p($x, $y + $r) . ' l ' . $p($x, $y + $r - $k, $x + $r - $k, $y, $x + $r, $y) . " c h\n";
+}
+// SVG's rotate(a, cx, cy) as a PDF matrix.
+function pdf_rotate(float $deg, float $cx, float $cy): string
+{
+    $c = cos(deg2rad($deg)); $s = sin(deg2rad($deg));
+    return sprintf('%.5F %.5F %.5F %.5F %.4F %.4F cm', $c, $s, -$s, $c, $cx - $c * $cx + $s * $cy, $cy - $s * $cx - $c * $cy);
+}
+// The TicketRoom mark (assets/logo-mark-dark.svg, 64 x 48) with its top-left
+// corner at ($x, $top), $h points tall.
+function pdf_logo_mark(float $x, float $top, float $h): string
+{
+    $k = $h / 48;
+    return 'q ' . sprintf('%.4F 0 0 %.4F %.2F %.2F cm', $k, -$k, $x, $top) . "\n"
+        . 'q ' . pdf_rotate(-24, 32, 24) . ' ' . pdf_rgb('#F2A93B') . ' rg ' . pdf_ticket_shape(3, 7, 36, 26, 3, 4) . "f Q\n"
+        . 'q ' . pdf_rotate(-14, 36, 26) . ' ' . pdf_rgb('#0B1D3F') . ' rg ' . pdf_ticket_shape(17, 12, 38, 28, 3, 4.5) . "f\n"
+        . "1 1 1 RG 2.4 w 1 J [3.2 3.6] 0 d 44 16 m 44 36 l S Q\nQ\n";
 }
 
 // A whole PDF from page content streams. Fonts: F1 Helvetica, F2 Helvetica-Bold, F3 Courier-Bold.
@@ -86,52 +174,117 @@ function pdf_qr(string $payload, float $x, float $y, float $size): string
     return $s . "f\n";
 }
 
+// Where, as on the ticket in My tickets: the venue and the town, each once
+// (some events have the venue typed into the address as well).
+function ticket_pdf_place(array $e): string
+{
+    $parts = [];
+    $venue = trim((string) ($e['venue_name'] ?? ''));
+    foreach ([$venue !== '' ? $venue : ($e['address'] ?? ''), $e['city'] ?? ''] as $p) {
+        $p = trim((string) $p);
+        if ($p !== '' && !str_contains(mb_strtolower(implode(', ', $parts)), mb_strtolower($p))) $parts[] = $p;
+    }
+    return implode(', ', $parts);
+}
+
 // One page for one ticket.
 function ticket_pdf_page(array $t, array $e, array $o, int $i, int $of): string
 {
-    $W = 595; $L = 48; $R = $W - 48; $ink = '#0B1A33'; $muted = '#5B6475';
-    $s = pdf_rgb($ink) . " rg 0 762 $W 80 re f\n";
-    $s .= pdf_text($L, 794, 'F2', 22, 'TicketRoom', '#FFFFFF');
-    $count = $of > 1 ? "Ticket $i of $of" : 'Your ticket';
-    $s .= pdf_text($R - pdf_width($count, 11), 797, 'F1', 11, $count, '#FFFFFF');
-    $y = 722;
-    if ((int) ($t['test'] ?? 0) === 1 || (int) ($e['is_test'] ?? 0) === 1) {
-        $s .= pdf_rgb('#B42318') . " rg $L " . ($y - 6) . ' ' . ($R - $L) . " 26 re f\n";
-        $s .= pdf_text($L + 10, $y + 2, 'F2', 12, 'TEST TICKET. IT WILL NOT GET YOU IN.', '#FFFFFF');
-        $y -= 40;
+    $W = 595; $MID = $W / 2; $X = 78; $CW = 439; $R = $X + $CW;
+    $C = ['navy' => '#0B1D3F', 'amber' => '#F2A93B', 'ink' => '#0E1A30', 'muted' => '#5E6C84', 'line' => '#E2E7F0', 'soft' => '#C9D5EA', 'dash' => '#C3CDE0'];
+    $test = (int) ($t['test'] ?? 0) === 1; $testEvent = (int) ($e['is_test'] ?? 0) === 1;
+
+    // What goes on the ticket, worked out first so the page can make room.
+    $titleSize = 26;
+    $title = pdf_wrap((string) $e['title'], $titleSize, $CW - 60, true, 2);
+    if (count($title) > 1) { $titleSize = 22; $title = pdf_wrap((string) $e['title'], $titleSize, $CW - 60, true, 2); }
+    $when = sa_time($e['starts_at'], 'D, j M Y') . ', ' . time_str($e['starts_at']);
+    $place = pdf_wrap(ticket_pdf_place($e), 12, $CW - 60, true, 2);
+    $rows = [['Ticket', (string) ($t['type_name'] ?? 'Ticket')]];
+    if (!empty($t['seat_label'])) $rows[] = ['Seat', (string) $t['seat_label']];
+    $rows[] = ['Holder', (string) ($t['holder_name'] ?: ($o['buyer_name'] ?: 'Not set'))];
+    if ((int) ($t['admits'] ?? 1) > 1) $rows[] = ['Admits', (int) $t['admits'] . ' people'];
+    $rows[] = ['Order', (string) $o['reference']];
+    $headH = 34 + 34 + (count($title) - 1) * ($titleSize * 1.15) + 24 + count($place) * 17 + 24;
+    $band = $test || $testEvent ? 30 : 0;
+    // The QR frame gives way when the event name is long or there are many rows.
+    $fixed = $headH + $band + 34 + count($rows) * 22 + 6 + 20 + 22 + 36 + 40 + 24 + 26;
+    $box = max(160, min(200, 748 - 116 - $fixed));
+
+    // Logo: the mark and the TICKETROOM wordmark, centred above the ticket.
+    $wT = pdf_tw('TICKET', 24, true); $wR = pdf_tw('ROOM', 24, true);
+    $lx = $MID - (40 + 10 + $wT + $wR) / 2;
+    $s = pdf_logo_mark($lx, 800, 30);
+    $s .= pdf_text($lx + 50, 776.5, 'F2', 24, 'TICKET', $C['navy']) . pdf_text($lx + 50 + $wT, 776.5, 'F2', 24, 'ROOM', $C['amber']);
+
+    // The card, and the navy header clipped to its rounded top.
+    $top = 748;
+    $bottom = $top - $fixed - $box;
+    $card = pdf_rrect($X, $bottom, $CW, $top - $bottom, 18);
+    $s .= '1 1 1 rg ' . $card . "f\n";
+    $s .= 'q ' . $card . 'W n ' . pdf_rgb($C['navy']) . sprintf(' rg %.2F %.2F %.2F %.2F re f', $X, $top - $headH, $CW, $headH) . "\n";
+    if ($band) $s .= pdf_rgb($C['amber']) . sprintf(' rg %.2F %.2F %.2F %.2F re f', $X, $top - $headH - $band, $CW, $band) . "\n";
+    $s .= "Q\n";
+    $s .= pdf_rgb($C['line']) . ' RG 1 w ' . $card . "S\n";
+
+    // Header: label, event, when and where.
+    $y = $top - 34;
+    $s .= pdf_center($MID, $y, 'F2', 10, 'TICKETROOM TICKET', $C['amber'], 3);
+    $y -= 34;
+    foreach ($title as $n => $line) { $s .= pdf_center($MID, $y, 'F2', $titleSize, $line, '#FFFFFF'); if ($n < count($title) - 1) $y -= $titleSize * 1.15; }
+    $y -= 24;
+    $s .= pdf_center($MID, $y, 'F2', pdf_fit($when, 12, $CW - 60), $when, $C['soft']);
+    foreach ($place as $line) { $y -= 17; $s .= pdf_center($MID, $y, 'F2', 12, $line, $C['soft']); }
+    $y = $top - $headH;
+    if ($band) {
+        $label = $test ? 'TEST TICKET · not valid for entry' : 'TEST EVENT · not a real event';
+        $s .= pdf_center($MID, $y - 19.5, 'F2', 11, $label, $C['navy']);
+        $y -= $band;
     }
-    foreach (pdf_wrap((string) $e['title'], 26, $R - $L, true) as $line) { $s .= pdf_text($L, $y, 'F2', 26, $line, $ink); $y -= 31; }
-    $y -= 2;
-    $s .= pdf_text($L, $y, 'F2', 13, when_str($e['starts_at']), $ink); $y -= 19;
-    foreach (array_slice(array_filter(array_map('trim', explode("\n", place($e)))), 0, 3) as $line) {
-        foreach (pdf_wrap($line, 12, $R - $L, false, 2) as $l2) { $s .= pdf_text($L, $y, 'F1', 12, $l2, $muted); $y -= 16; }
+
+    // Details: label on the left, value on the right.
+    $y -= 34;
+    foreach ($rows as [$label, $value]) {
+        $s .= pdf_text($X + 30, $y, 'F2', 11.5, $label, $C['muted']);
+        $s .= pdf_right($R - 30, $y, 'F2', pdf_fit($value, 12.5, $CW - 150), $value, $C['ink']);
+        $y -= 22;
     }
-    $y -= 10;
-    $s .= pdf_rgb('#E3E6EC') . " rg $L $y " . ($R - $L) . " 1 re f\n";
-    $y -= 28;
-    $rows = [['TICKET', (string) ($t['type_name'] ?? 'Ticket')], ['NAME', (string) ($t['holder_name'] ?: $o['buyer_name'])]];
-    if (!empty($t['seat_label'])) $rows[] = ['SEAT', (string) $t['seat_label']];
-    $rows[] = ['ORDER', (string) $o['reference']];
-    $colW = ($R - $L) / 2;
-    foreach (array_chunk($rows, 2) as $pair) {
-        foreach ($pair as $k => [$label, $value]) {
-            $x = $L + $k * $colW;
-            $s .= pdf_text($x, $y, 'F1', 9, $label, $muted);
-            $s .= pdf_text($x, $y - 17, 'F2', 14, pdf_wrap($value, 14, $colW - 12, true, 1)[0] ?? '', $ink);
-        }
-        $y -= 46;
+
+    // The QR code in its frame, with the white quiet zone kept clear.
+    $y -= 6;
+    $s .= '1 1 1 rg ' . pdf_rgb($C['line']) . ' RG 1.5 w ' . pdf_rrect($MID - $box / 2, $y - $box, $box, $box, 16) . "B\n";
+    $q = $box - 32;
+    $s .= pdf_qr(qr_payload($t), $MID - $q / 2, $y - $box + 16, $q);
+    $y -= $box + 20;
+    $s .= pdf_center($MID, $y, 'F2', 10.5, $test ? 'Test ticket: the gate refuses it' : 'Scan at the entrance', $C['muted']);
+
+    // Tear line, with a notch cut into each side of the card.
+    $y -= 22;
+    $s .= pdf_rgb($C['dash']) . sprintf(' RG 1.5 w [7 5] 0 d %.2F %.2F m %.2F %.2F l S [] 0 d', $X + 24, $y, $R - 24, $y) . "\n";
+    foreach ([$X, $R] as $cx) {
+        $s .= '1 1 1 rg ' . pdf_circle($cx, $y, 13) . "f\n";
+        $dir = $cx === $X ? 1 : -1; $k = PDF_K * 13;
+        $s .= pdf_rgb($C['line']) . sprintf(' RG 1 w %.2F %.2F m %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F %.2F %.2F %.2F %.2F c S',
+            $cx, $y + 13, $cx + $dir * $k, $y + 13, $cx + $dir * 13, $y + $k, $cx + $dir * 13, $y, $cx + $dir * 13, $y - $k, $cx + $dir * $k, $y - 13, $cx, $y - 13) . "\n";
     }
-    // The QR code, centred, with its quiet zone kept white.
-    $q = 250; $qx = ($W - $q) / 2; $qy = max(150, $y - $q - 6);
-    $s .= pdf_rgb('#FFFFFF') . ' rg ' . ($qx - 16) . ' ' . ($qy - 16) . ' ' . ($q + 32) . ' ' . ($q + 32) . " re f\n";
-    $s .= pdf_qr(qr_payload($t), $qx, $qy, $q);
+
+    // The ticket code, spaced out, and the reminder under it.
+    $y -= 36;
+    $s .= pdf_center($MID, $y, 'F2', 10, 'TICKET CODE', $C['muted'], 3);
+    $y -= 40;
     $code = (string) $t['code'];
-    $s .= pdf_text(($W - strlen($code) * 15 * 0.6) / 2, $qy - 34, 'F3', 15, $code, $ink);
-    $s .= pdf_text(($W - pdf_width('Show this code at the gate', 10)) / 2, $qy - 52, 'F1', 10, 'Show this code at the gate', $muted);
-    // Footer.
-    $s .= pdf_rgb('#E3E6EC') . " rg $L 92 " . ($R - $L) . " 1 re f\n";
-    $s .= pdf_text($L, 72, 'F1', 9, 'Your QR code is your way in. Keep it private: if someone else scans it first, you will not get in.', $muted);
-    $s .= pdf_text($L, 58, 'F1', 9, 'Each ticket lets one person in, once. Your tickets are also in My tickets at ticketroom.co.za.', $muted);
+    $sp = 7;
+    while ($sp > 1 && pdf_tw($code, 30, true, $sp) > $CW - 60) $sp -= 1;
+    $s .= pdf_center($MID, $y, 'F2', 30, $code, $C['navy'], $sp);
+    $y -= 24;
+    $note = 'Present this ticket at the entrance. Do not share the code publicly.';
+    $s .= pdf_center($MID, $y, 'F2', pdf_fit($note, 10, $CW - 40), $note, $C['muted']);
+
+    // Under the ticket: the tagline, and which ticket this is.
+    $s .= pdf_center($MID, $bottom - 34, 'F2', 13, 'Your event. Your ticket.', $C['navy']);
+    $host = parse_url(base_url(), PHP_URL_HOST) ?: 'ticketroom.co.za';
+    $foot = ($of > 1 ? "Ticket $i of $of. " : '') . "Your tickets are also in My tickets at $host.";
+    $s .= pdf_center($MID, $bottom - 52, 'F1', 9, $foot, $C['muted']);
     return $s;
 }
 
@@ -141,7 +294,7 @@ function ticket_pdf(string $orderId): ?string
     $o = row('SELECT * FROM orders WHERE id = ?', [$orderId]);
     if (!$o) return null;
     $e = row('SELECT * FROM events WHERE id = ?', [$o['event_id']]);
-    $tickets = rows("SELECT t.*, tt.name AS type_name FROM tickets t LEFT JOIN ticket_types tt ON tt.id = t.ticket_type_id
+    $tickets = rows("SELECT t.*, tt.name AS type_name, tt.admits FROM tickets t LEFT JOIN ticket_types tt ON tt.id = t.ticket_type_id
                       WHERE t.order_id = ? AND t.status = 'valid' ORDER BY t.created_at, t.code", [$orderId]);
     if (!$e || !$tickets || count($tickets) > TICKET_PDF_MAX) return null;
     $pages = [];

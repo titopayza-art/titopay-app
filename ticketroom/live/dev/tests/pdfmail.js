@@ -68,6 +68,20 @@ const one = (q, p = []) => sql(DATA, q, p)[0];
     } else console.log("      (QR read-back skipped: pdftoppm or zxing-cpp not installed)");
   });
 
+  await test("PM2b the PDF follows the ticket design: logo, labels, venue once, the spaced code", async () => {
+    const r = php(`$t = row("SELECT t.*, tt.name AS type_name, tt.admits FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id WHERE t.order_id = ? LIMIT 1", [${js(order.id)}]);
+      $e = row('SELECT * FROM events WHERE id = (SELECT event_id FROM orders WHERE id = ?)', [${js(order.id)}]);
+      $e['venue_name'] = 'Stand B0336 Mangweni, eMangweni'; $e['address'] = 'Stand B0336 Mangweni, eMangweni'; $e['city'] = 'Mbombela';
+      $page = ticket_pdf_page($t, $e, row('SELECT * FROM orders WHERE id = ?', [${js(order.id)}]), 1, 2);
+      tm_out(['page' => $page, 'code' => $t['code']]);`);
+    for (const want of ["(TICKET)", "(ROOM)", "(TICKETROOM TICKET)", "(Ticket)", "(Holder)", "(Order)", "(Scan at the entrance)", "(TICKET CODE)", `(${r.code})`, "(Your event. Your ticket.)", "Ticket 1 of 2."]) {
+      assert(r.page.includes(want), `missing ${want}`);
+    }
+    assert(r.page.split("Stand B0336 Mangweni").length === 2, "the venue is printed more than once");
+    assert(r.page.includes("(Stand B0336 Mangweni, eMangweni, Mbombela)"), "venue and town line");
+    assert(!/\(NAME\)|Show this code at the gate/.test(r.page), "old layout words are still there");
+  });
+
   await test("PM3 the email goes out as multipart/mixed with the PDF attached", async () => {
     const r = php(`$a = ticket_pdf_attachment(${js(order.id)}); [$h, $b] = build_mime('x@example.test', 'Tickets', 'Hello', [$a]);
       $before = (string) @file_get_contents(data_dir() . '/mail.log'); send_email('log', 'x@example.test', 'Tickets', 'Hello', [$a]);

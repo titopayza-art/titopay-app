@@ -280,6 +280,81 @@ function waitlist_tickets_returned(array $ticketIds, string $kind): void
     foreach (array_keys($events) as $id) waitlist_sweep($id);
 }
 
+// ============================================================== "Can't go?"
+// Someone who can no longer go has a way out for every ticket:
+//   free ticket  -> hand it back: the place goes to the waitlist or back on sale;
+//   paid ticket  -> sell it on TicketRoom Exchange, pass it to a friend, or (the
+//                   buyer only) ask for a refund. TicketRoom finance checks the
+//                   request against the event's refund policy, as for every
+//                   ticket refund. The booking fee is not part of it.
+// Both close when the event starts.
+function cant_go_open(array $t): bool
+{
+    return $t['status'] === 'valid' && ($t['event_status'] ?? '') === 'published' && to_unix($t['starts_at']) > microtime(true);
+}
+// What the ticket page offers ($t is a row from tickets_for_user()).
+function cant_go_options(array $t): array
+{
+    $busy = !cant_go_open($t) || !empty($t['refund_open']) || !empty($t['pending_transfer']) || !empty($t['resale']['listing']);
+    $free = (int) $t['price_cents'] === 0;
+    $refund = !$busy && !$free && (int) ($t['bought_it'] ?? 0) === 1
+        && (bool) val("SELECT 1 FROM payments WHERE order_id = ? AND status IN ('confirmed','partially_refunded')", [$t['order_id']]);
+    return ['release' => !$busy && $free, 'refund' => $refund, 'buyer' => (int) ($t['bought_it'] ?? 0) === 1];
+}
+// The checks both ways out share.
+function cant_go_check(array $t): void
+{
+    if ($t['status'] !== 'valid') throw conflict('Only unused, valid tickets can be handed back.', 'ticket_not_valid');
+    if (!cant_go_open($t)) throw conflict('This closed when the event started.', 'cant_go_closed');
+    if (ticket_has_open_refund($t['id'])) throw conflict('A refund for this ticket is already open. We will email you when it is decided.', 'refund_in_progress');
+    if (val("SELECT 1 FROM ticket_transfers WHERE ticket_id = ? AND status = 'pending'", [$t['id']])) throw conflict('This ticket has a transfer waiting. Cancel the transfer first.', 'transfer_pending');
+    if (val("SELECT 1 FROM resale_listings WHERE ticket_id = ? AND status IN ('active','offered','held')", [$t['id']])) throw conflict('This ticket is up for resale. Take it off TicketRoom Exchange first.', 'ticket_listed');
+}
+// Hands back a free ticket. It stops working at once and the place goes to
+// the next person on the waitlist, or back on sale.
+function ticket_release(array $u, string $ticketId): array
+{
+    $t = tx(function () use ($u, $ticketId) {
+        $t = owned_ticket($u['id'], $ticketId);
+        cant_go_check($t);
+        if ((int) $t['price_cents'] > 0) throw conflict('This ticket was paid for. Sell it on TicketRoom Exchange, pass it to a friend, or ask for a refund.', 'paid_ticket');
+        if (affected("UPDATE tickets SET status = 'revoked', revoked_reason = 'released', updated_at = ? WHERE id = ? AND status = 'valid'", [now_iso(), $t['id']]) !== 1) throw conflict('Only unused, valid tickets can be handed back.', 'ticket_not_valid');
+        q('UPDATE ticket_types SET quantity_sold = MAX(quantity_sold - 1, 0) WHERE id = ?', [$t['ticket_type_id']]);
+        seats_free_tickets([$t['id']]);
+        $ev = row('SELECT * FROM events WHERE id = ?', [$t['event_id']]);
+        outbox_enqueue(['to' => $u['email'], 'userId' => $u['id']] + tpl('ticketReleased', ['name' => $u['fullName'], 'event' => $ev, 'code' => $t['code']]));
+        audit('ticket.released', ['actor' => $u, 'entityType' => 'ticket', 'entityId' => $t['id'], 'organiserId' => $ev['organiser_id'], 'details' => ['code' => $t['code']]]);
+        return $t;
+    });
+    waitlist_sweep($t['event_id']);
+    return ['ok' => true];
+}
+// The buyer of a paid ticket asks for their money back. It waits for
+// TicketRoom finance like every ticket refund; meanwhile the ticket is on hold
+// (no entry, transfer or resale). If it is turned down, the ticket works again.
+function ticket_refund_ask(array $u, string $ticketId, ?string $note): array
+{
+    $r = tx(function () use ($u, $ticketId, $note) {
+        $t = owned_ticket($u['id'], $ticketId);
+        cant_go_check($t);
+        if ((int) $t['price_cents'] <= 0) throw conflict('This ticket was free, so there is nothing to refund. Hand it back instead, so someone else can go.', 'free_ticket');
+        $o = row('SELECT * FROM orders WHERE id = ?', [$t['order_id']]);
+        if (!$o || $o['user_id'] !== $u['id']) throw conflict('Only the person who bought this ticket can ask for a refund, because the money goes back to how they paid. You can sell it on TicketRoom Exchange or pass it to a friend.', 'not_buyer');
+        if (!in_array($o['status'], ['paid', 'partially_refunded'], true)) throw conflict('Only paid orders can be refunded.', 'order_not_refundable');
+        try {
+            $r = refund_create($o, $u, [$t['id']], false, 'customer', 'Customer can no longer attend' . ($note !== null && $note !== '' ? ': ' . $note : ''));
+        } catch (AppError $e) {
+            if ($e->errCode === 'refund_in_progress') throw conflict('A refund on this order is already open. We will email you when it is decided, and you can ask about this ticket after that.', 'refund_in_progress');
+            throw $e;
+        }
+        $ev = row('SELECT * FROM events WHERE id = ?', [$o['event_id']]);
+        outbox_enqueue(['to' => $u['email'], 'userId' => $u['id']] + tpl('refundAsked', ['name' => $u['fullName'], 'order' => $o, 'event' => $ev, 'reference' => $r['reference'],
+            'amountCents' => (int) $r['amount_cents'] + (int) $r['fee_refund_cents']]));
+        return $r;
+    });
+    return ['refund' => ['reference' => $r['reference'], 'status' => $r['status'], 'amountCents' => (int) $r['amount_cents'] + (int) $r['fee_refund_cents']]];
+}
+
 // ============================================================== exchange: listings
 function resale_listing_view(array $l): array
 {

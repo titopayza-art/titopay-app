@@ -39,6 +39,7 @@ require TR_APP . '/lib/reports.php';
 require TR_APP . '/lib/analytics.php';
 require TR_APP . '/lib/ticketpdf.php';
 require TR_APP . '/lib/ai.php';
+require TR_APP . '/lib/languages.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be

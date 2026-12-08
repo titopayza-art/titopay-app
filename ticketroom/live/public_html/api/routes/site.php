@@ -23,7 +23,8 @@ route('GET', '/api/site', function () {
         // should use the reference-tracked contact form.
         'support' => ['phone' => $s['support']['phone'], 'responseTime' => $s['support']['responseTime']],
         'legal' => array_merge($s['legal'], ['contactEmail' => $s['support']['email']]),
-        'chatbot' => ['enabled' => $s['chatbot']['enabled'], 'greeting' => $s['chatbot']['greeting'], 'smart' => $s['chatbot']['enabled'] && ai_blocked($s['ai']) === null],
+        'chatbot' => ['enabled' => $s['chatbot']['enabled'], 'greeting' => $s['chatbot']['greeting'], 'smart' => $s['chatbot']['enabled'] && ai_blocked($s['ai']) === null,
+            'languages' => sa_chat_languages()],
         'posters' => $posters, 'cardPaymentsEnabled' => pay_ready(),
     ];
 });
@@ -114,14 +115,15 @@ route('POST', '/api/site/chat', function () {
     limit('chatday', 200, 86400);
     if (!setting('chatbot')['enabled']) throw new AppError(503, 'assistant_off', 'The assistant is offline. Please use the contact form at /contact or request a callback.');
     $b = check(body(), ['message' => R::str(['min' => 1, 'max' => 500]), 'conversation' => R::str(['optional' => true, 'max' => 40, 'pattern' => '/^[A-Za-z0-9_-]+$/']),
-        'history' => R::arr(R::obj(['role' => R::oneOf(['user', 'assistant']), 'text' => R::str(['max' => 2000])]), ['optional' => true, 'max' => 12]), 'stream' => R::bool(['optional' => true, 'fallback' => false])]);
+        'history' => R::arr(R::obj(['role' => R::oneOf(['user', 'assistant']), 'text' => R::str(['max' => 2000])]), ['optional' => true, 'max' => 12]), 'stream' => R::bool(['optional' => true, 'fallback' => false]),
+        'lang' => R::oneOf(array_merge(['auto'], array_keys(SA_LANGS)), ['optional' => true, 'fallback' => 'auto'])]);
     $conv = $b['conversation'] ?? random_token(9);
-    if (!$b['stream'] || empty(setting('ai')['stream']) || ai_blocked() !== null) return assistant_reply($b['message'], $b['history'] ?? [], $conv);
+    if (!$b['stream'] || empty(setting('ai')['stream']) || ai_blocked() !== null) return assistant_reply($b['message'], $b['history'] ?? [], $conv, null, $b['lang']);
     // Server-sent events: "delta" pieces of text as Gemini writes them, then "done" with the whole answer.
     return new Response(null, 200, ['Content-Type' => 'text/event-stream; charset=utf-8', 'Cache-Control' => 'no-cache, no-store', 'X-Accel-Buffering' => 'no'], false, null, function () use ($b, $conv) {
         $send = function (string $event, array $data) { echo "event: $event\ndata: " . json_encode_out($data) . "\n\n"; if (ob_get_level() > 0) @ob_flush(); flush(); };
         $send('start', ['ok' => true]);
-        try { $send('done', assistant_reply($b['message'], $b['history'] ?? [], $conv, fn(string $t) => $send('delta', ['text' => $t]))); }
+        try { $send('done', assistant_reply($b['message'], $b['history'] ?? [], $conv, fn(string $t) => $send('delta', ['text' => $t]), $b['lang'])); }
         catch (Throwable $e) { error_log('[assistant] stream: ' . $e->getMessage()); $send('error', ['message' => 'The assistant could not answer just now.']); }
     });
 });

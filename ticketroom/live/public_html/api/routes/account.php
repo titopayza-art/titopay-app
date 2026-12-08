@@ -20,6 +20,19 @@ route('PATCH', '/api/me/tickets/:id', function ($a) {
     return ['ok' => true];
 });
 
+// "Can't go?": hand back a free ticket, or ask for a refund on a paid one.
+route('POST', '/api/me/tickets/:id/release', function ($a) {
+    $u = require_auth();
+    limit('ticketrelease', 30, 3600, $u['id']);
+    return ticket_release($u, $a['id']);
+});
+route('POST', '/api/me/tickets/:id/refund-request', function ($a) {
+    $u = require_auth();
+    limit('refundask', 10, 3600, $u['id']);
+    $b = check(body(), ['note' => R::str(['optional' => true, 'max' => 300])]);
+    return json_out(ticket_refund_ask($u, $a['id'], isset($b['note']) ? trim($b['note']) : null), 201);
+});
+
 route('POST', '/api/me/tickets/:id/transfer', function ($a) {
     $u = require_auth();
     limit('transfer', 20, 3600, $u['id']);

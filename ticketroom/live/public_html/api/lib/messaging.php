@@ -357,7 +357,16 @@ function when_str(?string $iso): string { return sa_time($iso, 'l, j F Y \a\t H:
 function time_str(?string $iso): string { return sa_time($iso, 'H:i'); }
 function first_name(?string $n): string { $p = preg_split('/\s+/', trim((string) $n)); return ($p[0] ?? '') !== '' ? $p[0] : 'there'; }
 function plural(int $n, string $w): string { return $n . ' ' . $w . ($n === 1 ? '' : 's'); }
-function place(array $e): string { return implode(', ', array_filter([$e['venue_name'] ?? null, $e['address'] ?? null, $e['city'] ?? null])); }
+// Venue, address and town, each once (some events have the venue typed into the address too).
+function place(array $e): string
+{
+    $out = [];
+    foreach ([$e['venue_name'] ?? '', $e['address'] ?? '', $e['city'] ?? ''] as $p) {
+        $p = trim((string) $p);
+        if ($p !== '' && !str_contains(mb_strtolower(implode(', ', $out)), mb_strtolower($p))) $out[] = $p;
+    }
+    return implode(', ', $out);
+}
 
 // Messages about a test event say TEST EVENT (lib/testevent.php).
 function tpl(string $name, array $a): array { return test_event_mark(tpl_text($name, $a), $a); }
@@ -406,6 +415,25 @@ function tpl_text(string $name, array $a): array
             $o = $a['order']; $e = $a['event'];
             return ['subject' => "Your refund for {$e['title']} ({$o['reference']})",
                 'body' => $hi . 'We have refunded ' . format_zar((int) $a['amountCents']) . " for your order {$o['reference']} ({$e['title']}).\n\nIt goes back to the card or account you paid with. Banks usually show it within 3 to 7 working days. Any refunded tickets no longer work at the gate.\n\nQuestions? Reply to this email or ask us to call you back at $B/contact." . FOOTER];
+        case 'ticketReleased':
+            $e = $a['event'];
+            return ['subject' => "You've handed back your ticket for {$e['title']}",
+                'body' => $hi . "As you asked, your free ticket for {$e['title']} (" . when_str($e['starts_at']) . ") has been handed back. Its code {$a['code']} no longer works, and the place goes to someone else.\n\n"
+                    . "Changed your mind? The event page shows whether tickets are still available: $B/events/{$e['slug']}" . FOOTER];
+        case 'refundAsked':
+            $o = $a['order']; $e = $a['event'];
+            return ['subject' => "We've got your refund request for {$e['title']} ({$a['reference']})",
+                'body' => $hi . "You've asked for a refund of " . format_zar((int) $a['amountCents']) . " for a ticket in order {$o['reference']} ({$e['title']}). Your request number is {$a['reference']}.\n\n"
+                    . "TicketRoom checks it against the event's refund policy and emails you the answer. The booking fee is not refunded.\n\n"
+                    . "While we look at it, the ticket is on hold: it can't be scanned, passed on or sold. If the refund is turned down, the ticket works again.\n\n"
+                    . "Track it: $B/account#/refunds" . FOOTER];
+        case 'refundDeclined':
+            $o = $a['order']; $e = $a['event'];
+            return ['subject' => "Your refund request for {$e['title']} ({$o['reference']})",
+                'body' => $hi . "We've looked at your refund request for order {$o['reference']} ({$e['title']}) and can't refund it."
+                    . (!empty($a['note']) ? "\n\nThe reason: {$a['note']}" : '') . "\n\n"
+                    . "Your ticket works again. If you still can't go, you can sell it on TicketRoom Exchange or pass it to a friend from My tickets: $B/account#/tickets\n\n"
+                    . "Questions? Reply to this email or ask us to call you back at $B/contact." . FOOTER];
         case 'salesUpdate':
             $e = $a['event']; $d = $a['data']; $free = !empty($e['is_free']);
             $trend = $d['last'] > $d['prev'] ? 'up from ' . $d['prev'] . ' the 5 days before' : ($d['last'] < $d['prev'] ? 'down from ' . $d['prev'] . ' the 5 days before' : 'the same as the 5 days before');
@@ -751,6 +779,9 @@ function email_catalog(): array
         ['key' => 'accountExists', 'name' => 'Sign-up with an email that has an account', 'audience' => 'Everyone', 'trigger' => 'When someone signs up with an email that already has an account', 'sample' => fn() => tpl('accountExists', ['name' => 'Lerato Mokoena', 'url' => "$B/account"])],
         ['key' => 'staffAdded', 'name' => 'Added to an event team', 'audience' => 'Attendee', 'trigger' => 'When an organiser adds someone who already has an account to an event team', 'sample' => fn() => tpl('staffAdded', ['name' => 'Sipho Ndlovu', 'organiser' => 'Soweto Community Arts', 'event' => 'Soweto Sunset Sessions', 'canScan' => true])],
         ['key' => 'refundDone', 'name' => 'Refund paid', 'audience' => 'Attendee', 'trigger' => 'When a refund reaches the customer\'s card', 'sample' => fn() => tpl('refundDone', ['name' => 'Sipho', 'order' => ['reference' => 'TR-8K2M4Q', 'buyer_name' => 'Sipho'], 'event' => ['title' => 'Soweto Sunset Sessions'], 'amountCents' => 32000])],
+        ['key' => 'ticketReleased', 'name' => 'Free ticket handed back', 'audience' => 'Attendee', 'trigger' => "When someone who can't go hands back a free ticket", 'sample' => fn() => tpl('ticketReleased', ['name' => 'Sipho', 'event' => $ev, 'code' => 'TR8K2M4Q7'])],
+        ['key' => 'refundAsked', 'name' => 'Refund request received', 'audience' => 'Attendee', 'trigger' => "When the buyer of a paid ticket asks for a refund because they can't go", 'sample' => fn() => tpl('refundAsked', ['name' => 'Sipho', 'order' => ['reference' => 'TR-8K2M4Q', 'buyer_name' => 'Sipho'], 'event' => $ev, 'reference' => 'RF-3J7P9X', 'amountCents' => 32000])],
+        ['key' => 'refundDeclined', 'name' => 'Refund request turned down', 'audience' => 'Attendee', 'trigger' => "When TicketRoom finance turns down a customer's own refund request", 'sample' => fn() => tpl('refundDeclined', ['order' => ['reference' => 'TR-8K2M4Q', 'buyer_name' => 'Sipho'], 'event' => $ev, 'note' => 'The refund policy for this event does not allow refunds within 48 hours of the start.'])],
         ['key' => 'payoutPaid', 'name' => 'Payout paid', 'audience' => 'Organiser', 'trigger' => 'When finance records the EFT', 'sample' => fn() => tpl('payoutPaid', ['name' => 'Naledi', 'reference' => 'PO-4H8T2W', 'amountCents' => 1250000, 'organiser' => 'Soweto Community Arts', 'bank' => 'FNB ••••4321', 'bankReference' => 'TR PO-4H8T2W'])],
         ['key' => 'gatePass', 'name' => 'Gate pass', 'audience' => 'Attendee', 'trigger' => 'When an organiser issues a gate pass with an email address', 'sample' => fn() => tpl('gatePass', ['name' => 'Lerato', 'organiser' => 'Soweto Community Arts', 'role' => 'Crew', 'event' => 'Soweto Sunset Sessions', 'when' => 'Sat 21 Nov 2026, 15:00', 'venue' => 'Thokoza Park, Soweto', 'url' => "$B/pass?t=sample", 'reentry' => true])],
         ['key' => 'topupConfirmed', 'name' => 'Cashless top-up confirmed', 'audience' => 'Attendee', 'trigger' => 'When a card top-up of an event balance is confirmed', 'sample' => fn() => tpl('topupConfirmed', ['name' => 'Lerato Mokoena', 'event' => $ev, 'amountCents' => 20000, 'balanceCents' => 35000])],

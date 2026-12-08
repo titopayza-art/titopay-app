@@ -9,3 +9,10 @@ addEventListener("unhandledrejection", (e) => {
   const r = e.reason;
   if (r && r.name === "InvalidStateError" && /Transition was aborted|view transition/i.test(String(r.message))) e.preventDefault();
 });
+// The two small settings requests (the same for everyone) start now, while the
+// page's scripts are still loading; core.js takes these answers the first time
+// it needs them (appConfig and siteInfo) instead of asking again.
+if (!/^\/(scan|sim)(\/|$)/.test(location.pathname)) {
+  const early = (u) => fetch(u, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  self.__trEarly = { config: early("/api/config").then((j) => j || {}), site: early("/api/site") };
+}

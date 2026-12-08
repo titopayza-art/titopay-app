@@ -58,6 +58,7 @@ function ticketCard(t, offline = false) {
   ${t.pending_transfer ? html`<p class="callout warn small no-print">Transfer to <strong>${t.pending_transfer.toEmail}</strong> is waiting to be accepted. <a href="#/transfers">Manage</a></p>` : ""}
   ${!offline && live ? html`<div class="tk-actions no-print"><div class="row">${t.transfers_enabled && !t.pending_transfer && !t.refund_open && new Date(t.starts_at) > new Date() ? html`<button class="btn btn-ghost btn-sm" data-transfer="${t.id}">Transfer</button>` : ""}
       ${t.resale?.open && t.resale.faceValueCents > 0 && !t.resale.listing && !t.pending_transfer && !t.refund_open ? html`<button class="btn btn-ghost btn-sm" data-sell="${t.id}">Sell</button>` : ""}
+      ${cantGoChoices(t).length ? html`<button class="btn btn-ghost btn-sm" data-cantgo="${t.id}">Can't go?</button>` : ""}
       <button class="btn btn-ghost btn-sm" data-rename="${t.id}" data-name="${t.holder_name || ""}">Change holder name</button><button class="btn btn-ghost btn-sm" data-print>Print</button>${t.sameEvent > 1 ? html`<button class="btn btn-ghost btn-sm" data-print-event="${t.slug}">Print all ${t.sameEvent}</button>` : ""}</div>
     <div class="wallet-row" data-wallet="${t.id}" data-code="${t.code}" data-title="${t.title}" data-starts="${t.starts_at}" data-ends="${t.ends_at}" data-place="${place}" data-slug="${t.slug}"
       data-type="${t.ticket_type}" data-seat="${t.seat_label || ""}" data-holder="${t.holder_name || ""}" data-order="${t.order_reference}" data-admits="${t.admits || 1}" data-test="${Number(t.test) === 1 ? "1" : ""}" data-test-event="${Number(t.test_event) === 1 ? "1" : ""}"></div></div>` : ""}
@@ -115,7 +116,7 @@ async function tickets() {
       ${many ? html`<div class="tk-dots no-print"><span class="dots" aria-hidden="true">${upcoming.map((_, i) => html`<i class="${i ? "" : "on"}"></i>`)}</span><span data-pos>Ticket 1 of ${upcoming.length}. Swipe for the next one.</span></div>` : ""}`
       : empty("No upcoming tickets yet.", html`<a class="btn btn-primary" href="/">Browse events</a>`)}
     ${past.length ? html`<h2 class="mt-lg">Past & inactive</h2><div class="table-wrap"><table><thead><tr><th>Event</th><th>Date</th><th>Ticket</th><th>Status</th></tr></thead><tbody>
-      ${past.map((t) => html`<tr><td>${t.title}</td><td>${fmtDate(t.starts_at)}</td><td class="mono">${t.code}</td><td>${badge(t.revoked_reason === "resold" ? "resold" : t.status)}</td></tr>`)}</tbody></table></div>` : ""}`);
+      ${past.map((t) => html`<tr><td>${t.title}</td><td>${fmtDate(t.starts_at)}</td><td class="mono">${t.code}</td><td>${badge(t.revoked_reason === "resold" ? "resold" : t.revoked_reason === "released" ? "handed back" : t.status)}</td></tr>`)}</tbody></table></div>` : ""}`);
   const swipe = $("[data-swipe].many");
   swipe?.addEventListener("scroll", () => {
     const step = Math.max(1, swipe.children[1].offsetLeft - swipe.children[0].offsetLeft);
@@ -129,11 +130,60 @@ async function tickets() {
   walletButtons();
   $$("[data-transfer]").forEach((b) => b.addEventListener("click", () => transferDialog(b.dataset.transfer)));
   $$("[data-sell]").forEach((b) => b.addEventListener("click", () => sellDialog(list.find((t) => t.id === b.dataset.sell))));
+  $$("[data-cantgo]").forEach((b) => b.addEventListener("click", () => cantGoDialog(list.find((t) => t.id === b.dataset.cantgo))));
   $$("[data-unlist]").forEach((b) => b.addEventListener("click", () => unlist(b.dataset.unlist, tickets)));
   $$("[data-rename]").forEach((b) => b.addEventListener("click", () => {
     const d = dialog("Ticket holder", html`<form class="stack"><div class="field"><label for="hn">Name on ticket</label><input id="hn" name="holderName" value="${b.dataset.name}" required maxlength="120"></div><button class="btn btn-dark">Save</button></form>`);
     onSubmit($("form", d), async (v) => { await patch(`/api/me/tickets/${b.dataset.rename}`, v); d.close(); toast("Holder name updated.", "good"); tickets(); });
   }));
+}
+
+// ---------------- "Can't go?" ----------------
+// Every way out for a ticket in one place: hand back a free ticket, sell a paid
+// one on TicketRoom Exchange, pass it to a friend, or (the buyer) ask for a refund.
+function cantGoChoices(t) {
+  if (t.status !== "valid" || t.refund_open || t.pending_transfer || new Date(t.starts_at) <= new Date()) return [];
+  const free = Number(t.price_cents) === 0;
+  const out = [];
+  if (free && t.cant_go?.release) out.push(["release", "undo", "Hand it back", "Your place goes to the next person on the waitlist, or back on sale. Your ticket stops working straight away."]);
+  if (t.resale?.open && t.resale.faceValueCents > 0 && !t.resale.listing) out.push(["sell", "tag", "Sell it on TicketRoom Exchange", `Get up to ${moneyExact(t.resale.maxPriceCents)} back when someone buys it. People on the waitlist get the first offer.`]);
+  if (t.transfers_enabled) out.push(["give", "send", "Pass it to a friend", "Send it to their email address. They get a new QR code and yours stops working."]);
+  if (!free && t.cant_go?.refund) out.push(["refund", "card", "Ask for a refund", "TicketRoom checks your request against the event's refund policy and emails you the answer."]);
+  return out;
+}
+function cantGoDialog(t) {
+  const choices = cantGoChoices(t);
+  const d = dialog("Can't make it?", html`<div class="stack">
+    <p class="mb-0">If you can't go to <strong>${t.title}</strong>, here is what you can do with this ticket.</p>
+    <div class="cg-list">${choices.map(([key, icon, title, text]) => html`<button type="button" class="cg-opt" data-cg="${key}"><span class="cg-ico">${svgIcon(icon, 20)}</span><span class="cg-text"><strong>${title}</strong><span class="small muted">${text}</span></span></button>`)}</div>
+    ${Number(t.price_cents) > 0 && !t.cant_go?.refund && !t.cant_go?.buyer ? html`<p class="small muted mb-0">Only the person who bought this ticket can ask for a refund, because the money goes back to how they paid.</p>` : ""}
+  </div>`);
+  $$("[data-cg]", d).forEach((b) => b.addEventListener("click", () => {
+    d.close();
+    ({ release: () => releaseTicket(t), sell: () => sellDialog(t), give: () => transferDialog(t.id), refund: () => refundAskDialog(t) })[b.dataset.cg]();
+  }));
+}
+async function releaseTicket(t) {
+  if (!(await confirmDialog("Hand back this ticket?", "Your ticket stops working straight away and the place goes to someone else. This can't be undone.", { confirm: "Hand it back", danger: true }))) return;
+  try {
+    await post(`/api/me/tickets/${t.id}/release`);
+    toast("Ticket handed back. Thanks for letting someone else go.", "good");
+    tickets();
+  } catch (err) { toast(err.message, "bad"); }
+}
+function refundAskDialog(t) {
+  const d = dialog("Ask for a refund", html`<form class="stack">
+    ${t.refund_policy ? html`<div class="callout small"><strong>This event's refund policy</strong><p class="mb-0">${t.refund_policy}</p></div>` : ""}
+    <p class="small mb-0">You're asking for the ticket price back: ${moneyExact(t.price_cents)}, or less if you used a discount. The booking fee is not refunded.</p>
+    <p class="small mb-0">While we look at it, the ticket is on hold: it can't be scanned, passed on or sold. If the refund is turned down, it works again. We email you the answer.</p>
+    <div class="field"><label for="rq-note">Anything we should know? (optional)</label><textarea id="rq-note" name="note" rows="3" maxlength="300"></textarea></div>
+    <div class="row end"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-dark">Send request</button></div></form>`);
+  onSubmit($("form", d), async (v) => {
+    const r = await post(`/api/me/tickets/${t.id}/refund-request`, v.note?.trim() ? { note: v.note.trim() } : {});
+    d.close();
+    toast(`Refund request ${r.refund.reference} sent. We'll email you the answer.`, "good");
+    tickets();
+  });
 }
 
 function transferDialog(id) {

@@ -1802,3 +1802,17 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .ai-check textarea { font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @keyframes ai-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ai-step.run .ai-dot { animation: none; border-top-color: #F2A93B; } }
+
+/* "Can't go?" choices on a ticket */
+.cg-list { display: grid; gap: 10px; }
+.cg-opt { display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: start; width: 100%; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.cg-opt:hover, .cg-opt:focus-visible { border-color: var(--ink-2); }
+.cg-opt .cg-ico { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--ink); }
+.cg-opt .cg-text { display: grid; gap: 2px; }
+.cg-opt .cg-text strong { font-size: 15px; }
+
+/* The chat's language picker (South Africa's official languages) */
+.chat-panel > header .chat-lang { margin-left: auto; }
+.chat-panel > header .chat-lang select { max-width: 132px; height: 32px; padding: 0 26px 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.28); background-color: rgba(255,255,255,.08); color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.chat-panel > header .chat-lang select:focus-visible { outline: 2px solid var(--amber-500); outline-offset: 1px; }
+.chat-panel > header .chat-lang option { color: var(--ink); background: #fff; }

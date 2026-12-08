@@ -801,7 +801,8 @@ function tickets_for_user(string $userId): array
 {
     $list = rows("SELECT t.id, t.code, t.status, t.revoked_reason, t.holder_name, t.admitted_at, t.qr_version, t.price_cents, t.test, t.order_id, t.ticket_type_id, t.seat_label, e.resale_enabled, e.doors_open_at,
                          tt.name AS ticket_type, tt.kind AS ticket_kind, tt.admits, e.id AS event_id, e.ref AS event_ref, e.title, e.slug, e.venue_name, e.city, e.starts_at, e.ends_at,
-                         e.status AS event_status, e.transfers_enabled, e.image_upload_id, e.category, e.is_test AS test_event, o.reference AS order_reference
+                         e.status AS event_status, e.transfers_enabled, e.image_upload_id, e.category, e.is_test AS test_event, o.reference AS order_reference,
+                         e.refund_policy, CASE WHEN o.user_id = t.owner_user_id THEN 1 ELSE 0 END AS bought_it
                     FROM tickets t JOIN events e ON e.id = t.event_id JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id
                    WHERE t.owner_user_id = ? ORDER BY e.starts_at, t.created_at", [$userId]);
     foreach ($list as &$t) {
@@ -811,7 +812,8 @@ function tickets_for_user(string $userId): array
         $t['resale'] = resale_ticket_info($t, $userId);
         // A refund asked for or under way: the ticket can't be passed on, sold or used meanwhile.
         $t['refund_open'] = $t['status'] === 'valid' && ticket_has_open_refund($t['id']);
-        unset($t['qr_version'], $t['order_id']);
+        $t['cant_go'] = cant_go_options($t);
+        unset($t['qr_version'], $t['order_id'], $t['bought_it']);
     }
     return $list;
 }

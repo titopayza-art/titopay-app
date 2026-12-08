@@ -127,7 +127,7 @@ async function main() {
     assert((await calls()).length === 0, "the mock was called");
     const row = lastRow();
     assert(row.ai_model === null && Number(row.escalated) === 0, js(row));
-    for (const [msg, want] of [["Hello", /^Hi there/], ["Howzit 👋", /^Hi there/], ["Hi, how are you?", /thanks for asking/], ["Thanks so much", /You're welcome/], ["Ngiyabonga", /You're welcome/], ["Bye", /Thanks for chatting/], ["Are you a bot?", /virtual assistant/]]) {
+    for (const [msg, want] of [["Hello", /^Hi there/], ["Howzit 👋", /^Hi there/], ["Hi, how are you?", /thanks for asking/], ["Thanks so much", /You're welcome/], ["Ngiyabonga", /^Wamukelekile/], ["Bye", /Thanks for chatting/], ["Are you a bot?", /virtual assistant/]]) {
       const h = await chat(v, msg);
       const r2 = lastRow();
       assert(want.test(h.text) && h.source === "kb" && r2.source === "kb" && Number(r2.escalated) === 0 && !/understood|didn't quite get/.test(h.text), `${msg}: ${js(h)}`);
@@ -136,6 +136,29 @@ async function main() {
     assert(hi.callback === false && hi.suggestions.includes("Where are my tickets?"), "greeting topics: " + js(hi.suggestions));
     const lost = await chat(v, "purple monkey dishwasher");
     assert(lost.source === "fallback" && lost.suggestions.length === 3 && lost.callback === true, "fallback offers topics: " + js(lost));
+    // South Africa's official languages without AI: the assistant's own replies come in the person's language.
+    freshLimits();
+    const L = (await (await visitor()).call("GET", "/api/site")).chatbot.languages;
+    assert(L.map((l) => l.code).join() === "en,af,zu,xh,st,tn,nso,ts,ss,ve,nr" && L.filter((l) => l.greet && l.placeholder).length === 10, "languages: " + js(L.map((l) => l.code)));
+    assert(!L.some((l) => /[!—]/.test((l.greet || "") + (l.placeholder || ""))), "exclamation mark or long dash in a greeting");
+    const lv = await visitor();
+    for (const [msg, extra, want, lang] of [
+      ["Sawubona", {}, /^Sawubona\. Ngingakusiza/, "zu"], ["Baie dankie", {}, /^Plesier/, "af"], ["Molo", {}, /^Molo\. Ndingakunceda/, "xh"],
+      ["Avuxeni", {}, /^Avuxeni\. Ndzi nga ku pfuna/, "ts"], ["Thobela", {}, /^Thobela\. Nka go thuša/, "nso"], ["Lotjhani", {}, /^Lotjhani\. Ngingakusiza/, "nr"],
+      ["Ndaa", {}, /^Ndaa\. Ndi nga ni thusa/, "ve"], ["Hello", { lang: "tn" }, /^Dumela\. Nka go thusa/, "tn"], ["Thanks", { lang: "ss" }, /^Wemukelekile/, "ss"],
+      ["Bye", { lang: "st" }, /^Re a leboha/, "st"]]) {
+      const h = await chat(lv, msg, extra);
+      assert(want.test(h.text) && h.lang === lang && h.source === "kb", `${msg} ${js(extra)}: ${js({ text: h.text, lang: h.lang })}`);
+    }
+    freshLimits();
+    const st = await chat(lv, "How do refunds work?", { lang: "st" });
+    assert(/^Dihlooho tsa rona tsa thuso di ka Senyesemane/.test(st.text) && st.text.length > 120 && st.lang === "st", "help article in Sesotho mode: " + st.text.slice(0, 160));
+    const zu = await chat(lv, "Ngicela usizo ngamathikithi ami");
+    assert(zu.source === "fallback" && /^Uxolo, angikakuqondi/.test(zu.text) && zu.lang === "zu" && zu.callback === true, "isiZulu question without AI: " + js(zu));
+    const en = await chat(lv, "How do refunds work?", { lang: "en" });
+    assert(!/Senyesemane|isiNgisi/.test(en.text) && en.lang === "en", "English: " + en.text.slice(0, 80));
+    assert(await status(chat(lv, "Hello", { lang: "fr" })) === 422, "a language outside the list was accepted");
+    assert((await calls()).length === 0, "the mock was called in a language test");
     const mixed = await chat(v, "Hi, where are my tickets?");
     assert(!/^Hi there/.test(mixed.text) && mixed.source === "kb", "a greeting with a question is answered as a question: " + mixed.text);
   });
@@ -420,6 +443,15 @@ async function main() {
       await vp.press("#chat-in", "Enter");
       await vp.waitForSelector(".chat-secure a[href='/account']", { timeout: 20000 });
       assert(!(await vp.$(".msg.typing")), "typing dots left behind");
+      // Picking a language: the greeting and the hint in the box change, and it is remembered.
+      const options = await vp.$$eval(".chat-lang select option", (o) => o.map((x) => x.textContent));
+      assert(options.length === 12 && options.includes("isiZulu") && options.includes("Tshivenda"), "language list: " + js(options));
+      await vp.selectOption(".chat-lang select", "zu");
+      await vp.waitForFunction(() => /^Sawubona, ngingumsizi/.test(document.querySelector(".chat-log .msg.assistant p")?.textContent || ""), null, { timeout: 5000 });
+      assert(await vp.$eval("#chat-in", (i) => i.placeholder) === "Buza umbuzo…" && await vp.$eval(".chat-log .msg.assistant p", (p) => p.lang) === "zu", "isiZulu greeting or hint");
+      await vp.reload(); await vp.click(".chat-fab");
+      assert(await vp.$eval(".chat-lang select", (s) => s.value) === "zu", "the language was not remembered");
+      await vp.selectOption(".chat-lang select", "auto");
       assert(errors.length === 0, "page errors: " + errors.join(" | "));
     } finally { await br.close(); }
   });
@@ -466,6 +498,23 @@ async function main() {
     assert(raw.length > 0 && !raw.includes(KEY) && !raw.includes("flaky question"), "the log has the key or the question");
     const support = await staff("support");
     assert(await status(support.call("POST", "/api/admin/ai/check", { step: "php" })) === 403 && await status(support.call("GET", "/api/admin/ai/log")) === 403, "support ran the check");
+  });
+
+  await test("GM12 South African languages with Gemini: answer in the person's language or the one picked; greetings never use Gemini", async () => {
+    freshLimits(); await mock("/__mock/reset");
+    const v = await visitor();
+    const r = await chat(v, "Ngicela ungitshele ngemicimbi", { lang: "zu" });
+    let sys = (await calls()).at(-1)?.body?.systemInstruction?.parts?.[0]?.text || "";
+    assert(r.source === "ai" && r.lang === "zu", js({ source: r.source, lang: r.lang }));
+    assert(/Language: answer in the language of the person's latest message/.test(sys) && /English, Afrikaans, isiZulu, isiXhosa, Sesotho, Setswana, Sepedi, Xitsonga, siSwati, Tshivenda, isiNdebele/.test(sys)
+      && /The person chose isiZulu/.test(sys) && !/South African English\. Plain/.test(sys), "instructions: " + sys.slice(0, 300));
+    await mock("/__mock/reset");
+    const a = await chat(v, "Wat is aan hierdie naweek?");
+    sys = (await calls()).at(-1)?.body?.systemInstruction?.parts?.[0]?.text || "";
+    assert(a.source === "ai" && a.lang === null && /Language: answer/.test(sys) && !/The person chose/.test(sys), js({ source: a.source, lang: a.lang }));
+    await mock("/__mock/reset");
+    const hi = await chat(v, "Sawubona");
+    assert(hi.source === "kb" && /^Sawubona\./.test(hi.text) && (await calls()).length === 0, "greeting: " + js(hi));
   });
 }
 

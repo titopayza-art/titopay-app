@@ -26,10 +26,20 @@ self.addEventListener("fetch", (e) => {
   const inShell = SHELL.includes(url.pathname);
   const page = e.request.mode === "navigate";
   if (!inShell && !page) return;
+  // A script or style from this build never changes under its build number:
+  // straight from the cache when we have it, so pages open without waiting.
+  const build = url.searchParams.get("build");
+  if (inShell && !page && build === BUILD) {
+    e.respondWith(cached(e.request, url.pathname).then((r) => r || fetch(e.request).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(url.pathname, copy)); }
+      return res;
+    })));
+    return;
+  }
   // Network first, so a new upload shows straight away; the cached shell when
   // there is no signal (or it is too slow to wait for).
   const net = fetch(e.request).then((res) => {
-    if (res.ok && inShell) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(url.pathname, copy)); }
+    if (res.ok && inShell && (!build || build === BUILD)) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(url.pathname, copy)); }
     return res;
   });
   e.respondWith(new Promise((resolve, reject) => {
