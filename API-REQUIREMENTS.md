@@ -33,6 +33,7 @@ in the second half of the document. Read the status first.
 | P2-3 fee preview `debits` | Open |
 | P2-4 chat transport | Partly answered — a socket layer exists in `src/realtime/` |
 | P1-5 payment notifications + SMS preference | **Open** — confirmed: no transaction notifications, no preference endpoint; client derives payments from `/v1/transactions` meanwhile |
+| P1-6 AI assistant (Gemini) | **App ready (v194)** — optional reply fields and `/v1/chatbot/feedback`; server work in `AI-ASSISTANT-INTEGRATION.md` |
 
 ---
 

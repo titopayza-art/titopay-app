@@ -622,7 +622,7 @@ function mergeServiceCatalogue(defaults = [], remote = []) {
 
 async function loadDefaultServices() {
   try {
-    const response = await fetch("./services-default.json?v=193", { cache: "no-store" });
+    const response = await fetch("./services-default.json?v=194", { cache: "no-store" });
     if (!response.ok) throw new Error("Default service catalogue unavailable");
     const payload = await response.json();
     return payload.items || [];
@@ -1206,6 +1206,7 @@ async function expireSession() {
   clearAuth();
   sessionStorage.removeItem("titopay_support_conversation_id");
   sessionStorage.removeItem("titopay_support_conversation_status");
+  clearAssistantTranscript();
   location.hash = "";
   render();
   showToast("Session timed out. Please sign in again.", "error");
@@ -2641,6 +2642,25 @@ async function onClick(event) {
     }
     return;
   }
+  const assistantActionButton = event.target.closest("[data-assistant-action]");
+  if (assistantActionButton) {
+    try {
+      await runAssistantAction(assistantActionButton.dataset.assistantAction, assistantActionButton.dataset.assistantMessage || "");
+    } catch (error) {
+      showToast(friendlyFormError(error, "service"), "error");
+    }
+    return;
+  }
+  const assistantFeedback = event.target.closest("[data-assistant-feedback]");
+  if (assistantFeedback) {
+    await sendAssistantFeedback(assistantFeedback);
+    return;
+  }
+  if (event.target.closest("[data-assistant-reset]")) {
+    clearAssistantTranscript();
+    openChatbotModal();
+    return;
+  }
   const supportEscalation = event.target.closest("[data-support-escalation]");
   if (supportEscalation) {
     await requestSupportEscalation(supportEscalation.dataset.supportEscalation);
@@ -3739,6 +3759,7 @@ async function handleAction(action) {
     clearAuth();
     sessionStorage.removeItem("titopay_support_conversation_id");
     sessionStorage.removeItem("titopay_support_conversation_status");
+    clearAssistantTranscript();
     location.hash = "";
     render();
   }
@@ -14337,6 +14358,7 @@ function openChatbotModal() {
   `);
   const existingConversationId = sessionStorage.getItem("titopay_support_conversation_id");
   if (existingConversationId) hydrateSupportConversation(existingConversationId).catch(() => null);
+  else restoreAssistantTranscript();
 }
 
 async function hydrateSupportConversation(conversationId) {
@@ -14363,7 +14385,17 @@ async function submitChatbotMessage(data) {
   if (!message) throw new Error("Enter a message for TitoPay Chatbot.");
   const formInput = document.querySelector('form[data-form="chatbot"] input[name="message"]');
   if (formInput) formInput.value = "";
+  const secretKind = assistantSecretKind(message);
+  if (secretKind) {
+    appendChatMessage("user", maskAssistantSecret(message));
+    appendChatMessage("assistant", secretKind === "card"
+      ? "For your safety I did not send that message: it looks like a full card number. Never share card numbers in a chat, not even with TitoPay."
+      : "For your safety I did not send that message. Never share your PIN, OTP or password with anyone, including TitoPay staff. If you think someone has it, lock your wallet now.");
+    renderAssistantExtras({ ai: null, actions: ["lock-wallet", "profile-security"].filter((id) => assistantAction(id)), cards: [], accountCard: null, feedbackToken: "" }, "", false);
+    return;
+  }
   appendChatMessage("user", message);
+  saveAssistantTurn({ role: "user", text: message });
   const supportConversationId = sessionStorage.getItem("titopay_support_conversation_id");
   const supportStatus = sessionStorage.getItem("titopay_support_conversation_status");
   if (supportConversationId && ["ESCALATED", "WAITING_FOR_AGENT", "AGENT_ACTIVE", "REOPENED"].includes(supportStatus)) {
@@ -14377,6 +14409,7 @@ async function submitChatbotMessage(data) {
   appendChatMessage("assistant", "Checking TitoPay support knowledge...", loadingId);
   let answer = "";
   let needsEscalation = false;
+  let extras = null;
   try {
     const result = await api("/v1/chatbot/messages", {
       method: "POST",
@@ -14391,6 +14424,7 @@ async function submitChatbotMessage(data) {
     });
     answer = result.answer || result.message || "TitoPay Chatbot received your message.";
     needsEscalation = Boolean(result.needsEscalation || result.escalate);
+    extras = assistantExtrasFrom(result);
     if (result.conversationId) {
       sessionStorage.setItem("titopay_support_conversation_id", result.conversationId);
       sessionStorage.setItem("titopay_support_conversation_status", result.status || "BOT_ACTIVE");
@@ -14401,7 +14435,10 @@ async function submitChatbotMessage(data) {
   }
   const loading = document.getElementById(loadingId);
   if (loading) loading.remove();
+  if (extras && extras.ai) renderAssistantAiNotice(extras.ai.notice);
   appendChatMessage("assistant", answer);
+  if (extras) renderAssistantExtras(extras, message);
+  saveAssistantTurn({ role: "assistant", text: answer, message, aiNotice: extras && extras.ai ? (extras.ai.notice || true) : false, extras: extras && (extras.actions.length || extras.cards.length) ? Object.assign({}, extras, { accountCard: null, feedbackToken: "" }) : null });
   if (needsEscalation) renderSupportEscalation(message);
 }
 
@@ -14532,6 +14569,172 @@ async function submitSupportRating(rating) {
     }
   });
   appendChatMessage("assistant", "Thank you. Your rating has been sent to TitoPay Customer Care.");
+}
+
+// ---------------------------------------------------------------------------
+// TitoPay Assistant: ready for the Gemini AI upgrade
+//
+// The AI lives on the TitoPay API, never in this app: the Gemini key, the
+// model calls and the redaction of personal data all happen server-side (see
+// AI-ASSISTANT-INTEGRATION.md). The app keeps calling /v1/chatbot/messages
+// exactly as before and understands a few OPTIONAL fields in the reply:
+//
+//   ai:            { enabled: true, notice?: "..." }   AI disclosure for the user
+//   actions:       ["send-money", "lock-wallet", ...]  buttons from an allow-list
+//   cards:         [{ title, description?, meta?, action? }]  information cards
+//   accountCard:   { title, rows: [{ label, value }] } the user's own data,
+//                  rendered by the server for this user only (never from Gemini)
+//   feedbackToken: "..."                               shows Yes / No under the answer
+//
+// A reply without these fields renders exactly as it always has. Buttons only
+// OPEN the existing screens; every payment still goes through the normal
+// review, PIN and OTP steps. The model can never trigger a transaction.
+// ---------------------------------------------------------------------------
+const ASSISTANT_TRANSCRIPT_KEY = "titopay_assistant_transcript_v1";
+const ASSISTANT_TRANSCRIPT_MAX = 40;
+const ASSISTANT_SERVICE_ACTIONS = new Set([
+  "top-up", "withdraw", "send-money", "receive-money", "qr-pay", "payment-request", "bill-split", "send-gift",
+  "airtime-data", "electricity", "voucher", "pay-bills", "tip", "learn", "transactions", "statements", "payouts",
+  "refund", "invoice", "quote", "proforma-invoice", "tickets", "ticketing", "enterprise-distribution"
+]);
+const ASSISTANT_SPECIAL_ACTIONS = {
+  "lock-wallet": { label: "Lock my wallet", run: () => lockWallet() },
+  "profile-security": { label: "Profile & Security", run: () => { closeModal(); location.hash = "profile"; } },
+  "fica-verification": { label: "Verify my account", run: () => openFicaVerificationModal() },
+  "activity": { label: "View my activity", run: () => { closeModal(); location.hash = "activity"; } },
+  "customer-care": { label: "Speak to Customer Care", run: (message) => renderSupportEscalation(message || "Customer asked the TitoPay Assistant for Customer Care.") }
+};
+
+function assistantAction(id) {
+  const key = String(id || "").trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(ASSISTANT_SPECIAL_ACTIONS, key)) return { id: key, label: ASSISTANT_SPECIAL_ACTIONS[key].label };
+  if (!ASSISTANT_SERVICE_ACTIONS.has(key)) return null;
+  const service = visibleServices().find((item) => item.id === key || item.action === key || item.serviceCode === key);
+  if (!service || service.status === "coming_soon" || service.status === "disabled") return null;
+  return { id: key, label: service.label || service.serviceName || service.name || key };
+}
+
+async function runAssistantAction(id, message) {
+  const key = String(id || "").trim().toLowerCase();
+  if (!assistantAction(key)) return;
+  if (ASSISTANT_SPECIAL_ACTIONS[key]) return ASSISTANT_SPECIAL_ACTIONS[key].run(message);
+  return handleService(key);
+}
+
+// PIN, OTP, password or full card number typed into the chat: never send it.
+function assistantSecretKind(message) {
+  const text = String(message || "");
+  const lower = text.toLowerCase();
+  if (/\b(otp|one[\s-]?time[\s-]?pin|pin|verification code|security code|cvv|cvc)\b/.test(lower) && /\b\d{3,8}\b/.test(text)) return "code";
+  if (/\b(password|passcode|pass word)\b\s*(is|:|=|was)\s*\S+/.test(lower)) return "password";
+  if (/\b(?:\d[ -]?){15,19}\b/.test(text)) return "card";
+  return "";
+}
+
+function maskAssistantSecret(message) {
+  return String(message || "").replace(/\d/g, "•").replace(/\b(password|passcode|pass word)(\s*(?:is|:|=|was)\s*)\S+/gi, "$1$2••••••");
+}
+
+function readAssistantTranscript() {
+  try {
+    const items = JSON.parse(sessionStorage.getItem(ASSISTANT_TRANSCRIPT_KEY) || "[]");
+    return Array.isArray(items) ? items : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveAssistantTurn(entry) {
+  const items = readAssistantTranscript();
+  items.push(entry);
+  try { sessionStorage.setItem(ASSISTANT_TRANSCRIPT_KEY, JSON.stringify(items.slice(-ASSISTANT_TRANSCRIPT_MAX))); } catch (error) {}
+}
+
+function clearAssistantTranscript() {
+  try { sessionStorage.removeItem(ASSISTANT_TRANSCRIPT_KEY); } catch (error) {}
+}
+
+function assistantExtrasFrom(result = {}) {
+  const ai = result.ai && typeof result.ai === "object" ? result.ai : (result.ai === true ? { enabled: true } : null);
+  const cards = (Array.isArray(result.cards) ? result.cards : []).filter((card) => card && typeof card === "object" && card.title).slice(0, 4)
+    .map((card) => ({ title: String(card.title).slice(0, 80), description: String(card.description || "").slice(0, 220), meta: String(card.meta || "").slice(0, 80), action: String(card.action || "") }));
+  const rows = result.accountCard && Array.isArray(result.accountCard.rows) ? result.accountCard.rows.slice(0, 6) : [];
+  return {
+    ai: ai && ai.enabled !== false ? { enabled: true, notice: String(ai.notice || "").slice(0, 220) } : null,
+    actions: (Array.isArray(result.actions) ? result.actions : []).map((item) => String(typeof item === "object" && item ? item.id || "" : item)).filter((item) => assistantAction(item)).slice(0, 3),
+    cards,
+    accountCard: rows.length ? { title: String(result.accountCard.title || "Your account").slice(0, 60), rows: rows.map((row) => ({ label: String(row?.label || "").slice(0, 40), value: String(row?.value ?? "").slice(0, 60) })) } : null,
+    feedbackToken: typeof result.feedbackToken === "string" ? result.feedbackToken.slice(0, 200) : ""
+  };
+}
+
+function renderAssistantAiNotice(notice) {
+  const thread = document.querySelector(".chat-thread");
+  if (!thread || thread.querySelector(".assistant-ai-note")) return;
+  const note = document.createElement("p");
+  note.className = "assistant-ai-note";
+  note.textContent = notice || "Answers are written by AI (Google Gemini) from TitoPay's help content. Never share your PIN, OTP or password.";
+  thread.appendChild(note);
+}
+
+function renderAssistantExtras(extras, message, withFeedback = true) {
+  const thread = document.querySelector(".chat-thread");
+  if (!thread || !extras) return;
+  if (extras.accountCard) {
+    thread.insertAdjacentHTML("beforeend", `
+      <section class="assistant-account-card" aria-label="${esc(extras.accountCard.title)}">
+        <strong>${esc(extras.accountCard.title)}</strong>
+        <dl>${extras.accountCard.rows.map((row) => `<div><dt>${esc(row.label)}</dt><dd>${esc(row.value)}</dd></div>`).join("")}</dl>
+      </section>`);
+  }
+  if (extras.cards.length) {
+    thread.insertAdjacentHTML("beforeend", `<div class="assistant-cards">${extras.cards.map((card) => {
+      const action = assistantAction(card.action);
+      const inner = `<strong>${esc(card.title)}</strong>${card.description ? `<span>${esc(card.description)}</span>` : ""}${card.meta ? `<em>${esc(card.meta)}</em>` : ""}`;
+      return action
+        ? `<button type="button" class="assistant-card" data-assistant-action="${esc(action.id)}">${inner}</button>`
+        : `<div class="assistant-card">${inner}</div>`;
+    }).join("")}</div>`);
+  }
+  if (extras.actions.length) {
+    thread.insertAdjacentHTML("beforeend", `<div class="assistant-actions">${extras.actions.map((id, index) => {
+      const action = assistantAction(id);
+      return `<button type="button" class="btn ${index ? "secondary" : "primary"}" data-assistant-action="${esc(action.id)}" data-assistant-message="${esc(String(message || "").slice(0, 300))}">${esc(action.label)}</button>`;
+    }).join("")}</div>`);
+  }
+  if (withFeedback && extras.feedbackToken) {
+    thread.querySelectorAll(".assistant-feedback").forEach((item) => item.remove());
+    thread.insertAdjacentHTML("beforeend", `
+      <div class="assistant-feedback" aria-label="Was this answer helpful?">
+        <span>Was this helpful?</span>
+        <button type="button" class="chip" data-assistant-feedback="yes" data-feedback-token="${esc(extras.feedbackToken)}">Yes</button>
+        <button type="button" class="chip" data-assistant-feedback="no" data-feedback-token="${esc(extras.feedbackToken)}">No</button>
+      </div>`);
+  }
+  thread.scrollTop = thread.scrollHeight;
+}
+
+async function sendAssistantFeedback(button) {
+  const row = button.closest(".assistant-feedback");
+  const helpful = button.dataset.assistantFeedback === "yes";
+  const token = button.dataset.feedbackToken || "";
+  if (row) row.innerHTML = "<span>Thank you for your feedback.</span>";
+  try {
+    await api("/v1/chatbot/feedback", { method: "POST", body: { feedbackToken: token, helpful, accountType: state.accountType } });
+  } catch (error) {}
+}
+
+function restoreAssistantTranscript() {
+  const items = readAssistantTranscript();
+  const thread = document.querySelector(".chat-thread");
+  if (!thread || !items.length) return;
+  items.forEach((item) => {
+    if (item.aiNotice) renderAssistantAiNotice(item.aiNotice === true ? "" : item.aiNotice);
+    appendChatMessage(item.role === "user" ? "user" : "assistant", item.text || "");
+    if (item.extras) renderAssistantExtras(item.extras, item.message || "", false);
+  });
+  thread.insertAdjacentHTML("afterbegin", `<div class="assistant-reset-row"><button type="button" class="chip" data-assistant-reset>New conversation</button></div>`);
+  thread.scrollTop = thread.scrollHeight;
 }
 
 function chatbotFallbackAnswer(message) {

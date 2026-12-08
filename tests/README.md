@@ -40,6 +40,7 @@ Environment overrides:
 | `modal-stack.js` | modal z-order and scroll restoration |
 | `wording-sweep.js` | scans all rendered copy for account-type wording errors |
 | `fill.js` | landing composition density at 10 viewports |
+| `assistant-ai.js` | Assistant AI-ready reply fields (notice, cards, allow-listed buttons, feedback), escaping, PIN/OTP/card guard, session memory, logout clearing |
 | `ff-a11y.js` | touch targets, labels, clipping across viewports |
 
 `check-version.js` runs before the browser suites and fails the build if the

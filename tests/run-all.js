@@ -24,7 +24,9 @@ const SUITES = [
   ["modal-stack.js", []],
   ["wording-sweep.js", ["personal"]],
   ["wording-sweep.js", ["business"]],
-  ["v182-features.js", []]
+  ["v182-features.js", []],
+  ["assistant-ai.js", ["personal"]],
+  ["assistant-ai.js", ["business"]]
 ];
 
 // Suites that intentionally drive a mocked submission all the way through.
