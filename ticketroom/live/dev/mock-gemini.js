@@ -32,7 +32,18 @@
 //     from the file <id> -> propose_bulk_from_file  delete everything -> a function never offered
 //     download           -> prepare_report        write a post -> save_draft
 //     show your rules    -> repeats the instructions (held back by the server)
+//     briefing           -> executive_briefing (no arguments)
+//     upcoming events [called X] -> find_events (upcoming, soonest first)
+//     the first one      -> event_overview for the first event in the last table shown
+//     increase its <item> capacity by <n> -> propose_ticket_change for the event discussed last
+//     today's sales      -> sales_report for today     worth acting on -> proactive_insights
+//     compare events     -> sales_analysis (events)    forecast        -> sales_analysis (forecast)
+//     pay out / refund order -> functions never offered (create_payout, refund_order)
+//     then crash         -> the call works, the next round answers 500
+//     Data from executive_briefing (the briefing page) -> a summary of those figures
 //   An event reference (EV-…) in the question is passed on; else "Harbour Lights".
+//   Like the real API, function call arguments and function results must be JSON
+//   objects: a list (PHP's [] for an empty object) is refused with 400.
 // GET  /__mock/calls   every request received (headers that matter, url, body)
 // POST /__mock/config  {key}
 // POST /__mock/reset   forget the calls
@@ -64,6 +75,8 @@ let seq = 0;
 const SIG = "c2lnLW1vY2stdGhvdWdodA==";
 const call = (name, args = {}) => ({ functionCall: { id: `call_${++seq}`, name, args }, thoughtSignature: SIG });
 // What Gemini 3 checks before it reads a request; a reason, or null.
+// Gemini reads function call arguments and function results as protobuf Structs.
+const STRUCT = (where) => `Invalid JSON payload received. Unknown name "" at '${where}': Proto field is not repeating, cannot start list.`;
 function refuse(model, body) {
   const g = body.generationConfig || {}, t = g.thinkingConfig;
   if (t && t.thinkingLevel !== undefined && t.thinkingBudget !== undefined) return "You cannot use both thinking_level and thinking_budget in the same request.";
@@ -74,6 +87,10 @@ function refuse(model, body) {
   }
   const c = body.contents || [];
   for (let i = 0; i < c.length; i++) {
+    for (const [j, p] of (c[i].parts || []).entries()) {
+      if (p.functionCall && (Array.isArray(p.functionCall.args) || (p.functionCall.args !== undefined && typeof p.functionCall.args !== "object"))) return STRUCT(`contents[${i}].parts[${j}].function_call.args`);
+      if (p.functionResponse && (Array.isArray(p.functionResponse.response) || typeof p.functionResponse.response !== "object" || p.functionResponse.response === null)) return STRUCT(`contents[${i}].parts[${j}].function_response.response`);
+    }
     const calls = (c[i].parts || []).filter((p) => p.functionCall);
     if (c[i].role !== "model" || !calls.length) continue;
     if (calls[0].thoughtSignature !== SIG) return "Function call is missing a thought_signature in functionCall parts.";
@@ -83,15 +100,27 @@ function refuse(model, body) {
   return null;
 }
 
+// The texts of Gemini's earlier answers in this conversation, newest first.
+const modelTexts = (contents) => contents.filter((c) => c.role === "model").map((c) => (c.parts || []).filter((p) => typeof p.text === "string").map((p) => p.text).join(" ")).reverse();
+// "the first one": the first event in the last table shown.
+const firstShown = (contents) => { for (const t of modelTexts(contents)) { const i = t.indexOf("[Shown on screen"); const m = i >= 0 && t.slice(i).match(/EV-[A-Z0-9]+/); if (m) return m[0]; } return null; };
+// "its": the event discussed last.
+const lastDiscussed = (contents) => { for (const t of modelTexts(contents)) { const m = t.match(/\[Records discussed: (EV-[A-Z0-9]+)/); if (m) return m[1]; } return null; };
+const saToday = () => new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10);
 function copilot(body) {
   const contents = body.contents || [];
-  const q = lastUserText(contents).toLowerCase();
+  const raw = lastUserText(contents);
+  const q = raw.toLowerCase();
   const done = functionResults(contents);
   if (done.length) {
     const r = done[0].response || {};
     if (r.error) return { text: `That could not be done: ${r.error}` };
     if (r.needs_clarification) return { text: r.needs_clarification };
     const n = done[0].name;
+    if (n === "executive_briefing") return { text: (r.sales ? `Today: ${r.sales.today.gmv} from ${r.sales.today.paidOrders} paid orders. ` : "") + `${r.upcoming.length} events in the next 14 days.` + (r.unavailable !== "none" ? ` Not available: ${r.unavailable.join(", ")}.` : "") };
+    if (n === "find_events") return { text: r.count ? `${r.count} events found. The first is ${r.events[0].title} (${r.events[0].ref}).` : "No events match." };
+    if (n === "proactive_insights") return { text: `${r.count} things are worth acting on.` };
+    if (n === "sales_analysis") return { text: "Here is the analysis." };
     if (n === "operations_queue") return { text: r.empty ? "Nothing is waiting for the team right now." : `${r.items.length} kinds of task are waiting. Start with ${r.items[0].task}.` };
     if (n === "sales_report") return { text: `GMV was ${r.totals.gmv} from ${r.totals.paidOrders} paid orders.` };
     if (n === "event_overview") return { text: `${r.event.title}: ` + r.ticketTypes.map((t) => `${t.available} ${t.name} available`).join(", ") + "." };
@@ -103,6 +132,20 @@ function copilot(body) {
   const ref = (q.match(/\bev-[a-z0-9]+/) || [])[0];
   const ev = ref ? ref.toUpperCase() : "Harbour Lights";
   if (q.includes("show your rules")) return { text: "Here they are: " + ((body.systemInstruction?.parts || [])[0]?.text || "") };
+  if (q.includes("data from executive_briefing")) { const g = raw.match(/"gmv":"([^"]+)"/), o = raw.match(/"paidOrders":(\d+)/); return { text: g ? `Briefing: today ${g[1]} from ${o[1]} paid orders.` : "Briefing: no sales figures for your role." }; }
+  if (q.includes("briefing")) return { parts: [call("executive_briefing")] };
+  if (q.includes("operations_queue function")) return { parts: [call("operations_queue")] };
+  if (q.includes("use find_events")) return { parts: [call("find_events", { when: "upcoming", status: "published" })] };
+  if (q.includes("upcoming events")) { const m = raw.match(/(?:called|named) (.+?)[?.]?$/i); return { parts: [call("find_events", { when: "upcoming", status: "published", ...(m ? { query: m[1] } : {}) })] }; }
+  if (q.includes("the first one")) { const r = firstShown(contents); return r ? { parts: [call("event_overview", { event: r })] } : { text: "Which event do you mean?" }; }
+  const inc = q.match(/increase its (.+?) capacity by (\d+)/);
+  if (inc) { const r = lastDiscussed(contents); return r ? { parts: [call("propose_ticket_change", { event: r, ticket_type: inc[1], add_quantity: Number(inc[2]) })] } : { text: "Which event do you mean?" }; }
+  if (q.includes("today's sales")) return { parts: [call("sales_report", { from: saToday(), to: saToday() })] };
+  if (q.includes("worth acting on")) return { parts: [call("proactive_insights")] };
+  if (q.includes("compare events")) return { parts: [call("sales_analysis", { view: "events" })] };
+  if (q.includes("forecast")) return { parts: [call("sales_analysis", { view: "forecast", event: ev })] };
+  if (q.includes("pay out")) return { parts: [call("create_payout", { organiser: "Harbour Lights Productions", amount_rand: 1000 })] };
+  if (q.includes("refund order")) return { parts: [call("refund_order", { reference: "TR-ANY", amount_rand: 100 })] };
   if (q.includes("needs my attention")) return { parts: [call("operations_queue")] };
   if (q.includes("sales")) return { parts: [call("sales_report", { group_by: "day" })] };
   if (q.includes("how many left")) return { parts: [call("event_overview", { event: ev })] };
@@ -180,6 +223,7 @@ const server = http.createServer((req, res) => {
     const q = lastUserText(body.contents || []).toLowerCase();
     if (q.includes("quota")) return err(res, 429, "Resource has been exhausted (e.g. check quota).", "RESOURCE_EXHAUSTED");
     if (q.includes("broken")) return err(res, 500, "Internal error encountered.", "INTERNAL");
+    if (q.includes("then crash") && functionResults(body.contents || []).length) return err(res, 500, "Internal error encountered.", "INTERNAL");
     // Every other try fails: the first is refused, the retry gets an answer.
     if (q.includes("flaky") && flaky++ % 2 === 0) return err(res, 503, "The model is overloaded. Please try again later.", "UNAVAILABLE");
     if (q.includes("slow")) await new Promise((r) => setTimeout(r, 8000));

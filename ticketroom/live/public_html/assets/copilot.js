@@ -281,10 +281,20 @@ async function briefingTab(body) {
   render(body, html`<div class="stack-lg cop-brief">
     <div class="row between"><p class="small muted mb-0">Figures for ${b.day}, from the records as they are now. Test events are left out.</p>
       <button type="button" class="btn btn-primary btn-sm" data-write ${raw(st.info.blocked ? "disabled" : "")}>Write my briefing</button></div>
-    ${b.money ? html`<div class="kpis cop-kpis">${sales("Today", b.sales.today)}${sales("Yesterday", b.sales.yesterday)}${sales("Last 7 days", b.sales.week)}${sales("The 7 days before", b.sales.prevWeek)}</div>` : ""}
+    ${b.unavailable && b.unavailable.length ? html`<p class="callout warn small mb-0">Not available just now: ${b.unavailable.join(", ")}. Everything else below is complete.</p>` : ""}
+    ${b.money && b.sales ? html`<div class="kpis cop-kpis">${sales("Today", b.sales.today)}${sales("Yesterday", b.sales.yesterday)}${sales("Last 7 days", b.sales.week)}${sales("The 7 days before", b.sales.prevWeek)}</div>` : ""}
+    ${b.money && b.revenue ? html`<section class="card"><h3>Revenue from the books</h3><p class="small muted">TicketRoom's own revenue is kept apart from what organisers earned. Neither is profit.</p>
+      ${tableOf(["", "Booking fees", "Commission and service fees", "TicketRoom revenue", "Organisers' share"], [["Today", b.revenue.today], ["Last 7 days", b.revenue.week]].map(([k, v]) => html`<tr><td>${k}</td><td>${moneyExact(v.bookingFees)}</td><td>${moneyExact(v.commission + v.serviceFees)}</td><td><strong>${moneyExact(v.ticketRoom)}</strong></td><td>${moneyExact(v.organisers)}</td></tr>`), "")}</section>` : ""}
     <section class="card"><h3>Needs attention</h3>${b.queue.length ? html`<ul class="cop-queue">${b.queue.map((q) => html`<li><a href="${q.link}"><span class="grow">${q.task}</span><span class="badge warn">${q.count}</span></a></li>`)}</ul>` : html`<p class="small muted mb-0">Nothing is waiting for the team.</p>`}</section>
-    <section class="card"><h3>What to do next</h3>${b.recommendations.length ? html`<ul class="mb-0">${b.recommendations.map((r) => html`<li>${r}</li>`)}</ul>` : html`<p class="small muted mb-0">Nothing stands out right now.</p>`}</section>
-    <section class="card"><h3>Events in the next 14 days</h3>${tableOf(["Event", "Starts", "Sold"], b.upcoming.map((e) => html`<tr><td><strong>${e.title}</strong><div class="tiny muted mono">${e.ref}</div></td><td>${fmtDateTime(e.starts)}</td><td>${e.sold} of ${e.capacity}</td></tr>`), "No published events in the next 14 days.")}</section>
+    <section class="card"><h3>Risks and what to do next</h3>${(b.insights || []).length ? html`<ul class="cop-queue">${b.insights.map((i) => html`<li><a href="${i.link || "#/copilot"}"><span class="badge ${i.level === "high" ? "bad" : i.level === "medium" ? "warn" : ""}">${i.level === "high" ? "High" : i.level === "medium" ? "Medium" : "Note"}</span><span class="grow">${i.text}</span></a></li>`)}</ul>` : b.recommendations.length ? html`<ul class="mb-0">${b.recommendations.map((r) => html`<li>${r}</li>`)}</ul>` : html`<p class="small muted mb-0">Nothing stands out right now.</p>`}</section>
+    ${b.orders || (b.money && b.settlements) ? html`<section class="card"><h3>Orders and settlements</h3><dl class="dl">
+      ${b.orders ? html`<dt>Paid without tickets</dt><dd>${b.orders.paidWithoutTickets}</dd><dt>Waiting for payment</dt><dd>${b.orders.awaitingPayment}</dd><dt>Failed checkouts today</dt><dd>${b.orders.failedToday}</dd>` : ""}
+      ${b.money && b.settlements ? html`<dt>Payouts requested</dt><dd>${b.settlements.payoutsRequested.count} · ${moneyExact(b.settlements.payoutsRequested.cents)}</dd><dt>Approved, not paid</dt><dd>${b.settlements.payoutsApproved.count} · ${moneyExact(b.settlements.payoutsApproved.cents)}</dd>
+        <dt>Reconciliation items open</dt><dd>${b.settlements.reconOpen ?? "Not available"}</dd><dt>Book checks failing</dt><dd>${b.settlements.bookExceptions ?? "Not available"}</dd>` : ""}</dl></section>` : ""}
+    ${b.performance && (b.performance.best.length || b.performance.under.length) ? html`<section class="card"><h3>Best and slowest sellers</h3>
+      ${tableOf(b.money ? ["Best sellers, last 30 days", "Orders", "Tickets", "GMV"] : ["Best sellers, last 30 days", "Orders", "Tickets"], b.performance.best.map((x) => html`<tr><td>${x.event}</td><td>${x.orders}</td><td>${x.tickets}</td>${b.money ? html`<td>${moneyExact(x.gmvCents)}</td>` : ""}</tr>`), "No paid sales in the last 30 days.")}
+      ${b.performance.under.length ? html`<div class="mt">${tableOf(["Selling slowly, next 30 days", "Starts", "Sold"], b.performance.under.map((x) => html`<tr><td>${x.event}</td><td>${x.starts}</td><td>${x.sold} of ${x.total} (${x.soldPercent}%)</td></tr>`), "")}</div>` : ""}</section>` : ""}
+    <section class="card"><h3>Events in the next 14 days</h3>${tableOf(["Event", "Starts", "Sold", "Available now"], b.upcoming.map((e) => html`<tr><td><strong>${e.title}</strong><div class="tiny muted mono">${e.ref}</div></td><td>${fmtDateTime(e.starts)}</td><td>${e.sold} of ${e.capacity}</td><td>${e.available ?? ""}</td></tr>`), "No published events in the next 14 days.")}</section>
     <section class="card"><h3>Running low</h3>${tableOf(["Item", "Event", "Left", "Sold"], b.lowStock.map((x) => html`<tr><td>${x.item}</td><td>${x.event}</td><td>${x.available}</td><td>${x.soldPercent}%</td></tr>`), "Nothing is running low.")}${b.soldOut ? html`<p class="small muted mb-0 mt">${b.soldOut} items sold out in the next 60 days.</p>` : ""}</section>
     <section class="card"><h3>Selling slowly</h3>${tableOf(["Item", "Event", "Starts", "Sold"], b.slow.map((x) => html`<tr><td>${x.item}</td><td>${x.event}</td><td>${x.starts}</td><td>${x.soldPercent}%</td></tr>`), "Nothing is selling slowly close to its date.")}</section>
     ${b.money ? html`<section class="card"><h3>Worth a second look</h3>${tableOf(["What", "Detail"], b.unusual.map((x) => html`<tr><td>${x.what}</td><td>${x.detail}</td></tr>`), "Nothing unusual in the last 7 days.")}</section>` : ""}
@@ -312,6 +322,19 @@ async function activityTab(body) {
     </tbody></table></div>` : empty("No changes proposed yet. Ask the Copilot to add tickets, change stock or create a promo code, and the proposal appears here.")}
   </div>`);
   $$("[data-open]", body).forEach((b) => b.addEventListener("click", () => { st.convId = b.dataset.open; store.set(KEEP + "_conv", st.convId); $("[data-tab='chat']", st.main).click(); }));
+  if (!st.info.isAdmin) return;
+  const dg = await get(`${BASE}/diagnostics`);
+  const OUT = { answered: ["Answered", "good"], fallback: ["Figures only", "warn"], failed: ["Failed", "bad"], empty: ["Empty", "warn"] };
+  const box = document.createElement("section");
+  box.className = "card mt cop-diag";
+  render(box, html`<h3>Diagnostics</h3><p class="small muted">The last 60 answers for everyone: model, outcome, the functions it called, time, tokens and Gemini's error if there was one. Questions and customer details are not shown here.</p>
+    ${Object.keys(dg.outcomes).length ? html`<p class="small">${Object.entries(dg.outcomes).map(([k, n]) => `${(OUT[k] || [k])[0]}: ${n}`).join(" · ")}</p>` : ""}
+    ${dg.recent.length ? html`<div class="table-wrap"><table><thead><tr><th>When</th><th>Model</th><th>Outcome</th><th>Functions</th><th class="num">Time</th><th class="num">Tokens</th><th>Problem</th></tr></thead><tbody>
+      ${dg.recent.map((x) => { const [l, t] = OUT[x.outcome] || [x.outcome, ""]; return html`<tr><td class="nowrap">${fmtDateTime(x.at)}</td><td class="small">${x.model || ""}</td><td><span class="badge ${t}">${l}</span></td>
+        <td class="small">${x.tools.map((f) => `${f.tool}${f.ok ? "" : ` (${f.problem || "failed"})`} ${f.ms} ms`).join(", ")}</td><td class="num">${x.latencyMs != null ? `${(x.latencyMs / 1000).toFixed(1)} s` : ""}</td><td class="num">${x.tokensIn + x.tokensOut}</td>
+        <td class="small">${x.error ? [x.error.http ? `HTTP ${x.error.http}` : "", x.error.status || "", x.error.message || x.error.note || ""].filter(Boolean).join(" ") : x.finish && x.finish !== "STOP" ? `Finish: ${x.finish}` : ""}</td></tr>`; })}
+    </tbody></table></div>` : html`<p class="small muted mb-0">No answers yet.</p>`}`);
+  $(".cop-activity", body).append(box);
 }
 
 // ---------------------------------------------------------------- settings
@@ -344,6 +367,10 @@ async function settingsTab(body) {
         ${r.byModel.length ? html`<div class="table-wrap mt"><table><thead><tr><th>Model</th><th class="num">Answers</th><th class="num">Cost</th></tr></thead><tbody>${r.byModel.map((m) => html`<tr><td class="small">${m.model}</td><td class="num">${m.answers}</td><td class="num">${moneyExact(m.costCents)}</td></tr>`)}</tbody></table></div>` : ""}
       </section>
       <section class="card"><h3>Changes this month</h3>${Object.keys(r.actions).length ? html`<dl class="dl">${Object.entries(r.actions).map(([k, n]) => html`<dt>${(STATUS[k] || [k])[0]}</dt><dd>${n}</dd>`)}</dl>` : html`<p class="small muted mb-0">None yet.</p>`}</section>
+      ${can ? html`<section class="card"><h3>Live checks</h3><p class="small muted">Asks the real Gemini API, with the saved key and model, a question that calls a function, then a follow-up. Read-only; nothing is changed.</p>
+        ${s.liveCheck ? html`<p class="small"><span class="badge ${s.liveCheck.ok ? "good" : "bad"}">${s.liveCheck.ok ? "Passed" : "Failed"}</span> ${fmtDateTime(s.liveCheck.at)}, ${s.liveCheck.model}</p>
+          <ul class="small mb-0 cop-checks">${s.liveCheck.checks.map((c) => html`<li><strong>${c.ok ? "Passed" : "Failed"}:</strong> ${c.check} (${(c.ms / 1000).toFixed(1)} s). ${c.detail}</li>`)}</ul>` : html`<p class="small mb-0">Not run yet.</p>`}
+        <button type="button" class="btn btn-ghost btn-sm mt" data-live>Run live checks</button></section>` : ""}
       <section class="card"><h3>Emergency stop</h3><p class="small muted">${s.stopped ? `Stopped${s.stoppedBy ? ` by ${s.stoppedBy}` : ""}${s.stoppedAt ? `, ${fmtDateTime(s.stoppedAt)}` : ""}.` : "Stops all answers at once and expires every open proposal."}</p>
         ${s.stopped ? (can ? html`<button type="button" class="btn btn-primary" data-start>${svgIcon("power", 16)} Turn back on</button>` : html`<p class="small mb-0">An admin can turn it back on.</p>`) : html`<button type="button" class="btn btn-danger" data-stop>${svgIcon("power", 16)} Emergency stop</button>`}</section>
     </aside>
@@ -355,6 +382,10 @@ async function settingsTab(body) {
   $("[data-test]", body).addEventListener("click", async (e) => {
     const b = e.currentTarget; b.disabled = true; b.textContent = "Testing…";
     try { const t = await post(`${BASE}/test`, {}, { timeoutMs: 45000 }); toast(t.detail, t.ok ? "good" : "bad"); paintTab(); } catch (err) { toast(err.message, "bad"); b.disabled = false; b.textContent = "Test connection"; }
+  });
+  $("[data-live]", body)?.addEventListener("click", async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Checking…";
+    try { const t = await post(`${BASE}/live-checks`, {}, { timeoutMs: 250000 }); toast(t.ok ? "Live checks passed." : "A live check failed. See the details.", t.ok ? "good" : "bad"); paintTab(); } catch (err) { toast(err.message, "bad"); b.disabled = false; b.textContent = "Run live checks"; }
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();

@@ -42,6 +42,7 @@ require TR_APP . '/lib/ai.php';
 require TR_APP . '/lib/languages.php';
 require TR_APP . '/lib/aiguard.php';
 require TR_APP . '/lib/copilot.php';
+require TR_APP . '/lib/copilot_insights.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be

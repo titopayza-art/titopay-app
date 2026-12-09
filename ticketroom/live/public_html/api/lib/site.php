@@ -48,7 +48,7 @@ function setting_defaults(): array
             'features' => array_fill_keys(array_keys(COP_FEATURES), true), 'actions' => array_fill_keys(array_keys(COP_ACTION_GROUPS), true),
             'requestsPerDay' => 300, 'perAdminHour' => 60, 'dailyRandCents' => 5000, 'monthlyRandCents' => 50000, 'maxInputTokens' => 30000, 'maxOutputTokens' => 2048,
             'maxToolCalls' => 6, 'timeoutSeconds' => 60, 'maxMessages' => 120, 'bulkLimit' => 100, 'highImpactRows' => 10, 'approvalMinutes' => 60, 'maxAttachmentKb' => 2048,
-            'retentionDays' => 90, 'lastTest' => null],
+            'retentionDays' => 90, 'lastTest' => null, 'liveCheck' => null],
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
         // not records and go sooner.

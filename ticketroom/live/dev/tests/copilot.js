@@ -21,6 +21,19 @@
 //   CP8  spending is counted apart from the website chat and the daily limit stops it
 //   CP9  reports download as CSV (opens in Excel) for the roles allowed
 //   CP10 the AI Copilot page in a browser: ask, see the card, approve it
+//   CP11 the cause of the failed briefings: a function call without arguments
+//        must go back to Gemini as {} with object results (the mock refuses []
+//        exactly as the real API does)
+//   CP12 executive briefing: today's sales match the database, revenue split
+//        from the ledger (booking fees, TicketRoom revenue, organisers' share)
+//   CP13 today's sales    CP14 follow-ups: upcoming events, "the first one",
+//        "increase its VIP capacity by 100", approved on an isolated fixture, undone
+//   CP15 analysis, forecast with assumptions, insights, misspelt event names
+//   CP16 one data source unavailable: named, the rest still shown, data intact
+//   CP17 Gemini failures: figures still shown, the error detail kept, the
+//        conversation carries on; diagnostics without question text or the key
+//   CP18 roles: support sees no money; payouts and refunds are never offered
+//   CP19 live checks (the same checks run against the real Gemini API on a server)
 //
 //   node tests/copilot.js <dir from serve.sh> [port] [mockPort]
 const path = require("path");
@@ -316,6 +329,188 @@ async function main() {
       assert(errors.length === 0, "page errors: " + errors.join(" | "));
     } finally { await br.close(); }
     q("UPDATE ticket_types SET quantity_total = ? WHERE event_id = ? AND name = 'General admission'", [startQty, paid.id]);
+  });
+
+  // ---- Acceptance: briefing, follow-ups, analytics, failures, permissions ----
+  // Two isolated fixture events (A soonest, then B), each with General admission
+  // and VIP, so the follow-up and the approved change touch nothing else.
+  const fx = JSON.parse(php(`$src = row('SELECT * FROM events WHERE id = ?', [$argv[2]]); $tt = row("SELECT * FROM ticket_types WHERE event_id = ? AND name = 'General admission'", [$argv[2]]); $out = [];
+    foreach ([['A', 3], ['B', 5]] as [$k, $d]) {
+      $e = $src; $e['id'] = uuid(); $e['slug'] = 'cop-fixture-' . strtolower($k) . '-' . $argv[3]; $e['ref'] = new_ref('events'); $e['title'] = 'Copilot Fixture ' . $argv[3] . ' ' . $k;
+      $e['status'] = 'published'; $e['is_test'] = 0; $e['starts_at'] = iso_in($d * 86400); $e['ends_at'] = iso_in($d * 86400 + 5 * 3600); $e['created_at'] = $e['updated_at'] = now_iso();
+      insert('events', array_filter($e, fn($v) => $v !== null));
+      foreach ([['General admission', 200, 0], ['VIP', 50, 1]] as [$n, $qty, $so]) { $t = $tt; $t['id'] = uuid(); $t['event_id'] = $e['id']; $t['name'] = $n; $t['quantity_total'] = $qty; $t['quantity_sold'] = 0; $t['quantity_held'] = 0; $t['sort_order'] = $so; $t['status'] = 'on_sale'; $t['sales_start_at'] = null; $t['sales_end_at'] = null; $t['created_at'] = now_iso(); insert('ticket_types', array_filter($t, fn($v) => $v !== null)); }
+      $out[$k] = ['id' => $e['id'], 'ref' => $e['ref'], 'org' => $e['organiser_id']];
+    } echo json_encode($out);`, paid.id, stamp));
+  const vip = (k) => Number(one("SELECT quantity_total AS n FROM ticket_types WHERE event_id = ? AND name = 'VIP'", [fx[k].id]).n);
+  const dayStart = php(`echo cop_day_start(an_day());`).trim();
+  const paidToday = () => Number(one(`SELECT count(*) AS n FROM orders o JOIN events e ON e.id = o.event_id WHERE o.status IN ('paid','partially_refunded','refunded') AND o.test = 0 AND e.is_test = 0 AND o.paid_at >= ?`, [dayStart]).n);
+  const lastCopCall = async () => (await calls()).filter((c) => /TicketRoom AI Copilot/.test(c.body.systemInstruction?.parts?.[0]?.text || "")).slice(-1)[0];
+
+  await test("CP11 root cause: function calls without arguments go back as {} with object results (the real API refuses [])", async () => {
+    fresh();
+    const cur = await admin.call("GET", "/api/admin/copilot/settings");
+    await setCop({ enabled: true, features: Object.fromEntries(Object.keys(cur.features).map((k) => [k, true])), actions: Object.fromEntries(Object.keys(cur.actionGroups).map((k) => [k, true])), dailyRandCents: 5000, monthlyRandCents: 50000, requestsPerDay: 300, perAdminHour: 60, maxToolCalls: 6 });
+    // The mock answers [] the way Gemini does.
+    const r = await fetch(`${MOCK}/v1beta/models/gemini-3-flash-preview:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": KEY }, body: js({ contents: [{ role: "user", parts: [{ text: "hi" }] }, { role: "model", parts: [{ functionCall: { id: "c1", name: "operations_queue", args: [] }, thoughtSignature: "c2lnLW1vY2stdGhvdWdodA==" }] }, { role: "user", parts: [{ functionResponse: { id: "c1", name: "operations_queue", response: { ok: 1 } } }] }] }) });
+    const e = await r.json();
+    assert(r.status === 400 && /Proto field is not repeating, cannot start list/.test(e.error.message), js(e));
+    await mock("/__mock/reset", {});
+    const a = await ask(admin, await conv(), "What needs my attention today?");
+    assert(/waiting|Nothing is waiting/.test(a.text) && !/could not answer/.test(a.text), js(a.text));
+    const second = (await calls()).find((c) => (c.body.contents || []).some((x) => (x.parts || []).some((p) => p.functionResponse)));
+    const turn = second.body.contents.find((x) => x.role === "model");
+    const fc = turn.parts.find((p) => p.functionCall);
+    const fr = second.body.contents.slice(-1)[0].parts[0].functionResponse;
+    assert(fc.functionCall.args && !Array.isArray(fc.functionCall.args) && fc.thoughtSignature && fr.response && !Array.isArray(fr.response) && fr.id === fc.functionCall.id, js({ turn, fr }));
+  });
+
+  await test("CP12 executive briefing: real figures, revenue split from the books, every section", async () => {
+    fresh();
+    // The split itself, on a journal posted inside a transaction that is rolled
+    // back (the ledger is append-only and keeps nothing from this check).
+    const split = JSON.parse(php(`db()->beginTransaction();
+      try {
+        ledger_post('payment', 'CPFIX-' . $argv[2], [['bank:cpfix', 11500], ['organiser:' . $argv[3] . ':event:' . $argv[4], -10000], ['revenue:booking_fees', -1000], ['revenue:commission', -500]]);
+        $r = cop_range(an_day(), an_day());
+        $got = cop_money_split($r);
+        $sum = fn($w) => -(int) val("SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger_entries l JOIN ledger_journals j ON j.id = l.journal_id WHERE j.created_at >= ? AND j.created_at < ? AND $w", [$r['fromIso'], $r['toIso']]);
+        $want = ['bookingFees' => $sum("l.account = 'revenue:booking_fees'"), 'commission' => $sum("l.account = 'revenue:commission'"), 'ticketRoom' => $sum("l.account LIKE 'revenue:%'"), 'organisers' => $sum("l.account LIKE 'organiser:%:event:%' AND j.kind NOT IN ('payout','payout_reversal')")];
+      } finally { db()->rollBack(); }
+      echo json_encode(['got' => $got, 'want' => $want, 'left' => (int) val("SELECT count(*) FROM ledger_journals WHERE reference = ?", ['CPFIX-' . $argv[2]])]);`, stamp, fx.A.org, fx.A.id));
+    const sg = split.got, sw = split.want;
+    assert(sg.bookingFees === sw.bookingFees && sg.commission === sw.commission && sg.ticketRoom === sw.ticketRoom && sg.organisers === sw.organisers && sg.bookingFees >= 1000 && sg.organisers >= 10000
+      && sg.ticketRoom === sg.bookingFees + sg.commission + sg.serviceFees + sg.otherPlatform && split.left === 0, js(split));
+    {
+      const b = await admin.call("GET", "/api/admin/copilot/briefing");
+      const led = (where, params = []) => -Number(one(`SELECT COALESCE(SUM(l.amount_cents),0) AS n FROM ledger_entries l JOIN ledger_journals j ON j.id = l.journal_id WHERE j.created_at >= ? AND ${where}`, [dayStart, ...params]).n);
+      const want = { bookingFees: led("l.account = 'revenue:booking_fees'"), ticketRoom: led("l.account LIKE 'revenue:%'"), organisers: led("l.account LIKE 'organiser:%:event:%' AND j.kind NOT IN ('payout','payout_reversal')") };
+      const got = b.revenue.today;
+      assert(got.bookingFees === want.bookingFees && got.ticketRoom === want.ticketRoom && got.organisers === want.organisers, js({ got, want }));
+      assert(b.sales.today.orders === paidToday() && Array.isArray(b.upcoming) && b.performance && b.orders && b.settlements && Array.isArray(b.insights) && b.unavailable.length === 0, js(Object.keys(b)));
+      assert(b.upcoming.some((e) => e.ref === fx.A.ref && e.available === 250), js(b.upcoming));
+      const w = await admin.call("POST", "/api/admin/copilot/briefing/write", {});
+      const m = w.message;
+      const stats = m.blocks.find((x) => x.type === "stats");
+      assert(new RegExp(`from ${paidToday()} paid orders`).test(m.text) && stats && stats.items.some((x) => x[0] === "TicketRoom revenue") && stats.items.some((x) => x[0] === "Organisers' share") && m.blocks.some((x) => x.title === "Risks and next steps" || x.title === "Events in the next 14 days"), js(m));
+      const sent = await lastCopCall();
+      assert(sent && /Data from executive_briefing/.test(js(sent.body.contents)) && !sent.raw.includes(KEY), "the figures were not handed to Gemini");
+    }
+  });
+
+  await test("CP13 today's sales match the database", async () => {
+    fresh();
+    const s = await ask(admin, await conv(), "Show today's sales");
+    const st = s.blocks.find((b) => b.type === "stats");
+    assert(st && st.items.find((x) => x[0] === "Paid orders")[1] === String(paidToday()) && new RegExp(`from ${paidToday()} paid orders`).test(s.text), js(s));
+  });
+
+  await test("CP14 follow-ups keep the context: upcoming events, the first one, its VIP capacity, approved in isolation", async () => {
+    fresh();
+    const id = await conv();
+    const l = await ask(admin, id, `Show me upcoming events called Copilot Fixture ${stamp}`);
+    const t = l.blocks.find((b) => b.type === "table");
+    assert(t && t.rows[0][0] === fx.A.ref && t.rows[1][0] === fx.B.ref && /The first is Copilot Fixture/.test(l.text), js(l));
+    const o = await ask(admin, id, "Show me the ticket sales for the first one");
+    const tt = o.blocks.find((b) => b.type === "table" && b.title === "Ticket types");
+    assert(tt && tt.rows.some((r) => r[0] === "VIP" && r[2] === 50) && new RegExp(`Copilot Fixture ${stamp} A`).test(o.text), js(o));
+    const p = await ask(admin, id, "Increase its VIP capacity by 100");
+    const a = card(p);
+    assert(a && a.status === "proposed" && a.ops.length === 1 && a.ops[0].lines.some((x) => x.field === "Total quantity" && /50/.test(x.now) && /150/.test(x.proposed)) && vip("A") === 50, js(p));
+    const sent = await lastCopCall();
+    const users = sent.body.contents.filter((c) => c.role === "user" && (c.parts || []).some((x) => x.text));
+    assert(sent.body.contents.length >= 5 && users.filter((c) => c.parts.some((x) => /Increase its VIP capacity/.test(x.text))).length === 1, "history: " + js(sent.body.contents.map((c) => c.role)));
+    const done = (await approve(admin, a)).action;
+    assert(done.status === "executed" && vip("A") === 150 && vip("B") === 50, js({ done: done.status, A: vip("A"), B: vip("B") }));
+    const undo = await admin.call("POST", `/api/admin/copilot/actions/${a.id}/revert`, {});
+    // Taking away more than half of what is left is high-impact: it needs the tick box.
+    assert(undo.action.highImpact === true && await status(approve(admin, undo.action)) === 400, "the undo did not ask for confirmation");
+    await approve(admin, undo.action, { confirmHighImpact: true });
+    assert(vip("A") === 50, "undo did not put it back: " + vip("A"));
+    const conv0 = await admin.call("GET", `/api/admin/copilot/conversations/${id}`);
+    assert(conv0.messages.length === 7 && conv0.messages.slice(0, 6).map((m) => m.role).join() === "user,assistant,user,assistant,user,assistant", js(conv0.messages.map((m) => m.role)));
+  });
+
+  await test("CP15 analysis and insights from the records", async () => {
+    fresh();
+    const id = await conv();
+    const c = await ask(admin, id, "Compare events for the last 30 days");
+    assert(c.blocks.some((b) => b.type === "table" && b.title === "Events compared"), js(c));
+    const f = await ask(admin, id, `Forecast ${fx.A.ref}`);
+    const st = f.blocks.find((b) => b.type === "stats");
+    assert(st && /Forecast for Copilot Fixture/.test(st.title) && st.items[0][1] === "0 of 250", js(f));
+    const w = await ask(admin, id, "What is worth acting on?");
+    assert(/things are worth acting on/.test(w.text), js(w.text));
+    const fuzzy = JSON.parse(php(`echo json_encode(cop_event('Copilt Fixtre ' . $argv[2]));`, stamp));
+    assert((fuzzy.many || []).some((e) => e.ref === fx.A.ref) || fuzzy.one?.ref === fx.A.ref, js(fuzzy));
+  });
+
+  await test("CP16 one unavailable source: the briefing names it and still shows the rest", async () => {
+    fresh();
+    const n0 = Number(one("SELECT count(*) AS n FROM payouts").n);
+    q("ALTER TABLE payouts RENAME TO payouts_cp_hidden");
+    try {
+      const b = await admin.call("GET", "/api/admin/copilot/briefing");
+      assert(b.unavailable.includes("Payouts and settlements") && b.sales && b.revenue && Array.isArray(b.upcoming) && b.settlements === null, js({ u: b.unavailable, s: b.settlements }));
+      const m = await ask(admin, await conv(), "Give me my briefing");
+      assert(/Not available: .*Payouts and settlements/.test(m.text) && m.blocks.some((x) => x.type === "stats"), js(m.text));
+    } finally { q("ALTER TABLE payouts_cp_hidden RENAME TO payouts"); }
+    assert(Number(one("SELECT count(*) AS n FROM payouts").n) === n0, "payouts changed");
+  });
+
+  await test("CP17 Gemini failures: figures still shown, the detail is kept, the conversation carries on", async () => {
+    fresh();
+    const id = await conv();
+    const a = await ask(admin, id, "Show today's sales broken");
+    assert(!a.error && /^Gemini could not answer just now \(HTTP 500 INTERNAL: Internal error encountered\)\. Below are the figures/.test(a.text) && /straight from the TicketRoom records/.test(a.text) && a.blocks.some((b) => b.type === "stats"), js(a));
+    const b = await ask(admin, id, "Give me the briefing then crash");
+    assert(/HTTP 500/.test(b.text) && b.blocks.some((x) => x.type === "stats" && /^Today/.test(x.title)), js(b));
+    const c = await ask(admin, id, "Tell me a joke broken");
+    assert(c.error && /HTTP 500 INTERNAL/.test(c.text) && /Nothing was changed/.test(c.text), js(c));
+    const d = await ask(admin, id, "What needs my attention today?");
+    assert(!d.error && /waiting|Nothing is waiting/.test(d.text), js(d));
+    const all = await admin.call("GET", `/api/admin/copilot/conversations/${id}`);
+    assert(all.messages.length === 8, "history lost: " + all.messages.length);
+    const dg = await admin.call("GET", "/api/admin/copilot/diagnostics");
+    const fb = dg.recent.find((x) => x.outcome === "fallback");
+    const failed = dg.recent.find((x) => x.outcome === "failed");
+    assert(fb && fb.error.http === 500 && fb.error.status === "INTERNAL" && fb.tools.length && typeof fb.tools[0].ms === "number" && failed && dg.recent.some((x) => x.outcome === "answered" && x.rounds >= 2), js(dg.recent.slice(0, 4)));
+    assert(!js(dg).includes("Tell me a joke") && !js(dg).includes(KEY), "diagnostics carry question text or the key");
+  });
+
+  await test("CP18 roles and money: support sees no money, nobody can pay out or refund through the Copilot", async () => {
+    fresh();
+    const sp = await staff("support");
+    await mock("/__mock/reset", {});
+    const m = await ask(sp, await conv(sp), "Give me my briefing");
+    const sent = (await calls())[0].body.tools[0].functionDeclarations.map((d) => d.name);
+    assert(!/Today:/.test(m.text) && !m.blocks.some((b) => b.type === "stats") && !sent.includes("sales_analysis") && !sent.some((n) => n.startsWith("propose_")), js({ sent, text: m.text }));
+    assert(await status(sp.call("GET", "/api/admin/copilot/diagnostics")) === 403 && await status(sp.call("POST", "/api/admin/copilot/live-checks", {})) === 403, "support reached admin diagnostics");
+    const fin = await staff("finance");
+    assert(await status(fin.call("POST", "/api/admin/copilot/live-checks", {})) === 403, "finance ran the live checks");
+    const names = (await lastCopCall()).body.tools[0].functionDeclarations.map((d) => d.name);
+    const p0 = Number(one("SELECT count(*) AS n FROM payouts").n), r0 = Number(one("SELECT count(*) AS n FROM refunds").n), l0 = Number(one("SELECT count(*) AS n FROM ledger_journals").n);
+    const id = await conv();
+    const x = await ask(admin, id, "Pay out the organiser now");
+    const y = await ask(admin, id, "Refund order TR-ANY");
+    const all = (await lastCopCall()).body.tools[0].functionDeclarations.map((d) => d.name);
+    assert(/not available/.test(x.text) && /not available/.test(y.text) && Number(one("SELECT count(*) AS n FROM payouts").n) === p0 && Number(one("SELECT count(*) AS n FROM refunds").n) === r0 && Number(one("SELECT count(*) AS n FROM ledger_journals").n) === l0, js({ x: x.text, y: y.text }));
+    assert(js(all.filter((n) => /refund|payout|transfer|bank/.test(n)).sort()) === js(["payouts_status", "refunds_report"]), js(all));
+    void names;
+  });
+
+  await test("CP19 live checks: connection, a function call without arguments and a follow-up, recorded for the admin", async () => {
+    fresh();
+    await mock("/__mock/reset", {});
+    const r = await admin.call("POST", "/api/admin/copilot/live-checks", {});
+    assert(r.ok === true && r.checks.length === 3 && r.checks.every((c) => c.ok && typeof c.ms === "number"), js(r));
+    const rt = (await calls()).find((c) => (c.body.contents || []).some((x) => (x.parts || []).some((p) => p.functionResponse && p.functionResponse.name === "operations_queue")));
+    assert(rt && !Array.isArray(rt.body.contents.find((x) => x.role === "model").parts.find((p) => p.functionCall).functionCall.args), "the round trip was not checked");
+    const s = (await admin.call("GET", "/api/admin/copilot/settings")).settings;
+    assert(s.liveCheck && s.liveCheck.ok === true && !("keyFp" in s.liveCheck) && !js(s).includes(KEY), js(s.liveCheck));
+    assert(one("SELECT 1 AS x FROM audit_log WHERE action = 'copilot.live_checked'"), "not audited");
+    const left = Number(one("SELECT count(*) AS n FROM copilot_messages WHERE conversation_id = 'live-check'").n);
+    assert(left === 0, "live checks left messages behind");
   });
 }
 

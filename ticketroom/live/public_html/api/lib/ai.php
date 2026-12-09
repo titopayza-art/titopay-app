@@ -466,8 +466,10 @@ function gemini_request_once(string $model, array $payload, ?callable $onText, i
     $key = ai_key();
     if ($key === '') throw new AiError('no_key', 'No Gemini API key is saved.');
     $url = ai_base() . '/models/' . rawurlencode($model) . ($onText ? ':streamGenerateContent?alt=sse' : ':generateContent');
-    $parts = []; $usage = []; $finish = null; $blocked = null; $buf = ''; $body = ''; $httpCode = 0;
-    $take = function (array $chunk) use (&$parts, &$usage, &$finish, &$blocked, $onText) {
+    $parts = []; $raw = []; $usage = []; $finish = null; $blocked = null; $buf = ''; $body = ''; $httpCode = 0;
+    // $raw keeps Gemini's parts exactly as sent (objects stay objects), for sending the turn back.
+    $take = function (array $chunk, $rawChunk = null) use (&$parts, &$raw, &$usage, &$finish, &$blocked, $onText) {
+        if (is_object($rawChunk)) foreach ((array) ($rawChunk->candidates[0]->content->parts ?? []) as $rp) if (is_object($rp)) $raw[] = $rp;
         if (isset($chunk['promptFeedback']['blockReason'])) $blocked = (string) $chunk['promptFeedback']['blockReason'];
         if (isset($chunk['usageMetadata'])) $usage = $chunk['usageMetadata'];
         $c = $chunk['candidates'][0] ?? null;
@@ -494,7 +496,7 @@ function gemini_request_once(string $model, array $payload, ?callable $onText, i
             while (($i = strpos($buf, "\n")) !== false) {
                 $line = rtrim(substr($buf, 0, $i), "\r");
                 $buf = substr($buf, $i + 1);
-                if (str_starts_with($line, 'data:')) { $j = json_decode(trim(substr($line, 5)), true); if (is_array($j)) $take($j); }
+                if (str_starts_with($line, 'data:')) { $j = json_decode(trim(substr($line, 5)), true); if (is_array($j)) $take($j, json_decode(trim(substr($line, 5)))); }
             }
             return strlen($data);
         }]);
@@ -507,9 +509,21 @@ function gemini_request_once(string $model, array $payload, ?callable $onText, i
     if ($ok === false) throw ai_curl_failure($errno, $error, $timing, str_starts_with($url, 'https:'));
     unset($timing['connected'], $timing['secured']);
     if ($httpCode !== 200) throw ai_http_error($httpCode, $body, $timing);
-    if (!$onText) { $j = json_decode($body, true); if (!is_array($j)) throw new AiError('error', 'Gemini sent an answer TicketRoom could not read.'); $take($j); }
-    elseif (trim($buf) !== '' && str_starts_with(trim($buf), 'data:')) { $j = json_decode(trim(substr(trim($buf), 5)), true); if (is_array($j)) $take($j); }
-    return ['parts' => $parts, 'usage' => $usage, 'finish' => $finish, 'blocked' => $blocked, 'timing' => $timing];
+    if (!$onText) { $j = json_decode($body, true); if (!is_array($j)) throw new AiError('error', 'Gemini sent an answer TicketRoom could not read.'); $take($j, json_decode($body)); }
+    elseif (trim($buf) !== '' && str_starts_with(trim($buf), 'data:')) { $j = json_decode(trim(substr(trim($buf), 5)), true); if (is_array($j)) $take($j, json_decode(trim(substr(trim($buf), 5)))); }
+    return ['parts' => $parts, 'rawParts' => $raw, 'usage' => $usage, 'finish' => $finish, 'blocked' => $blocked, 'timing' => $timing];
+}
+// The model's turn goes back to Gemini exactly as Gemini sent it. Decoded into
+// PHP arrays, a function call without arguments ("args": {}) would go back as
+// "args": [] and Gemini refuses the whole request; Gemini 3 also needs every
+// thought signature back unchanged.
+function ai_model_turn(array $r): array { return ['role' => 'model', 'parts' => !empty($r['rawParts']) ? $r['rawParts'] : $r['parts']]; }
+// A function's answer must reach Gemini as a JSON object, never a list or [].
+function ai_fn_response($res)
+{
+    if (!is_array($res)) return ['result' => $res];
+    if ($res === []) return (object) [];
+    return array_is_list($res) ? ['result' => $res] : $res;
 }
 // Google's error answer in TicketRoom's terms.
 function ai_http_error(int $httpCode, string $body, array $timing): AiError
@@ -525,7 +539,7 @@ function ai_http_error(int $httpCode, string $body, array $timing): AiError
     };
     $reason = '';
     foreach ((array) ($err['details'] ?? []) as $d) if (is_array($d) && !empty($d['reason'])) { $reason = (string) $d['reason']; break; }
-    return new AiError($note, $msg, $timing + ['status' => (string) ($err['status'] ?? ''), 'reason' => $reason]);
+    return new AiError($note, $msg, $timing + ['http' => $httpCode, 'status' => (string) ($err['status'] ?? ''), 'reason' => $reason]);
 }
 function ai_clean_text(string $t): string
 {
@@ -609,10 +623,10 @@ function ai_answer_with(string $model, string $question, array $history, array $
         if (!$calls) break;
         // The model's turn goes back exactly as it came: Gemini 3 needs the thought
         // signatures on its function calls, and each answer carries the call's id.
-        $contents[] = ['role' => 'model', 'parts' => $r['parts']];
+        $contents[] = ai_model_turn($r);
         $answers = [];
         foreach (array_slice($calls, 0, 4) as $c) {
-            $fr = ['name' => (string) $c['functionCall']['name'], 'response' => ai_run_tool((string) $c['functionCall']['name'], $c['functionCall']['args'] ?? [], $s['features'], $ctx)];
+            $fr = ['name' => (string) $c['functionCall']['name'], 'response' => ai_fn_response(ai_run_tool((string) $c['functionCall']['name'], $c['functionCall']['args'] ?? [], $s['features'], $ctx))];
             if (isset($c['functionCall']['id']) && is_string($c['functionCall']['id'])) $fr = ['id' => $c['functionCall']['id']] + $fr;
             $answers[] = ['functionResponse' => $fr];
         }

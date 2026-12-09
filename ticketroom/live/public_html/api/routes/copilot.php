@@ -29,8 +29,12 @@ function cop_add_message(string $convId, string $role, string $text, array $data
 }
 function cop_public_settings(array $s): array
 {
-    return array_diff_key($s, ['lastTest' => 1]) + ['lastTestOk' => cop_test_passed($s), 'lastTestAt' => $s['lastTest']['at'] ?? null, 'lastTestDetail' => $s['lastTest']['detail'] ?? null];
+    return array_diff_key($s, ['lastTest' => 1, 'liveCheck' => 1]) + ['liveCheck' => is_array($s['liveCheck'] ?? null) ? array_diff_key($s['liveCheck'], ['keyFp' => 1]) : null, 'lastTestOk' => cop_test_passed($s), 'lastTestAt' => $s['lastTest']['at'] ?? null, 'lastTestDetail' => $s['lastTest']['detail'] ?? null];
 }
+// Shared hosting stops PHP after 30 seconds by default; an answer may take
+// several rounds with Gemini, so it gets the Copilot's own time limit and is
+// kept even if the browser goes away.
+function cop_time_limit(array $s): void { @set_time_limit((int) $s['timeoutSeconds'] + 45); ignore_user_abort(true); }
 function cop_suggestions(array $u): array
 {
     $out = ['What needs my attention today?', 'Which upcoming events are selling slowly?', 'Which ticket types are nearly sold out?'];
@@ -110,21 +114,22 @@ route('POST', '/api/admin/copilot/conversations/:id/messages', function ($a) {
     foreach ($b['attachments'] ?? [] as $fid) { $f = row('SELECT * FROM copilot_attachments WHERE id = ? AND user_id = ?', [$fid, $u['id']]); if (!$f) throw not_found('An attached file was not found.'); $files[] = $f; }
     if (!cop_lock($u['id'], (int) $s['timeoutSeconds'] + 15)) throw new AppError(429, 'busy', 'Your previous question is still being answered.');
     $advanced = !empty($b['advanced']);
+    cop_time_limit($s);
     try {
         if (!cop_take_request($s)) throw new AppError(503, 'copilot_daily_requests', COP_BLOCKED_TEXT['daily_requests']);
-        cop_add_message($c['id'], 'user', $b['text'], ['files' => array_map(fn($f) => ['id' => $f['id'], 'name' => $f['name'], 'type' => COP_FILE_TYPES[$f['mime']] ?? ''], $files)], ['requestId' => $b['requestId']]);
+        $asked = cop_add_message($c['id'], 'user', $b['text'], ['files' => array_map(fn($f) => ['id' => $f['id'], 'name' => $f['name'], 'type' => COP_FILE_TYPES[$f['mime']] ?? ''], $files)], ['requestId' => $b['requestId']]);
         foreach ($files as $f) q('UPDATE copilot_attachments SET conversation_id = ? WHERE id = ?', [$c['id'], $f['id']]);
         if ((int) val('SELECT count(*) FROM copilot_messages WHERE conversation_id = ?', [$c['id']]) === 1 && $c['title'] === 'New conversation')
             q('UPDATE copilot_conversations SET title = ? WHERE id = ?', [mb_strimwidth(preg_replace('/\s+/', ' ', $b['text']), 0, 70, '…'), $c['id']]);
     } catch (Throwable $e) { cop_unlock($u['id']); throw $e; }
-    $run = function (?callable $onText) use ($u, $c, $b, $files, $advanced): array {
+    $run = function (?callable $onText) use ($u, $c, $b, $files, $advanced, $asked): array {
         try {
-            $r = cop_answer($u, $c, $b['text'], $files, $advanced, $onText);
+            $r = cop_answer($u, $c, $b['text'], $files, $advanced, $onText, ['beforeId' => (int) $asked['id']]);
             $props = array_map(fn($x) => $x['action']['title'] . ' (' . $x['action']['status'] . ')', array_filter($r['blocks'], fn($x) => $x['type'] === 'proposal'));
-            $m = cop_add_message($c['id'], 'assistant', $r['text'], ['blocks' => $r['blocks'], 'refs' => $r['refs'], 'tools' => $r['tools'], 'proposals' => array_values($props)], $r + ['requestId' => null]);
+            $m = cop_add_message($c['id'], 'assistant', $r['text'], array_filter(['blocks' => $r['blocks'], 'refs' => $r['refs'], 'tools' => $r['tools'], 'proposals' => array_values($props), 'degraded' => $r['degraded'] ?? null, 'diag' => $r['diag']]), $r + ['requestId' => null]);
         } catch (AiError $e) {
             ai_log('copilot_error', ['note' => $e->note, 'message' => ai_scrub($e->getMessage(), 200)]);
-            $m = cop_add_message($c['id'], 'assistant', cop_ai_error_text($e), ['error' => $e->note]);
+            $m = cop_add_message($c['id'], 'assistant', cop_ai_error_text($e), ['error' => $e->note, 'diag' => $e->info['diag'] ?? ['outcome' => 'failed', 'error' => cop_err_info($e)]]);
         } catch (AppError $e) {
             $m = cop_add_message($c['id'], 'assistant', $e->getMessage(), ['error' => 'input']);
         } finally { cop_unlock($u['id']); }
@@ -195,10 +200,11 @@ route('POST', '/api/admin/copilot/briefing/write', function () {
         if (!cop_take_request($s)) throw new AppError(503, 'copilot_daily_requests', COP_BLOCKED_TEXT['daily_requests']);
         $conv = ['id' => uuid(), 'user_id' => $u['id'], 'title' => 'Briefing ' . an_day(), 'context_json' => null, 'created_at' => now_iso(), 'updated_at' => now_iso()];
         insert('copilot_conversations', $conv);
-        $ask = 'Write my executive briefing for today: performance, upcoming events, stock, what needs attention, risks and the three most useful next steps. Use the functions for every figure.';
-        cop_add_message($conv['id'], 'user', $ask);
-        try { $r = cop_answer($u, $conv, $ask, [], false, null); $m = cop_add_message($conv['id'], 'assistant', $r['text'], ['blocks' => $r['blocks'], 'refs' => $r['refs']], $r); }
-        catch (AiError $e) { $m = cop_add_message($conv['id'], 'assistant', cop_ai_error_text($e), ['error' => $e->note]); }
+        $ask = 'Write my executive briefing for today from the data below: how sales and revenue are going (keep TicketRoom\'s own revenue apart from the organisers\' share), upcoming events and availability, the best and slowest sellers, outstanding orders, team tasks and settlements, risks, and the three most useful next steps. If a section is listed as unavailable, say so plainly.';
+        $asked = cop_add_message($conv['id'], 'user', $ask);
+        cop_time_limit($s);
+        try { $r = cop_answer($u, $conv, $ask, [], false, null, ['beforeId' => (int) $asked['id'], 'prefetch' => ['executive_briefing' => []]]); $m = cop_add_message($conv['id'], 'assistant', $r['text'], array_filter(['blocks' => $r['blocks'], 'refs' => $r['refs'], 'tools' => $r['tools'], 'degraded' => $r['degraded'] ?? null, 'diag' => $r['diag']]), $r); }
+        catch (AiError $e) { $m = cop_add_message($conv['id'], 'assistant', cop_ai_error_text($e), ['error' => $e->note, 'diag' => $e->info['diag'] ?? ['outcome' => 'failed', 'error' => cop_err_info($e)]]); }
     } finally { cop_unlock($u['id']); }
     return ['conversationId' => $conv['id'], 'message' => cop_message_view($m)];
 });
@@ -247,6 +253,34 @@ route('POST', '/api/admin/copilot/test', function () {
     cop_settings_save(['lastTest' => ['ok' => $ok, 'at' => now_iso(), 'model' => $model, 'keyFp' => ai_key_fp(), 'detail' => $detail]], $u['id']);
     audit('copilot.tested', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'copilot', 'details' => ['ok' => $ok, 'model' => $model]]);
     return ['ok' => $ok, 'detail' => $detail];
+});
+// Live checks against the real Gemini API with the saved key and model (read-only).
+route('POST', '/api/admin/copilot/live-checks', function () {
+    $u = require_role('admin');
+    limit('copcheck', 10, 3600, $u['id']);
+    $s = cop_settings();
+    if (!cop_lock($u['id'], 200)) throw new AppError(429, 'busy', 'Your previous question is still being answered.');
+    @set_time_limit(240); ignore_user_abort(true);
+    try { $r = cop_live_checks($u, $s); } finally { cop_unlock($u['id']); }
+    cop_settings_save(['liveCheck' => $r], $u['id']);
+    audit('copilot.live_checked', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'copilot', 'details' => ['ok' => $r['ok'], 'model' => $r['model'], 'checks' => array_map(fn($c) => [$c['check'], $c['ok']], $r['checks'])]]);
+    return $r;
+});
+// What happened on recent answers: model, outcome, functions, timing, tokens and
+// Gemini's error. No question text or customer details.
+route('GET', '/api/admin/copilot/diagnostics', function () {
+    require_role('admin');
+    $list = [];
+    foreach (rows("SELECT id, created_at, model, tokens_in, tokens_out, data_json FROM copilot_messages WHERE role = 'assistant' ORDER BY id DESC LIMIT 60") as $m) {
+        $d = json_decode((string) $m['data_json'], true) ?: [];
+        $g = $d['diag'] ?? null;
+        $list[] = ['at' => $m['created_at'], 'model' => $g['model'] ?? $m['model'], 'outcome' => $g['outcome'] ?? (!empty($d['error']) ? 'failed' : 'answered'),
+            'rounds' => $g['rounds'] ?? null, 'tools' => array_map(fn($t) => ['tool' => $t['tool'], 'ok' => (bool) $t['ok'], 'ms' => (int) $t['ms'], 'problem' => $t['problem'] ?? null], $g['tools'] ?? []),
+            'latencyMs' => $g['latencyMs'] ?? null, 'tokensIn' => (int) $m['tokens_in'], 'tokensOut' => (int) $m['tokens_out'], 'finish' => $g['finish'] ?? null, 'error' => $g['error'] ?? (!empty($d['error']) ? ['note' => $d['error']] : null)];
+    }
+    $sum = [];
+    foreach ($list as $x) $sum[$x['outcome']] = ($sum[$x['outcome']] ?? 0) + 1;
+    return ['recent' => $list, 'outcomes' => $sum, 'liveCheck' => cop_settings()['liveCheck'] ?? null];
 });
 route('POST', '/api/admin/copilot/stop', function () {
     $u = require_role('admin', 'support', 'finance');
