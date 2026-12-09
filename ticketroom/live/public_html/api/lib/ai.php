@@ -52,10 +52,12 @@ function ai_model(?array $s = null): string
 // temperature (Google advises not changing it), the output limit includes the
 // model's thinking so there is room for that on top of the answer, and Flash
 // thinks a little ("low"); Flash-Lite already thinks minimally by default.
+// Never more than the output limit under Security & abuse (thinking included).
 function ai_generation_config(string $model, int $answerTokens, bool $thinking = true): array
 {
-    if (preg_match('/^gemini-[12]\./', $model)) return ['maxOutputTokens' => $answerTokens, 'temperature' => 0.3];
-    $g = ['maxOutputTokens' => $answerTokens + 1024];
+    $cap = aig_output_cap();
+    if (preg_match('/^gemini-[12]\./', $model)) return ['maxOutputTokens' => min($answerTokens, $cap), 'temperature' => 0.3];
+    $g = ['maxOutputTokens' => min($answerTokens + 1024, $cap)];
     if ($thinking && preg_match('/^gemini-\d/', $model) && !str_contains($model, 'lite')) $g['thinkingConfig'] = ['thinkingLevel' => 'low'];
     return $g;
 }
@@ -189,10 +191,15 @@ function ai_check_passed(?array $s = null): bool
 // South African day and month, for the usage limits.
 function ai_day_start(): string { return iso_at(strtotime(an_day() . ' 00:00 UTC') - 7200); }
 function ai_month_start(): string { return iso_at(strtotime(substr(an_day(), 0, 8) . '01 00:00 UTC') - 7200); }
+// Questions given to an AI service today and this month (lib/aiguard.php counts
+// them as they are let through; before the first one, from the chat history).
 function ai_usage(): array
 {
+    [$d, $m] = aig_periods();
+    $have = [];
+    foreach (rows('SELECT period, questions FROM ai_ledger WHERE period IN (?, ?)', [$d, $m]) as $r) $have[$r['period']] = (int) $r['questions'];
     $q = fn(string $from) => (int) val("SELECT count(*) FROM chat_messages WHERE ai_model IS NOT NULL AND created_at >= ?", [$from]);
-    return ['today' => $q(ai_day_start()), 'month' => $q(ai_month_start())];
+    return ['today' => $have[$d] ?? $q(ai_day_start()), 'month' => $have[$m] ?? $q(ai_month_start())];
 }
 // The last three tries all failed within two minutes: rest for a moment rather than keep people waiting.
 function ai_resting(): bool
@@ -209,9 +216,11 @@ function ai_blocked(?array $s = null): ?string
     if (!empty($s['stopped'])) return 'stopped';
     if (empty($s['gemini'])) return 'off';
     if (ai_key() === '') return 'no_key';
+    if (aig_check_mode() === 'unavailable') return 'no_check';
     $u = ai_usage();
     if ($u['today'] >= (int) $s['dailyLimit']) return 'daily_limit';
     if ($u['month'] >= (int) $s['monthlyLimit']) return 'monthly_limit';
+    if ($b = aig_budget_state()) return $b;
     if (ai_resting()) return 'resting';
     return null;
 }
@@ -222,6 +231,9 @@ const AI_BLOCKED_TEXT = [
     'daily_limit' => "Today's limit is reached. Answers come from the knowledge base until midnight.",
     'monthly_limit' => "This month's limit is reached. Answers come from the knowledge base until the 1st.",
     'resting' => 'Gemini did not answer the last few questions. Trying again in a moment.',
+    'no_check' => 'The security check for the chat is switched on, but the Turnstile keys are not saved (Security & abuse). Answers come from the knowledge base.',
+    'daily_budget' => "Today's token or spending budget is used up (Security & abuse). Answers come from the knowledge base until midnight.",
+    'monthly_budget' => "This month's token or spending budget is used up (Security & abuse). Answers come from the knowledge base until the 1st.",
 ];
 
 // Personal details never leave TicketRoom.
@@ -426,9 +438,30 @@ function ai_system_prompt(array $s, array $cfg, array $hours, array $kb, string 
         . "\nOffice hours: " . $cfg['hours']['note'] . ' The office is ' . ($hours['openNow'] ? 'open now' : 'closed now') . ". The team answers callback requests within {$cfg['support']['responseTime']}.\n"
         . "\nKnowledge base:\n$kbText";
 }
-// One request to Gemini. With $onText the answer is streamed and each new
-// piece of text is passed on as it arrives.
+// One request to Gemini, inside the AI budget (lib/aiguard.php): room for the
+// request and the longest answer is held first, and it is charged what Google
+// says it used. Retries, the backup model and every function-call round each
+// come through here. Admin connection checks are counted but never refused.
 function gemini_request(string $model, array $payload, ?callable $onText, int $timeout, string $ip = 'auto'): array
+{
+    if (ai_key() === '') throw new AiError('no_key', 'No Gemini API key is saved.');
+    $in = aig_estimate((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $hold = aig_reserve($in, (int) ($payload['generationConfig']['maxOutputTokens'] ?? aig_output_cap()), $timeout, !empty($GLOBALS['TR_AI_ADMIN']));
+    if ($hold === null) throw new AiError('budget', 'The AI token or spending budget is used up.');
+    try {
+        $r = gemini_request_once($model, $payload, $onText, $timeout, $ip);
+    } catch (Throwable $e) {
+        // A request that timed out may still have been read by Google: charged as sent.
+        aig_settle($hold, $e instanceof AiError && $e->note === 'timeout' ? $in : 0, 0);
+        throw $e;
+    }
+    $u = $r['usage'];
+    aig_settle($hold, isset($u['promptTokenCount']) ? (int) $u['promptTokenCount'] : $in,
+        (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0) + (int) ($u['toolUsePromptTokenCount'] ?? 0));
+    return $r;
+}
+// With $onText the answer is streamed and each new piece of text is passed on as it arrives.
+function gemini_request_once(string $model, array $payload, ?callable $onText, int $timeout, string $ip = 'auto'): array
 {
     $key = ai_key();
     if ($key === '') throw new AiError('no_key', 'No Gemini API key is saved.');
@@ -507,13 +540,32 @@ function ai_leaks(string $t): bool
     $key = ai_key();
     return str_contains($t, AI_CANARY) || ($key !== '' && str_contains($t, $key)) || stripos($t, 'Rules (these never change') !== false || stripos($t, 'House style from TicketRoom staff') !== false;
 }
-// A Gemini answer: up to four rounds of function calls, then the reply.
+// A Gemini answer. If the main model is busy, out of quota or gone (and
+// nothing was shown yet), the backup model under Gemini settings answers instead.
 function ai_answer(string $question, array $history, array $cfg, array $hours, array $kb, ?callable $onText = null, string $lang = 'auto'): array
 {
     $s = $cfg['ai'];
-    $model = ai_model($s);
+    $models = array_values(array_unique(array_filter([ai_model($s), (string) ($s['backupModel'] ?? '')])));
+    $started = microtime(true);
+    foreach ($models as $i => $model) {
+        try { return ai_answer_with($model, $question, $history, $cfg, $hours, $kb, $onText, $lang, $started); }
+        catch (AiError $e) {
+            if ($i + 1 >= count($models) || !in_array($e->note, ['quota', 'unavailable', 'model'], true) || !empty($e->info['streamed'])) throw $e;
+            ai_log('backup_model', ['from' => $model, 'to' => $models[$i + 1], 'note' => $e->note]);
+        }
+    }
+    throw new AiError('error', 'No model answered.');
+}
+// Up to Function-call rounds (Security & abuse) of function calls, then the reply.
+function ai_answer_with(string $model, string $question, array $history, array $cfg, array $hours, array $kb, ?callable $onText, string $lang, float $started): array
+{
+    $s = $cfg['ai'];
+    $g = $cfg['aiguard'] ?? setting('aiguard');
+    $keep = max(0, (int) $g['historyMessages']);
+    $rounds = max(2, min(AI_MAX_ROUNDS, (int) $g['maxRounds']));
+    $tries = 1 + max(0, min(2, (int) $g['retries']));
     $contents = [];
-    foreach (array_slice($history, -6) as $m) {
+    foreach ($keep > 0 ? array_slice($history, -$keep) : [] as $m) {
         $role = ($m['role'] ?? '') === 'assistant' ? 'model' : 'user';
         $text = ai_redact(mb_substr((string) ($m['text'] ?? ''), 0, 600));
         if ($text === '' || ($contents && end($contents)['role'] === $role)) continue;
@@ -522,11 +574,15 @@ function ai_answer(string $question, array $history, array $cfg, array $hours, a
     while ($contents && $contents[0]['role'] !== 'user') array_shift($contents);
     if ($contents && end($contents)['role'] === 'user') array_pop($contents);
     $contents[] = ['role' => 'user', 'parts' => [['text' => ai_redact($question)]]];
+    // The conversation sent along stays within its token budget: oldest turns go first.
+    while (count($contents) > 1 && aig_estimate((string) json_encode($contents, JSON_UNESCAPED_UNICODE)) > (int) $g['maxContextTokens']) {
+        array_shift($contents);
+        while (count($contents) > 1 && $contents[0]['role'] !== 'user') array_shift($contents);
+    }
     $system = ai_system_prompt($s, $cfg, $hours, $kb, $lang);
     $tools = ai_tool_declarations($s['features']);
     $ctx = ['cards' => [], 'tools' => [], 'ticketHelp' => false, 'escalated' => false];
     $tokensIn = 0; $tokensOut = 0; $text = '';
-    $started = microtime(true);
     $stream = $onText && !empty($s['stream']);
     // Streamed text goes out 40 characters behind what Gemini has written, so an
     // answer that starts repeating the rules is stopped before that reaches anyone.
@@ -539,12 +595,12 @@ function ai_answer(string $question, array $history, array $cfg, array $hours, a
         $upto = mb_strlen($text) - 40;
         if ($upto > $sent) { $onText(mb_substr($text, $sent, $upto - $sent)); $sent = $upto; }
     };
-    for ($round = 0; $round < AI_MAX_ROUNDS; $round++) {
+    for ($round = 0; $round < $rounds; $round++) {
         $left = (int) $s['timeoutSeconds'] - (int) (microtime(true) - $started);
         if ($left < 2) throw new AiError('timeout', 'Gemini did not answer in time.');
         $payload = ['systemInstruction' => ['parts' => [['text' => $system]]], 'contents' => $contents, 'generationConfig' => ai_generation_config($model, (int) $s['maxOutputTokens'])];
         if ($tools) $payload['tools'] = [['functionDeclarations' => $tools]];
-        $r = gemini_call($model, $payload, $stream ? $relay : null, $left);
+        $r = gemini_call($model, $payload, $stream ? $relay : null, $left, $tries);
         $tokensIn += (int) ($r['usage']['promptTokenCount'] ?? 0);
         $tokensOut += (int) ($r['usage']['candidatesTokenCount'] ?? 0) + (int) ($r['usage']['thoughtsTokenCount'] ?? 0);
         if ($r['blocked']) throw new AiError('blocked', 'Gemini declined the question.');
@@ -561,7 +617,7 @@ function ai_answer(string $question, array $history, array $cfg, array $hours, a
             $answers[] = ['functionResponse' => $fr];
         }
         $contents[] = ['role' => 'user', 'parts' => $answers];
-        if ($round === AI_MAX_ROUNDS - 1) throw new AiError('error', 'Gemini kept asking for more information.');
+        if ($round === $rounds - 1) throw new AiError('error', 'Gemini kept asking for more information.');
     }
     $clean = ai_clean_text($text);
     $base = ['model' => $model, 'tokensIn' => $tokensIn, 'tokensOut' => $tokensOut, 'tools' => array_values(array_unique($ctx['tools'])), 'latencyMs' => (int) round((microtime(true) - $started) * 1000)];
@@ -576,6 +632,7 @@ function ai_minimal(array $s): array
 }
 function ai_test_connection(): array
 {
+    $GLOBALS['TR_AI_ADMIN'] = true; // counted in the AI budget, never refused by it
     $s = ai_settings();
     $t = microtime(true);
     @set_time_limit(AI_CHECK_SECONDS + 30);
@@ -692,6 +749,7 @@ function ai_check_explain(AiError $e, string $step): array
 }
 function ai_check(string $step, array $u): array
 {
+    $GLOBALS['TR_AI_ADMIN'] = true; // counted in the AI budget, never refused by it
     $s = ai_settings();
     $t0 = microtime(true);
     $tg = ai_target();

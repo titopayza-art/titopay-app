@@ -829,6 +829,80 @@ CREATE TABLE chat_messages (
 );
 CREATE INDEX chat_messages_created_idx ON chat_messages (created_at);
 
+-- AI Chatbot protection (lib/aiguard.php). Chat sessions issued after the
+-- human check (the cookie holds the token, this table only its hash).
+CREATE TABLE ai_sessions (
+  id            TEXT PRIMARY KEY,
+  chain         TEXT NOT NULL,
+  visitor       TEXT NOT NULL,
+  ip_hash       TEXT NOT NULL,
+  ua_hash       TEXT NOT NULL,
+  verified      INTEGER NOT NULL DEFAULT 0,
+  ip_pass       INTEGER NOT NULL DEFAULT 0,
+  needs_check   INTEGER NOT NULL DEFAULT 0,
+  strikes       INTEGER NOT NULL DEFAULT 0,
+  questions     INTEGER NOT NULL DEFAULT 0,
+  last_ask_ms   INTEGER NOT NULL DEFAULT 0,
+  busy_until_ms INTEGER NOT NULL DEFAULT 0,
+  last_hash     TEXT,
+  repeats       INTEGER NOT NULL DEFAULT 0,
+  last_request  TEXT,
+  created_at    TEXT NOT NULL,
+  expires_at    TEXT NOT NULL
+);
+CREATE INDEX ai_sessions_expires_idx ON ai_sessions (expires_at);
+-- What AI answers used, per South African day (d2026-12-09) and month (m2026-12).
+CREATE TABLE ai_ledger (
+  period     TEXT PRIMARY KEY,
+  questions  INTEGER NOT NULL DEFAULT 0,
+  calls      INTEGER NOT NULL DEFAULT 0,
+  tokens_in  INTEGER NOT NULL DEFAULT 0,
+  tokens_out INTEGER NOT NULL DEFAULT 0,
+  cost_mc    INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+-- Room held for a request to an AI service until it says what it used.
+CREATE TABLE ai_reservations (
+  id         TEXT PRIMARY KEY,
+  day        TEXT NOT NULL,
+  month      TEXT NOT NULL,
+  tokens     INTEGER NOT NULL,
+  cost_mc    INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX ai_reservations_day_idx ON ai_reservations (day, expires_at);
+CREATE INDEX ai_reservations_month_idx ON ai_reservations (month, expires_at);
+-- Temporary pauses of AI answers for a network or a visitor.
+CREATE TABLE ai_blocks (
+  id         TEXT PRIMARY KEY,
+  key_hash   TEXT NOT NULL,
+  kind       TEXT NOT NULL CHECK (kind IN ('ip','visitor')),
+  label      TEXT NOT NULL,
+  reason     TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  lifted_at  TEXT,
+  lifted_by  TEXT REFERENCES users(id)
+);
+CREATE INDEX ai_blocks_key_idx ON ai_blocks (key_hash, expires_at);
+-- Daily counts for the Security & abuse page.
+CREATE TABLE ai_guard_stats (
+  day  TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  n    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, kind)
+);
+-- Security log: no questions, networks shortened (41.13.x.x), kept 30 days.
+CREATE TABLE ai_guard_log (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  at      TEXT NOT NULL,
+  kind    TEXT NOT NULL,
+  network TEXT,
+  session TEXT,
+  detail  TEXT
+);
+CREATE INDEX ai_guard_log_at_idx ON ai_guard_log (at);
+
 -- One row per automated message already sent (reminders, abandoned checkout).
 CREATE TABLE notification_log (
   key        TEXT PRIMARY KEY,

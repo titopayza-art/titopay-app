@@ -40,6 +40,7 @@ require TR_APP . '/lib/analytics.php';
 require TR_APP . '/lib/ticketpdf.php';
 require TR_APP . '/lib/ai.php';
 require TR_APP . '/lib/languages.php';
+require TR_APP . '/lib/aiguard.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
@@ -240,7 +241,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 66;
+const SCHEMA_VERSION = 67;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -678,6 +679,28 @@ const UPGRADES = [
             'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
         ],
     ],
+    // AI Chatbot protection: chat sessions, the AI budget, temporary blocks and the security log.
+    67 => [
+        'CREATE TABLE IF NOT EXISTS ai_sessions ( id TEXT PRIMARY KEY, chain TEXT NOT NULL, visitor TEXT NOT NULL, ip_hash TEXT NOT NULL, ua_hash TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, ip_pass INTEGER NOT NULL DEFAULT 0, needs_check INTEGER NOT NULL DEFAULT 0, strikes INTEGER NOT NULL DEFAULT 0, questions INTEGER NOT NULL DEFAULT 0, last_ask_ms INTEGER NOT NULL DEFAULT 0, busy_until_ms INTEGER NOT NULL DEFAULT 0, last_hash TEXT, repeats INTEGER NOT NULL DEFAULT 0, last_request TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS ai_sessions_expires_idx ON ai_sessions (expires_at)',
+        'CREATE TABLE IF NOT EXISTS ai_ledger ( period TEXT PRIMARY KEY, questions INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_mc INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL )',
+        'CREATE TABLE IF NOT EXISTS ai_reservations ( id TEXT PRIMARY KEY, day TEXT NOT NULL, month TEXT NOT NULL, tokens INTEGER NOT NULL, cost_mc INTEGER NOT NULL, expires_at INTEGER NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS ai_reservations_day_idx ON ai_reservations (day, expires_at)',
+        'CREATE INDEX IF NOT EXISTS ai_reservations_month_idx ON ai_reservations (month, expires_at)',
+        'CREATE TABLE IF NOT EXISTS ai_blocks ( id TEXT PRIMARY KEY, key_hash TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN (\'ip\',\'visitor\')), label TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, lifted_at TEXT, lifted_by TEXT REFERENCES users(id) )',
+        'CREATE INDEX IF NOT EXISTS ai_blocks_key_idx ON ai_blocks (key_hash, expires_at)',
+        'CREATE TABLE IF NOT EXISTS ai_guard_stats ( day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, kind) )',
+        'CREATE TABLE IF NOT EXISTS ai_guard_log ( id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, kind TEXT NOT NULL, network TEXT, session TEXT, detail TEXT )',
+        'CREATE INDEX IF NOT EXISTS ai_guard_log_at_idx ON ai_guard_log (at)',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS ai_sessions ( id VARCHAR(191) NOT NULL, chain MEDIUMTEXT NOT NULL, visitor MEDIUMTEXT NOT NULL, ip_hash MEDIUMTEXT NOT NULL, ua_hash MEDIUMTEXT NOT NULL, verified BIGINT NOT NULL DEFAULT 0, ip_pass BIGINT NOT NULL DEFAULT 0, needs_check BIGINT NOT NULL DEFAULT 0, strikes BIGINT NOT NULL DEFAULT 0, questions BIGINT NOT NULL DEFAULT 0, last_ask_ms BIGINT NOT NULL DEFAULT 0, busy_until_ms BIGINT NOT NULL DEFAULT 0, last_hash MEDIUMTEXT, repeats BIGINT NOT NULL DEFAULT 0, last_request MEDIUMTEXT, created_at MEDIUMTEXT NOT NULL, expires_at VARCHAR(40) NOT NULL, PRIMARY KEY (id), KEY ai_sessions_expires_idx (expires_at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS ai_ledger ( period VARCHAR(191) NOT NULL, questions BIGINT NOT NULL DEFAULT 0, calls BIGINT NOT NULL DEFAULT 0, tokens_in BIGINT NOT NULL DEFAULT 0, tokens_out BIGINT NOT NULL DEFAULT 0, cost_mc BIGINT NOT NULL DEFAULT 0, updated_at MEDIUMTEXT NOT NULL, PRIMARY KEY (period) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS ai_reservations ( id VARCHAR(191) NOT NULL, day VARCHAR(191) NOT NULL, month VARCHAR(191) NOT NULL, tokens BIGINT NOT NULL, cost_mc BIGINT NOT NULL, expires_at BIGINT NOT NULL, PRIMARY KEY (id), KEY ai_reservations_day_idx (day, expires_at), KEY ai_reservations_month_idx (month, expires_at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS ai_blocks ( id VARCHAR(191) NOT NULL, key_hash VARCHAR(191) NOT NULL, kind MEDIUMTEXT NOT NULL, label MEDIUMTEXT NOT NULL, reason MEDIUMTEXT NOT NULL, created_at MEDIUMTEXT NOT NULL, expires_at VARCHAR(40) NOT NULL, lifted_at MEDIUMTEXT, lifted_by VARCHAR(191), PRIMARY KEY (id), FOREIGN KEY (lifted_by) REFERENCES users (id), CHECK (kind IN (\'ip\',\'visitor\')), KEY ai_blocks_key_idx (key_hash, expires_at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS ai_guard_stats ( day VARCHAR(191) NOT NULL, kind VARCHAR(191) NOT NULL, n BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (day, kind) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS ai_guard_log ( id BIGINT NOT NULL AUTO_INCREMENT, at VARCHAR(191) NOT NULL, kind MEDIUMTEXT NOT NULL, network MEDIUMTEXT, session MEDIUMTEXT, detail MEDIUMTEXT, PRIMARY KEY (id), KEY ai_guard_log_at_idx (at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+        ],
+    ],
     // Order emails carry the tickets as a PDF, built when the email is sent.
     65 => [
         'ALTER TABLE message_outbox ADD COLUMN attach_order_id TEXT',
@@ -903,6 +926,7 @@ function jobs(): array
             outbox_redact();
             limit_light_prune();
             an_prune();
+            aig_prune();
         }],
         // A copy of the database every day, the newest 14 kept (Admin portal, Backups).
         ['backup', 86400, fn() => backup_take('daily')],

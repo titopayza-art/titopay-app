@@ -12,6 +12,7 @@ route('GET', '/api/site', function () {
         rows("SELECT id, title, subtitle, image_upload_id, link_url, placement FROM ad_posters WHERE placement = 'events' AND active = 1 AND (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) ORDER BY sort_order, created_at DESC LIMIT 12", [$now, $now]),
     );
     $today = gmdate('Y-m-d');
+    $engine = $s['chatbot']['enabled'] ? assistant_ai_engine($s) : null;
     return [
         'banner' => $s['banner']['enabled'] ? ['text' => $s['banner']['text'], 'linkText' => $s['banner']['linkText'] ?? null, 'linkUrl' => $s['banner']['linkUrl'] ?? null] : null,
         'maintenance' => $s['maintenance']['enabled'] ? ['message' => $s['maintenance']['message']] : null,
@@ -23,8 +24,10 @@ route('GET', '/api/site', function () {
         // should use the reference-tracked contact form.
         'support' => ['phone' => $s['support']['phone'], 'responseTime' => $s['support']['responseTime']],
         'legal' => array_merge($s['legal'], ['contactEmail' => $s['support']['email']]),
-        'chatbot' => ['enabled' => $s['chatbot']['enabled'], 'greeting' => $s['chatbot']['greeting'], 'smart' => $s['chatbot']['enabled'] && ai_blocked($s['ai']) === null,
-            'languages' => sa_chat_languages()],
+        'chatbot' => ['enabled' => $s['chatbot']['enabled'], 'greeting' => $s['chatbot']['greeting'], 'smart' => $engine === 'gemini',
+            'languages' => sa_chat_languages(), 'maxChars' => (int) $s['aiguard']['maxQuestionChars'],
+            // How the chat gets its session before AI answers (lib/aiguard.php); null when only standard answers run.
+            'check' => $engine !== null ? ['mode' => aig_check_mode($s['aiguard']), 'siteKey' => aig_check_mode($s['aiguard']) === 'turnstile' ? turnstile_site_key() : null, 'action' => AIG_ACTION] : null],
         'posters' => $posters, 'cardPaymentsEnabled' => pay_ready(),
     ];
 });
@@ -110,21 +113,39 @@ route('POST', '/api/site/contact', function () {
     return json_out(['reference' => $ref, 'responseTime' => $s['support']['responseTime']], 201);
 });
 
+// A chat session for AI answers: after the Turnstile check (or straight away
+// when the check is switched off for the chat). See lib/aiguard.php.
+route('POST', '/api/site/chat/session', function () {
+    limit('chatsession', 60, 3600);
+    if (!setting('chatbot')['enabled']) throw new AppError(503, 'assistant_off', 'The assistant is offline. Please use the contact form at /contact or request a callback.');
+    $b = check(body(), ['token' => R::str(['optional' => true, 'max' => 2048])]);
+    return aig_start_session((string) ($b['token'] ?? ''));
+});
+
 route('POST', '/api/site/chat', function () {
     limit('chat', 20, 60);
     limit('chatday', 200, 86400);
     if (!setting('chatbot')['enabled']) throw new AppError(503, 'assistant_off', 'The assistant is offline. Please use the contact form at /contact or request a callback.');
-    $b = check(body(), ['message' => R::str(['min' => 1, 'max' => 500]), 'conversation' => R::str(['optional' => true, 'max' => 40, 'pattern' => '/^[A-Za-z0-9_-]+$/']),
+    $b = check(body(), ['message' => R::str(['min' => 1, 'max' => 4000]), 'conversation' => R::str(['optional' => true, 'max' => 40, 'pattern' => '/^[A-Za-z0-9_-]+$/']),
         'history' => R::arr(R::obj(['role' => R::oneOf(['user', 'assistant']), 'text' => R::str(['max' => 2000])]), ['optional' => true, 'max' => 12]), 'stream' => R::bool(['optional' => true, 'fallback' => false]),
-        'lang' => R::oneOf(array_merge(['auto'], array_keys(SA_LANGS)), ['optional' => true, 'fallback' => 'auto'])]);
+        'lang' => R::oneOf(array_merge(['auto'], array_keys(SA_LANGS)), ['optional' => true, 'fallback' => 'auto']),
+        'requestId' => R::str(['optional' => true, 'max' => 40, 'pattern' => '/^[A-Za-z0-9_-]+$/']), 'standard' => R::bool(['optional' => true, 'fallback' => false])]);
+    aig_check_size($b['message']);
+    // Every control (session, human check, limits, abuse, budget) runs here,
+    // before anything is sent to an AI service.
+    $gate = aig_admit($b['message'], $b);
+    if (($gate['notice'] ?? null) === 'verify') return ['verify' => true, 'text' => AIG_VERIFY_TEXT, 'source' => 'check', 'suggestions' => [], 'cards' => []];
     $conv = $b['conversation'] ?? random_token(9);
-    if (!$b['stream'] || empty(setting('ai')['stream']) || ai_blocked() !== null) return assistant_reply($b['message'], $b['history'] ?? [], $conv, null, $b['lang']);
+    if (!$b['stream'] || empty(setting('ai')['stream']) || ai_blocked() !== null) {
+        try { return assistant_reply($b['message'], $b['history'] ?? [], $conv, null, $b['lang'], $gate); } finally { aig_done($gate); }
+    }
     // Server-sent events: "delta" pieces of text as Gemini writes them, then "done" with the whole answer.
-    return new Response(null, 200, ['Content-Type' => 'text/event-stream; charset=utf-8', 'Cache-Control' => 'no-cache, no-store', 'X-Accel-Buffering' => 'no'], false, null, function () use ($b, $conv) {
+    return new Response(null, 200, ['Content-Type' => 'text/event-stream; charset=utf-8', 'Cache-Control' => 'no-cache, no-store', 'X-Accel-Buffering' => 'no'], false, null, function () use ($b, $conv, $gate) {
         $send = function (string $event, array $data) { echo "event: $event\ndata: " . json_encode_out($data) . "\n\n"; if (ob_get_level() > 0) @ob_flush(); flush(); };
         $send('start', ['ok' => true]);
-        try { $send('done', assistant_reply($b['message'], $b['history'] ?? [], $conv, fn(string $t) => $send('delta', ['text' => $t]), $b['lang'])); }
+        try { $send('done', assistant_reply($b['message'], $b['history'] ?? [], $conv, fn(string $t) => $send('delta', ['text' => $t]), $b['lang'], $gate)); }
         catch (Throwable $e) { error_log('[assistant] stream: ' . $e->getMessage()); $send('error', ['message' => 'The assistant could not answer just now.']); }
+        finally { aig_done($gate); }
     });
 });
 

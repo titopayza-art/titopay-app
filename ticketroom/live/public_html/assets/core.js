@@ -514,18 +514,22 @@ export function humanFields() {
   return html`<div class="hp-trap" aria-hidden="true"><label>Leave this empty <input name="fax_number" type="text" tabindex="-1" autocomplete="off"></label></div><div class="ts-box" data-turnstile hidden></div>`;
 }
 let turnstileScript = null;
-export async function mountHuman(form) {
-  const box = form && form.querySelector("[data-turnstile]");
-  if (!box) return;
-  const key = (await appConfig()).turnstileSiteKey;
-  if (!key) return;
+// Cloudflare's Turnstile script, loaded once (forms and the website chat).
+function loadTurnstile() {
   turnstileScript ||= new Promise((res, rej) => {
     const s = document.createElement("script");
     s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     s.async = true; s.onload = res; s.onerror = rej;
     document.head.append(s);
   });
-  try { await turnstileScript; } catch { return; }
+  return turnstileScript.then(() => { if (!window.turnstile) throw new Error("Turnstile did not load"); });
+}
+export async function mountHuman(form) {
+  const box = form && form.querySelector("[data-turnstile]");
+  if (!box) return;
+  const key = (await appConfig()).turnstileSiteKey;
+  if (!key) return;
+  try { await loadTurnstile(); } catch { return; }
   box.hidden = false;
   const id = window.turnstile.render(box, { sitekey: key, theme: "light", size: "flexible" });
   // A token works once: after each send, the check starts again.
@@ -1124,6 +1128,9 @@ async function chatAsk(body, onDelta) {
     throw new ApiError(500, { error: { message: failed?.message || "The assistant could not answer just now." } });
   } finally { clearTimeout(timer); }
 }
+// The chat's own words for its limits (the server sends the same).
+const CHAT_LIMIT_TEXT = "You\u2019ve reached the current AI conversation limit. You can still explore our Help Centre or contact our support team.";
+const CHAT_VERIFY_TEXT = "Please complete a quick security check to continue.";
 function chatWidget(s) {
   const KEY = "tr_chat_v1";
   let state; try { state = JSON.parse(store.get(KEY) || "null"); } catch { state = null; }
@@ -1144,7 +1151,8 @@ function chatWidget(s) {
   render(panel, html`<header><span class="chat-head">${raw(HEADSET_ICON)}<div><strong>Help and support</strong><span class="tiny" data-status>${hoursText(s.hours)}</span></div></span>${langs.length ? html`<label class="chat-lang" title="The language the assistant answers in"><span class="sr-only">Language</span><select data-lang><option value="auto">Any language</option>${langs.map((l) => html`<option value="${l.code}" ${raw(l.code === state.lang ? "selected" : "")}>${l.name}</option>`)}</select></label>` : ""}<button class="icon-btn" data-x aria-label="Close chat">×</button></header>
     <div class="chat-log" aria-live="polite"></div>
     <div class="chat-starters">${starters.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>
-    <form class="chat-form"><label class="sr-only" for="chat-in">Your question</label><input id="chat-in" maxlength="500" autocomplete="off" placeholder="Ask a question…"><button class="btn btn-primary btn-sm">Send</button></form>
+    <div class="chat-check" role="status" hidden><p class="small mb-0" data-check-text></p><div data-ts></div></div>
+    <form class="chat-form"><label class="sr-only" for="chat-in">Your question</label><input id="chat-in" maxlength="${s.chatbot.maxChars || 1000}" autocomplete="off" placeholder="Ask a question…"><button class="btn btn-primary btn-sm">Send</button></form>
     <footer class="tiny">${smart ? html`<span class="chat-note">AI answers can make mistakes. Never share passwords or card numbers.</span>` : ""}<button class="btn-link" data-cb>Request a callback</button> · <a href="/contact">Contact form</a></footer>`);
   document.body.append(fab, panel);
   const log = $(".chat-log", panel);
@@ -1154,6 +1162,7 @@ function chatWidget(s) {
     render(el, html`<p${raw(/^[a-z]{2,3}$/.test(m.lang || "") ? ` lang="${m.lang}"` : "")}>${chatText(m.text)}</p>${m.link ? html`<a class="small" href="${m.link}">Open this page ${svgIcon("arrow", 14)}</a>` : ""}
       ${m.cards?.length ? html`<div class="chat-cards">${m.cards.map(chatCard)}</div>` : ""}
       ${m.ticketHelp ? html`<div class="chat-secure"><p class="small mb-0"><strong>Your tickets</strong><br>For your privacy the assistant cannot see orders or tickets. Sign in with the email you used at checkout to see them, each with its QR code. Your confirmation email also has them as a PDF.</p><a class="btn btn-primary btn-sm" href="/account">Open My tickets</a></div>` : ""}
+      ${m.notice === "limit" ? html`<div class="row chat-limit"><a class="btn btn-ghost btn-sm" href="/help">Help Centre</a><a class="btn btn-ghost btn-sm" href="/contact">Contact support</a></div>` : ""}
       ${m.callback ? html`<button class="btn btn-dark btn-sm" data-cbq>Request a callback</button>` : ""}
       ${m.suggestions?.length ? html`<div class="chips">${m.suggestions.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>` : ""}
       ${m.id && m.helpful === undefined ? html`<div class="fb tiny">Helpful? <button class="btn-link" data-fb="1">Yes</button> <button class="btn-link" data-fb="0">No</button></div>` : ""}`);
@@ -1176,6 +1185,35 @@ function chatWidget(s) {
     state.log.forEach(bubble);
     $(".chat-starters", panel).hidden = state.log.length > 0;
   };
+  // AI answers need a chat session, given after Cloudflare's check that this
+  // is a person (usually nothing to do). Without one, the standard answers reply.
+  const check = s.chatbot.check;
+  const checkBox = $(".chat-check", panel);
+  const showCheck = (on) => { checkBox.hidden = !on; $("[data-check-text]", checkBox).textContent = on ? CHAT_VERIFY_TEXT : ""; if (on) log.scrollTop = log.scrollHeight; };
+  let tsWidget = null, ready = null;
+  const turnstileToken = (visible) => new Promise((resolve) => {
+    let done = false, timer = 0;
+    const finish = (t) => { if (done) return; done = true; clearTimeout(timer); resolve(t || null); };
+    if (!check?.siteKey) return finish(null);
+    if (visible) showCheck(true);
+    loadTurnstile().then(() => {
+      timer = setTimeout(() => finish(null), 120000);
+      try { if (tsWidget !== null) window.turnstile.remove(tsWidget); } catch { /* gone */ }
+      tsWidget = window.turnstile.render($("[data-ts]", checkBox), { sitekey: check.siteKey, action: check.action || "chat", appearance: "interaction-only", theme: "light", size: "flexible",
+        callback: finish, "error-callback": () => { finish(null); return true; }, "timeout-callback": () => finish(null), "before-interactive-callback": () => showCheck(true) });
+    }).catch(() => finish(null));
+  });
+  const startSession = (renew) => {
+    if (!check) return Promise.resolve(false);
+    ready = (async () => {
+      try {
+        if (!renew || check.mode !== "turnstile") { const r = await post("/api/site/chat/session", {}); if (r.ok || check.mode !== "turnstile") return !!r.ok; }
+        const token = await turnstileToken(renew);
+        return token ? !!(await post("/api/site/chat/session", { token })).ok : false;
+      } catch { return false; } finally { showCheck(false); }
+    })();
+    return ready;
+  };
   let busy = false;
   const ask = async (q) => {
     q = String(q || "").trim();
@@ -1194,13 +1232,19 @@ function chatWidget(s) {
       render(live, html`<p>${chatText(sofar)}</p>`); log.scrollTop = log.scrollHeight;
     };
     try {
-      const r = await chatAsk({ message: q, conversation: state.conversation, history, stream: smart, ...(langs.length ? { lang: state.lang } : {}) }, onDelta);
-      const m = { role: "assistant", id: r.id, text: r.text, lang: r.lang || "", link: r.link, callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp };
-      state.log.push(m); typing.remove(); live?.remove(); bubble(m);
+      const send = (extra) => chatAsk({ message: q, conversation: state.conversation, history, stream: smart, requestId: idem().replace(/[^A-Za-z0-9]/g, "").slice(0, 32), ...(langs.length ? { lang: state.lang } : {}), ...extra }, onDelta);
+      if (ready) await ready;
+      let r = await send({});
+      // A security check first (or again); if it cannot run, the standard answers reply.
+      if (r.verify) { const ok = await startSession(true); r = await send(ok ? {} : { standard: true }); if (r.verify) r = await send({ standard: true }); }
+      typing.remove(); live?.remove();
+      if (r.notice === "limit" && r.text !== CHAT_LIMIT_TEXT) { const n = { role: "assistant", text: CHAT_LIMIT_TEXT, notice: "limit" }; state.log.push(n); bubble(n); }
+      const m = { role: "assistant", id: r.id, text: r.text, lang: r.lang || "", link: r.link, callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp, notice: r.text === CHAT_LIMIT_TEXT ? "limit" : undefined };
+      state.log.push(m); bubble(m);
       if (r.hours) $("[data-status]", panel).textContent = hoursText(r.hours);
     } catch (err) {
       typing.remove(); live?.remove();
-      bubble({ role: "assistant", text: err.status === 429 ? "You're sending messages quickly. Please wait a moment and try again." : `${err.message} You can ask us to call you instead, and we'll get back to you within ${s.support.responseTime}.`, callback: true });
+      bubble({ role: "assistant", text: err.status === 429 || err.status === 409 || err.status === 422 ? (err.code && err.code !== "rate_limited" ? err.message : "You're sending messages quickly. Please wait a moment and try again.") : `${err.message} You can ask us to call you instead, and we'll get back to you within ${s.support.responseTime}.`, callback: err.status !== 429 && err.status !== 409 });
     } finally { busy = false; save(); }
   };
   // On a phone the chat fills the screen and the page behind it stays put:
@@ -1224,6 +1268,7 @@ function chatWidget(s) {
     panel.hidden = !open; fab.setAttribute("aria-expanded", String(open)); fab.classList.toggle("open", open);
     lockPage(open && phone());
     if (open) {
+      if (check && !ready) startSession(false);
       if (!log.childElementCount) draw();
       log.scrollTop = log.scrollHeight;
       // On a phone, wait for a tap before raising the keyboard over the conversation.

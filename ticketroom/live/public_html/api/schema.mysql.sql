@@ -1076,6 +1076,90 @@ CREATE TABLE chat_messages (
 ;;
 CREATE INDEX chat_messages_created_idx ON chat_messages (created_at)
 ;;
+CREATE TABLE ai_sessions (
+  id VARCHAR(191) NOT NULL,
+  chain MEDIUMTEXT NOT NULL,
+  visitor MEDIUMTEXT NOT NULL,
+  ip_hash MEDIUMTEXT NOT NULL,
+  ua_hash MEDIUMTEXT NOT NULL,
+  verified BIGINT NOT NULL DEFAULT 0,
+  ip_pass BIGINT NOT NULL DEFAULT 0,
+  needs_check BIGINT NOT NULL DEFAULT 0,
+  strikes BIGINT NOT NULL DEFAULT 0,
+  questions BIGINT NOT NULL DEFAULT 0,
+  last_ask_ms BIGINT NOT NULL DEFAULT 0,
+  busy_until_ms BIGINT NOT NULL DEFAULT 0,
+  last_hash MEDIUMTEXT,
+  repeats BIGINT NOT NULL DEFAULT 0,
+  last_request MEDIUMTEXT,
+  created_at MEDIUMTEXT NOT NULL,
+  expires_at VARCHAR(40) NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX ai_sessions_expires_idx ON ai_sessions (expires_at)
+;;
+CREATE TABLE ai_ledger (
+  period VARCHAR(191) NOT NULL,
+  questions BIGINT NOT NULL DEFAULT 0,
+  calls BIGINT NOT NULL DEFAULT 0,
+  tokens_in BIGINT NOT NULL DEFAULT 0,
+  tokens_out BIGINT NOT NULL DEFAULT 0,
+  cost_mc BIGINT NOT NULL DEFAULT 0,
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (period)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE TABLE ai_reservations (
+  id VARCHAR(191) NOT NULL,
+  day VARCHAR(191) NOT NULL,
+  month VARCHAR(191) NOT NULL,
+  tokens BIGINT NOT NULL,
+  cost_mc BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX ai_reservations_day_idx ON ai_reservations (day, expires_at)
+;;
+CREATE INDEX ai_reservations_month_idx ON ai_reservations (month, expires_at)
+;;
+CREATE TABLE ai_blocks (
+  id VARCHAR(191) NOT NULL,
+  key_hash VARCHAR(191) NOT NULL,
+  kind MEDIUMTEXT NOT NULL,
+  label MEDIUMTEXT NOT NULL,
+  reason MEDIUMTEXT NOT NULL,
+  created_at MEDIUMTEXT NOT NULL,
+  expires_at VARCHAR(40) NOT NULL,
+  lifted_at MEDIUMTEXT,
+  lifted_by VARCHAR(191),
+  PRIMARY KEY (id),
+  FOREIGN KEY (lifted_by) REFERENCES users (id),
+  CHECK (kind IN ('ip','visitor'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX ai_blocks_key_idx ON ai_blocks (key_hash, expires_at)
+;;
+CREATE TABLE ai_guard_stats (
+  day VARCHAR(191) NOT NULL,
+  kind VARCHAR(191) NOT NULL,
+  n BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, kind)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE TABLE ai_guard_log (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  at VARCHAR(191) NOT NULL,
+  kind MEDIUMTEXT NOT NULL,
+  network MEDIUMTEXT,
+  session MEDIUMTEXT,
+  detail MEDIUMTEXT,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX ai_guard_log_at_idx ON ai_guard_log (at)
+;;
 CREATE TABLE notification_log (
   "key" VARCHAR(191) NOT NULL,
   created_at MEDIUMTEXT NOT NULL,

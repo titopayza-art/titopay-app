@@ -54,7 +54,7 @@ function mysql_unlock(PDO $pdo, string $name = MYSQL_WRITE_LOCK): void
 // lock: counters, last seen, and the email queue and job clock, whose claims
 // are single compare-and-set statements (UPDATE ... WHERE claimed_until < now).
 // Sending thousands of confirmation emails then never slows the on-sale.
-const MYSQL_UNLOCKED_TABLES = ['rate_limits', 'recently_viewed_events', 'tracking_links', 'message_outbox', 'job_runs'];
+const MYSQL_UNLOCKED_TABLES = ['rate_limits', 'recently_viewed_events', 'tracking_links', 'message_outbox', 'job_runs', 'ai_sessions', 'ai_guard_stats', 'ai_guard_log'];
 function mysql_needs_lock(string $sql): bool
 {
     if (!preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b(?:\s+(?:OR\s+\w+\s+)?(?:INTO\s+)?)?\s*"?([a-z_]+)/i', $sql, $m)) return false;

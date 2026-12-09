@@ -685,25 +685,28 @@ function security_origin_parts(string $value): ?array
 function limit(string $bucket, int $max, int $windowSeconds, ?string $key = null): void
 {
     if (cfg('rateLimitDisabled', false)) return;
-    $k = $bucket . ':' . ($key ?? client_ip());
+    if (rate_hit($bucket . ':' . ($key ?? client_ip()), $windowSeconds) > $max) throw too_many();
+}
+// Counts $by more on a fixed-window counter and gives the new count. One
+// atomic statement on MySQL; on SQLite one write transaction at a time.
+function rate_hit(string $k, int $windowSeconds, int $by = 1): int
+{
     $now = time();
     if (db_is_mysql()) {
         // One atomic statement (no transaction, no write lock): start a new
-        // window if the old one ended, else count one more.
-        q('INSERT INTO rate_limits ("key", count, reset_at) VALUES (?, 1, ?) ON DUPLICATE KEY UPDATE count = IF(reset_at < ?, 1, count + 1), reset_at = IF(reset_at < ?, VALUES(reset_at), reset_at)', [$k, $now + $windowSeconds, $now, $now]);
-        if ((int) val('SELECT count FROM rate_limits WHERE "key" = ?', [$k]) > $max) throw too_many();
-        return;
+        // window if the old one ended, else count more.
+        q('INSERT INTO rate_limits ("key", count, reset_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE count = IF(reset_at < ?, VALUES(count), count + VALUES(count)), reset_at = IF(reset_at < ?, VALUES(reset_at), reset_at)', [$k, $by, $now + $windowSeconds, $now, $now]);
+        return (int) val('SELECT count FROM rate_limits WHERE "key" = ?', [$k]);
     }
-    $hit = tx(function () use ($k, $now, $windowSeconds) {
+    return (int) tx(function () use ($k, $now, $windowSeconds, $by) {
         $r = row('SELECT count, reset_at FROM rate_limits WHERE key = ?', [$k]);
         if (!$r || $r['reset_at'] < $now) {
-            q('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset_at = excluded.reset_at', [$k, $now + $windowSeconds]);
-            return 1;
+            q('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET count = excluded.count, reset_at = excluded.reset_at', [$k, $by, $now + $windowSeconds]);
+            return $by;
         }
-        q('UPDATE rate_limits SET count = count + 1 WHERE key = ?', [$k]);
-        return $r['count'] + 1;
+        q('UPDATE rate_limits SET count = count + ? WHERE key = ?', [$by, $k]);
+        return $r['count'] + $by;
     });
-    if ($hit > $max) throw too_many();
 }
 // Has this counter already reached its limit? Looks without counting.
 function limit_reached(string $bucket, int $max, ?string $key = null): bool

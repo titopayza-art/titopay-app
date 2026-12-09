@@ -69,15 +69,21 @@ function writeConfig(gem) {
   fs.writeFileSync(f, s);
 }
 // Chat counters start empty for each part, so the per-minute limit never gets in the way.
-const freshLimits = () => q(`DELETE FROM rate_limits WHERE "key" LIKE 'chat%'`);
+// The AI guard's own counters (per network, session and visitor) and any pause start empty too.
+const freshLimits = () => { q(`DELETE FROM rate_limits WHERE "key" LIKE 'chat%' OR "key" LIKE 'ai%'`); q("DELETE FROM ai_blocks"); };
 
 const SETTING_KEYS = ["gemini", "model", "customModel", "instructions", "features", "dailyLimit", "monthlyLimit", "maxOutputTokens", "timeoutSeconds", "stream",
-  "inputCentsPerMillion", "outputCentsPerMillion", "randPerDollarCents", "retentionDays", "ipMode"];
+  "inputCentsPerMillion", "outputCentsPerMillion", "randPerDollarCents", "retentionDays", "ipMode", "backupModel"];
 let admin;
 async function setAi(patch, who = admin) {
   const { settings } = await admin.call("GET", "/api/admin/ai");
   const body = Object.fromEntries(SETTING_KEYS.map((k) => [k, settings[k]]));
   return (await who.call("PUT", "/api/admin/settings/ai", { ...body, ...patch })).value;
+}
+// Security & abuse settings (AI Chatbot): what is not given stays as saved.
+async function setGuard(patch = {}, limits = {}) {
+  const { guard, settings } = await admin.call("GET", "/api/admin/ai");
+  return admin.call("PUT", "/api/admin/ai/guard", { guard: { ...guard, ...patch }, dailyLimit: limits.dailyLimit ?? settings.dailyLimit, monthlyLimit: limits.monthlyLimit ?? settings.monthlyLimit });
 }
 // The connection check, step by step, as the admin page runs it.
 async function runCheck(who = admin) {
@@ -85,7 +91,8 @@ async function runCheck(who = admin) {
   for (const step of ["php", "dns", "connect", "key", "minimal", "full"]) { const r = await who.call("POST", "/api/admin/ai/check", { step }); out.push(r); if (!r.ok) break; }
   return out;
 }
-async function visitor() { const c = new Client(BASE, DATA); await c.refreshCsrf(); c.conv = "gm" + crypto.randomBytes(6).toString("hex"); return c; }
+// A website visitor with a chat session (the human check is off for this suite; tests/aiguard.js covers it).
+async function visitor() { const c = new Client(BASE, DATA); await c.refreshCsrf(); c.conv = "gm" + crypto.randomBytes(6).toString("hex"); await c.call("POST", "/api/site/chat/session", {}); return c; }
 const chat = (c, message, extra = {}) => c.call("POST", "/api/site/chat", { message, conversation: c.conv, ...extra });
 const lastRow = () => one("SELECT * FROM chat_messages ORDER BY id DESC LIMIT 1");
 // A streamed question: the raw text that came back and its events in order.
@@ -111,6 +118,8 @@ async function main() {
   writeConfig(`['baseUrl' => '${MOCK}/v1beta']`);
   await sleep(2500); // opcache may keep the old config.php for up to 2 seconds
   admin = new Client(BASE, DATA); await admin.staffLogin(ADMIN_EMAIL, ADMIN_PW);
+  // These tests ask many questions quickly from one address: no human check, no gap, roomy limits.
+  await setGuard({ turnstile: false, minIntervalSeconds: 0, perIpHour: 10000, sharedIpHour: 50000, perSessionHour: 1000, perVisitorDay: 10000, sessionsPerIpHour: 1000, strikesToBlock: 100 });
   const paid = SEED.events.paid;
 
   await test("GM1 off by default: the knowledge base answers and nothing reaches Gemini", async () => {
@@ -227,7 +236,8 @@ async function main() {
     const cs = await calls();
     const decl = cs[0].body.tools[0].functionDeclarations;
     assert(cs.length === 2 && decl.some((d) => d.name === "search_events") && decl.find((d) => d.name === "find_my_tickets").parameters === undefined, "first request: " + js(cs.map((c) => c.model)));
-    assert(cs[0].body.generationConfig.maxOutputTokens === 800 + 1024 && cs[0].body.generationConfig.temperature === undefined, js(cs[0].body.generationConfig));
+    // 800 for the answer and room for thinking, capped by Security & abuse (1,500 output tokens per request).
+    assert(cs[0].body.generationConfig.maxOutputTokens === 1500 && cs[0].body.generationConfig.temperature === undefined, js(cs[0].body.generationConfig));
     const fr = cs[1].body.contents.at(-1).parts[0].functionResponse;
     const asked = cs[1].body.contents.at(-2).parts.find((p) => p.functionCall);
     assert(fr.name === "search_events" && fr.id === asked.functionCall.id && asked.thoughtSignature && fr.response.events.length === r.cards.length, js(fr).slice(0, 400));
@@ -413,9 +423,14 @@ async function main() {
       await pg.waitForSelector("[data-ai-result] .callout.good", { timeout: 30000 });
       const shown = await pg.$$eval(".ai-step", (li) => li.map((x) => x.className));
       assert(shown.length === 6 && shown.every((c) => / ok$/.test(c)) && /passed/.test(await pg.textContent("[data-ai-checkline]")) && (await pg.$("[data-ai-copy]")), "check in the page: " + js(shown));
-      await pg.fill("#gm-d", "250");
-      await pg.click("#f-gem button.btn-dark");
+      // The daily question limit lives under Security & abuse now.
+      await pg.click('[data-tab="guard"]');
+      await pg.waitForSelector("#f-guard");
+      await pg.fill("#ag-qd", "250");
+      await pg.click("#f-guard button.btn-dark");
       await pg.waitForFunction(() => document.querySelector(".kpis")?.textContent.includes("of 250 a day"), null, { timeout: 15000 });
+      await pg.click('[data-tab="gemini"]');
+      await pg.waitForSelector("#f-gem");
       await pg.click("[data-ai-switch]");
       await pg.waitForFunction(() => /Off/.test(document.querySelector(".ai-status")?.textContent || ""), null, { timeout: 15000 });
       assert((await admin.call("GET", "/api/admin/ai")).settings.gemini === false, "switch did not turn it off");

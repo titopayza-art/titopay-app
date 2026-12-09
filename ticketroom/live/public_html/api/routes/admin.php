@@ -1088,7 +1088,47 @@ route('POST', '/api/admin/qr', function () {
 // ---- AI Chatbot (Gemini): status, usage, settings, connection test and the emergency stop.
 route('GET', '/api/admin/ai', function () {
     adm_any();
-    return ['settings' => settings_all(true)['ai'], 'report' => ai_report()];
+    return ['settings' => settings_all(true)['ai'], 'report' => ai_report(), 'guard' => settings_all()['aiguard'], 'guardReport' => aig_report()];
+});
+// ---- AI Chatbot, Security & abuse (lib/aiguard.php) ----------------------------
+// The protection settings, the daily and monthly question limits and the
+// Turnstile keys (the secret is write-only and stored encrypted).
+route('PUT', '/api/admin/ai/guard', function () {
+    $u = adm_admin();
+    $b = body();
+    $lim = check($b, ['dailyLimit' => R::int(['min' => 0, 'max' => 100000]), 'monthlyLimit' => R::int(['min' => 0, 'max' => 3000000]),
+        'turnstileSiteKey' => R::str(['optional' => true, 'max' => 100]), 'turnstileSecretKey' => R::str(['optional' => true, 'max' => 100]), 'clearTurnstile' => R::bool(['optional' => true, 'fallback' => false])]);
+    $site = trim((string) ($lim['turnstileSiteKey'] ?? ''));
+    $secret = trim((string) ($lim['turnstileSecretKey'] ?? ''));
+    if ($site !== '' && !preg_match('/^[0-9A-Za-z_-]{10,100}$/', $site)) throw invalid(['turnstileSiteKey' => 'That does not look like a Turnstile site key. Copy it again from Cloudflare.']);
+    if ($secret !== '' && !preg_match('/^[0-9A-Za-z_-]{10,100}$/', $secret)) throw invalid(['turnstileSecretKey' => 'That does not look like a Turnstile secret key. Copy it again from Cloudflare.']);
+    tx(function () use ($u, $b, $lim, $site, $secret) {
+        setting_set($u, 'aiguard', $b['guard'] ?? null);
+        ai_settings_save(['dailyLimit' => $lim['dailyLimit'], 'monthlyLimit' => $lim['monthlyLimit']], $u['id']);
+        if ($lim['clearTurnstile']) integration_save('turnstile', ['siteKey' => ''], ['secretKey'], $u['id']);
+        elseif ($site !== '' || $secret !== '') integration_save('turnstile', array_filter(['siteKey' => $site, 'secretKey' => $secret], fn($v) => $v !== ''), [], $u['id']);
+    });
+    $GLOBALS['TR_INTEG_RESET'] = true;
+    audit('ai.guard_saved', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'aiguard', 'details' => ['turnstile' => aig_check_mode(), 'dailyLimit' => $lim['dailyLimit'], 'monthlyLimit' => $lim['monthlyLimit']]]);
+    return ['guard' => settings_all(true)['aiguard'], 'guardReport' => aig_report(), 'settings' => settings_all()['ai']];
+});
+route('POST', '/api/admin/ai/guard/test', function () {
+    $u = adm_admin();
+    limit('aiguardtest', 20, 600, $u['id']);
+    $r = aig_turnstile_test();
+    audit('ai.turnstile_tested', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'aiguard', 'details' => ['ok' => $r['ok']]]);
+    return $r;
+});
+// Temporary blocks: any admin or support person can lift one, or all.
+route('POST', '/api/admin/ai/blocks/:id/lift', function ($a) {
+    $u = require_role('admin', 'support');
+    if (!aig_lift((string) $a['id'], $u)) throw not_found('That block has ended or was lifted already.');
+    return ['guardReport' => aig_report()];
+});
+route('POST', '/api/admin/ai/blocks/lift-all', function () {
+    $u = require_role('admin', 'support');
+    foreach (rows('SELECT id FROM ai_blocks WHERE lifted_at IS NULL AND expires_at > ?', [now_iso()]) as $r) aig_lift($r['id'], $u);
+    return ['guardReport' => aig_report()];
 });
 route('POST', '/api/admin/ai/test', function () {
     $u = adm_admin();

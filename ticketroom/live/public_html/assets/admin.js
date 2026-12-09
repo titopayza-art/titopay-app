@@ -1275,7 +1275,7 @@ async function careersAdmin() {
 
 // ---------------- assistant: knowledge base + conversations ----------------
 const AI_NOTES = { timeout: "Gemini took too long", quota: "Google quota used up", key: "API key refused", model: "Unknown model", unavailable: "Gemini unavailable", network: "Could not reach Google",
-  dns: "Could not look up Google", connect: "No connection to Google", tls: "Secure connection stalled", ssl: "Certificate check failed", blocked: "Answer held back", empty: "Empty answer", error: "Gemini error", no_key: "No API key" };
+  dns: "Could not look up Google", connect: "No connection to Google", tls: "Secure connection stalled", ssl: "Certificate check failed", blocked: "Answer held back", empty: "Empty answer", error: "Gemini error", no_key: "No API key", budget: "AI budget used up" };
 const AI_TOOL_NAMES = { search_events: "Event search", get_event_details: "Event details", get_ticket_categories: "Ticket prices", check_ticket_availability: "Availability", get_venue_information: "Venue", get_organiser_information: "Organiser", find_my_tickets: "Find my tickets", request_human_help: "Handed to the team" };
 async function assistantPage() {
   const tab = sessionStorage.getItem("adm_as") || "kb";
@@ -1302,24 +1302,25 @@ async function assistantPage() {
     <div class="kpis"><div class="kpi"><div class="k">Questions (30 days)</div><div class="v">${stats.total}</div><div class="s">${stats.ai} smart answers</div></div>
       <div class="kpi"><div class="k">Not answered</div><div class="v">${stats.unanswered}</div><div class="s">add articles for these</div></div>
       <div class="kpi"><div class="k">Helpful</div><div class="v">${stats.helpful}</div><div class="s">${stats.unhelpful} not helpful</div></div></div>
-    <div class="chips mt">${[["kb", "Knowledge base"], ["log", "All conversations"], ["gaps", "Gaps & unhelpful"], ["handed", "Handed to the team"], ["gemini", "Gemini settings"]].map(([k, l]) => html`<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`)}</div>
-    <div class="mt">${tab === "gemini" ? aiSettingsForm(st, r) : tab === "kb" ? tbl(["Question", "Answer", "Link", "Status", ""], articles.map((a) => html`<tr><td><strong>${a.question}</strong><div class="tiny muted">${(a.keywords || []).join(", ")}</div></td><td class="small">${a.answer.slice(0, 220)}${a.answer.length > 220 ? "…" : ""}</td><td class="small mono">${a.link_url || ""}</td><td>${a.active ? badge("active") : html`<span class="badge">Off</span>`}</td>
+    <div class="chips mt">${[["kb", "Knowledge base"], ["log", "All conversations"], ["gaps", "Gaps & unhelpful"], ["handed", "Handed to the team"], ["gemini", "Gemini settings"], ["guard", "Security & abuse"]].map(([k, l]) => html`<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`)}</div>
+    <div class="mt">${tab === "guard" ? aiGuardPanel(ai.guard, ai.guardReport, st) : tab === "gemini" ? aiSettingsForm(st, r) : tab === "kb" ? tbl(["Question", "Answer", "Link", "Status", ""], articles.map((a) => html`<tr><td><strong>${a.question}</strong><div class="tiny muted">${(a.keywords || []).join(", ")}</div></td><td class="small">${a.answer.slice(0, 220)}${a.answer.length > 220 ? "…" : ""}</td><td class="small mono">${a.link_url || ""}</td><td>${a.active ? badge("active") : html`<span class="badge">Off</span>`}</td>
         <td>${canEdit ? html`<button class="btn btn-ghost btn-sm" data-edit="${a.id}">Edit</button>` : ""}</td></tr>`))
       : tbl(["When", "Question", "Answer", "Source", "Feedback"], chats.map((c) => html`<tr><td class="small">${fmtDateTime(c.created_at)}</td><td><strong>${c.question}</strong>${c.matched ? html`<div class="tiny muted">matched: ${c.matched}</div>` : ""}</td><td class="small">${c.answer.slice(0, 240)}</td><td>${c.ai_model && !c.ai_note ? html`<span class="badge info">Gemini</span>` : c.source === "kb" ? "Knowledge base" : c.source === "ai" ? "Claude" : "Not answered"}${c.ai_note ? html`<div class="tiny muted">${AI_NOTES[c.ai_note] || c.ai_note}: knowledge base answered</div>` : ""}${c.ai_tools?.length ? html`<div class="tiny muted">${c.ai_tools.map((t) => AI_TOOL_NAMES[t] || t).join(", ")}</div>` : ""}${Number(c.escalated) ? html`<div class="tiny"><span class="badge warn">Handed to the team</span></div>` : ""}</td><td>${c.helpful === true ? "Helpful" : c.helpful === false ? "Not helpful" : ""}${canEdit && tab === "gaps" ? html` <button class="btn btn-ghost btn-sm" data-from="${c.id}">Answer it</button>` : ""}</td></tr>`))}</div>`);
   $$("[data-tab]").forEach((b) => b.addEventListener("click", () => { sessionStorage.setItem("adm_as", b.dataset.tab); assistantPage(); }));
   paintMeters(main);
   const saveAi = async (next, msg) => { try { await put("/api/admin/settings/ai", next); toast(msg, "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } };
   const cur = () => ({ gemini: st.gemini, model: st.model, customModel: st.customModel || "", instructions: st.instructions || "", features: st.features, dailyLimit: st.dailyLimit, monthlyLimit: st.monthlyLimit,
-    maxOutputTokens: st.maxOutputTokens, timeoutSeconds: st.timeoutSeconds, stream: st.stream, inputCentsPerMillion: st.inputCentsPerMillion, outputCentsPerMillion: st.outputCentsPerMillion, randPerDollarCents: st.randPerDollarCents, retentionDays: st.retentionDays, ipMode: st.ipMode || "auto" });
+    maxOutputTokens: st.maxOutputTokens, timeoutSeconds: st.timeoutSeconds, stream: st.stream, inputCentsPerMillion: st.inputCentsPerMillion, outputCentsPerMillion: st.outputCentsPerMillion, randPerDollarCents: st.randPerDollarCents, retentionDays: st.retentionDays, ipMode: st.ipMode || "auto", backupModel: st.backupModel || "" });
   $("[data-ai-switch]", main)?.addEventListener("click", () => {
     if (!st.gemini && !r.checkPassed) { sessionStorage.setItem("adm_as", "gemini"); toast("Run the connection check first. Gemini can be turned on once it passes.", "bad"); assistantPage(); return; }
     saveAi({ ...cur(), gemini: !st.gemini }, st.gemini ? "Gemini smart answers are off. The knowledge base answers." : "Gemini smart answers are on.");
   });
-  $("[data-ai-stop]", main)?.addEventListener("click", async () => {
+  $$("[data-ai-stop]", main).forEach((b) => b.addEventListener("click", async () => {
     if (!(await confirmDialog("Stop all AI answers now?", "No question will go to Gemini or any other AI service until an admin turns AI back on. The knowledge base keeps answering.", { confirm: "Stop AI now", danger: true }))) return;
     try { await post("/api/admin/ai/stop", {}); toast("AI answers are stopped.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); }
-  });
-  $("[data-ai-start]", main)?.addEventListener("click", async () => { try { await post("/api/admin/ai/start", {}); toast("AI answers can run again.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } });
+  }));
+  $$("[data-ai-start]", main).forEach((b) => b.addEventListener("click", async () => { try { await post("/api/admin/ai/start", {}); toast("AI answers can run again.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } }));
+  if (tab === "guard") aiGuardBind(ai, st);
   $("[data-ai-check]", main)?.addEventListener("click", (e) => aiRunCheck(e.target, r));
   const f = $("#f-gem", main);
   if (f) {
@@ -1335,7 +1336,7 @@ async function assistantPage() {
       e.preventDefault();
       const v = f.elements, cents = (x) => Math.round(Number(String(x.value).replace(",", ".")) * 100);
       saveAi({ ...cur(), model: v.model.value === "other" ? st.model : v.model.value, customModel: v.model.value === "other" ? v.customModel.value.trim() : "", instructions: v.instructions.value,
-        features: Object.fromEntries(Object.keys(r.features).map((k) => [k, v[`ft-${k}`].checked])), dailyLimit: +v.dailyLimit.value, monthlyLimit: +v.monthlyLimit.value,
+        features: Object.fromEntries(Object.keys(r.features).map((k) => [k, v[`ft-${k}`].checked])), backupModel: v.backupModel.value,
         maxOutputTokens: +v.maxOutputTokens.value, timeoutSeconds: +v.timeoutSeconds.value, stream: v.stream.checked, inputCentsPerMillion: cents(v.inPrice), outputCentsPerMillion: cents(v.outPrice),
         randPerDollarCents: cents(v.rate), retentionDays: +v.retentionDays.value, ipMode: v.ipMode.value }, "Gemini settings saved.");
     });
@@ -1869,10 +1870,10 @@ function aiSettingsForm(st, r) {
     <div class="field"><label for="gm-i">Instructions for the assistant <span class="muted">(optional)</span></label><textarea id="gm-i" name="instructions" rows="4" maxlength="2000" ${ro}>${st.instructions || ""}</textarea>
       <span class="hint">Tone and extra guidance, for example: mention that festival tickets are non-transferable. TicketRoom's safety rules always come first: it never invents events or prices and never sees accounts or orders.</span></div>
     <fieldset class="stack ai-fs"><legend class="label">What it may help with</legend><div class="ai-feats">${Object.entries(r.features).map(([k, l]) => html`<label class="check"><input type="checkbox" name="ft-${k}" ${raw(st.features?.[k] !== false ? "checked" : "")} ${ro}><span>${l}</span></label>`)}</div></fieldset>
-    <div class="grid-3"><div class="field"><label for="gm-d">Smart answers a day</label><input id="gm-d" name="dailyLimit" type="number" min="0" max="100000" value="${st.dailyLimit}" ${ro}></div>
-      <div class="field"><label for="gm-mo">Smart answers a month</label><input id="gm-mo" name="monthlyLimit" type="number" min="0" max="3000000" value="${st.monthlyLimit}" ${ro}></div>
-      <div class="field"><label for="gm-t">Wait for Gemini (seconds)</label><input id="gm-t" name="timeoutSeconds" type="number" min="5" max="60" value="${st.timeoutSeconds}" ${ro}></div></div>
-    <p class="small muted mb-0">Past a limit, or if Gemini does not answer in time, the knowledge base answers instead. Nobody is left without a reply.</p>
+    <div class="grid-3"><div class="field"><label for="gm-b">Backup model</label><select id="gm-b" name="backupModel" ${ro}><option value="">None</option>${Object.entries(r.models).map(([k, l]) => html`<option value="${k}" ${raw(st.backupModel === k ? "selected" : "")}>${l}</option>`)}</select>
+        <span class="hint">Answers when the main model is busy or out of quota. It counts towards the same budget.</span></div>
+      <div class="field"><label for="gm-t">Wait for Gemini (seconds)</label><input id="gm-t" name="timeoutSeconds" type="number" min="5" max="60" value="${st.timeoutSeconds}" ${ro}><span class="hint">The most one answer may take, every retry and function call included.</span></div></div>
+    <p class="small muted mb-0">Past a limit, or if Gemini does not answer in time, the knowledge base answers instead. Nobody is left without a reply. Question limits, token and spending budgets and the human check are under Security &amp; abuse.</p>
     <div class="grid-3"><div class="field"><label for="gm-o">Longest answer (tokens)</label><input id="gm-o" name="maxOutputTokens" type="number" min="200" max="4000" value="${st.maxOutputTokens}" ${ro}></div>
       <div class="field"><label for="gm-r">Keep chat history (days)</label><input id="gm-r" name="retentionDays" type="number" min="7" max="365" value="${st.retentionDays}" ${ro}><span class="hint">Then questions and answers are deleted (POPIA).</span></div>
       <label class="check mt"><input type="checkbox" name="stream" ${raw(st.stream ? "checked" : "")} ${ro}><span>Show answers as they are written</span></label></div>
@@ -1884,4 +1885,108 @@ function aiSettingsForm(st, r) {
     ${r.tools.length ? html`<p class="small mb-0"><strong>Used this month:</strong> ${r.tools.map((t) => `${AI_TOOL_NAMES[t.name] || t.name} (${t.n})`).join(", ")}</p>` : ""}
     <p class="small muted mb-0">Privacy: email addresses, phone, ID and card numbers, and order and ticket codes are removed before a question leaves TicketRoom. Gemini only sees public event information and the knowledge base. On the free tier Google may use questions to improve its products.</p>
     ${isA() ? html`<div><button class="btn btn-dark">Save Gemini settings</button></div>` : ""}</form></section>`;
+}
+
+// ---- AI Chatbot, Security & abuse -----------------------------------------------
+// Who may get AI answers (the Turnstile check), per-person limits, budgets,
+// temporary blocks, what was stopped and why. Admins edit; everyone else reads.
+const AIG_KINDS = { bot_client: "Script or tool, not a browser", bad_origin: "Sent from another website", no_session: "Questions without a chat session", check_failed: "Security check failed",
+  check_reused: "Security check token used twice", check_unavailable: "Security check unavailable", too_fast: "Questions too close together", busy: "Question while one was being answered",
+  duplicate: "Same request sent twice", repeat: "Same question again and again", too_long: "Question over the length limit", excessive: "Asked for very long output",
+  sessions: "Many new chat sessions", browser_changed: "Chat session used from another browser", limit_hammer: "Kept asking past a limit", rate_limited: "Limit reached", blocked: "Paused" };
+function aiGuardPanel(g, gr, st) {
+  const ro = raw(isA() ? "" : "disabled");
+  const n = (v) => Number(v || 0).toLocaleString("en-ZA");
+  const t = gr.today, m = gr.days30, b = gr.budget;
+  const meter = (used, max) => html`<div class="meter mt-sm"><i data-pct="${max ? Math.min(100, (used / max) * 100) : 100}"></i></div>`;
+  const num = (id, name, label, min, max, hint = "") => html`<div class="field"><label for="${id}">${label}</label><input id="${id}" name="${name}" type="number" min="${min}" max="${max}" value="${name in g ? g[name] : st[name]}" ${ro}>${hint ? html`<span class="hint">${hint}</span>` : ""}</div>`;
+  const rand = (id, name, label) => html`<div class="field"><label for="${id}">${label}</label><input id="${id}" name="${name}" inputmode="decimal" value="${(Number(g[name] || 0) / 100).toFixed(2)}" ${ro}></div>`;
+  const mode = { turnstile: html`<span class="badge good">On</span> <span class="small muted">Visitors pass Cloudflare Turnstile before any AI answer. Most never see a puzzle.</span>`,
+    none: html`<span class="badge warn">Off</span> <span class="small muted">AI answers need a chat session but no human check. Every limit below still applies.</span>`,
+    unavailable: html`<span class="badge bad">Not set up</span> <span class="small muted">The check is switched on but the Turnstile keys are not saved, so no AI answers run. The knowledge base answers.</span>` }[gr.mode];
+  return html`<section class="card stack"><div class="row between"><div><h2 class="mb-0">Human check</h2><p class="mb-0 mt-sm">${mode}</p></div>
+      <div class="row">${st.stopped ? (isA() ? html`<button class="btn btn-good" data-ai-start>Turn AI back on</button>` : "") : isA() || isS() ? html`<button class="btn btn-danger" data-ai-stop>Emergency stop</button>` : ""}</div></div>
+    ${st.stopped ? html`<p class="callout bad mb-0"><strong>Emergency stop is on.</strong> No question goes to any AI service.</p>` : ""}
+    ${b.state ? html`<p class="callout warn mb-0">${b.state === "daily_budget" ? "Today's token or spending budget is used up. AI answers resume at midnight." : "This month's token or spending budget is used up. AI answers resume on the 1st."} The knowledge base answers meanwhile.</p>` : ""}
+    <p class="small muted mb-0">${n(gr.sessions)} chat sessions open now. Network addresses are kept only as a shortened form (41.13.x.x) and a one-way code; questions never appear in this log.</p></section>
+  <div class="kpis mt">
+    <div class="kpi"><div class="k">Verified visitors today</div><div class="v">${n(t.verified)}</div><div class="s">${n(m.verified)} in 30 days</div></div>
+    <div class="kpi"><div class="k">AI requests allowed today</div><div class="v">${n(t.allowed)}</div><div class="s">${n(b.day.calls)} calls to the AI service (retries and function calls included)</div></div>
+    <div class="kpi"><div class="k">Blocked requests today</div><div class="v">${n(t.blocked)}</div><div class="s">${n(m.blocked)} in 30 days, ${n(m.blocks)} pauses</div></div>
+    <div class="kpi"><div class="k">Suspected bot activity today</div><div class="v">${n(t.suspect)}</div><div class="s">${n(m.suspect)} in 30 days</div></div>
+    <div class="kpi"><div class="k">Rate-limit violations today</div><div class="v">${n(t.rateLimited)}</div><div class="s">${n(m.rateLimited)} in 30 days</div></div>
+    <div class="kpi"><div class="k">Failed human checks today</div><div class="v">${n(t.checkFailed)}</div><div class="s">${n(m.checkFailed)} in 30 days${m.checkUnavailable ? `, Cloudflare unavailable ${n(m.checkUnavailable)} times` : ""}</div></div></div>
+  <div class="kpis mt">
+    <div class="kpi"><div class="k">Tokens today</div><div class="v">${n(b.day.tokens)}</div><div class="s">of ${n(g.dailyTokens)}${b.day.heldTokens ? `, ${n(b.day.heldTokens)} held for answers in progress` : ""}</div>${meter(b.day.tokens, g.dailyTokens)}</div>
+    <div class="kpi"><div class="k">Tokens this month</div><div class="v">${n(b.month.tokens)}</div><div class="s">of ${n(g.monthlyTokens)}</div>${meter(b.month.tokens, g.monthlyTokens)}</div>
+    <div class="kpi"><div class="k">Estimated spend today</div><div class="v">${moneyExact(b.day.costCents)}</div><div class="s">of ${moneyExact(g.dailyRandCents)}</div>${meter(b.day.costCents, g.dailyRandCents)}</div>
+    <div class="kpi"><div class="k">Estimated spend this month</div><div class="v">${moneyExact(b.month.costCents)}</div><div class="s">of ${moneyExact(g.monthlyRandCents)}</div>${meter(b.month.costCents, g.monthlyRandCents)}</div></div>
+  ${Object.keys(m.kinds).length ? html`<p class="small mt"><strong>Last 30 days:</strong> ${Object.entries(m.kinds).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${AIG_KINDS[k] || k} (${n(v)})`).join(", ")}.</p>` : ""}
+  <section class="card stack mt"><form class="stack" id="f-guard">
+    <fieldset class="stack ai-fs"><legend class="label">Human check (Cloudflare Turnstile, Managed mode)</legend>
+      <label class="check"><input type="checkbox" name="turnstile" ${raw(g.turnstile ? "checked" : "")} ${ro}><span>Ask for the Turnstile check before AI answers</span></label>
+      <div class="grid-3"><div class="field"><label for="ag-sk">Site key</label><input id="ag-sk" name="turnstileSiteKey" maxlength="100" autocomplete="off" value="${gr.turnstile.siteKey || ""}" placeholder="0x4AAAAAAA…" ${ro}></div>
+        <div class="field"><label for="ag-sec">Secret key</label><input id="ag-sec" name="turnstileSecretKey" type="password" maxlength="100" autocomplete="new-password" placeholder="${gr.turnstile.secretSet ? "Saved. Type a new one to replace it." : "Paste the secret key"}" ${ro}><span class="hint">Kept encrypted and never shown again. The same keys protect the website forms.</span></div>
+        ${num("ag-vm", "verifyMinutes", "Check again after (minutes)", 5, 720, "A chat session lasts this long, then the check runs again.")}</div>
+      <p class="small muted mb-0">In Cloudflare, create a Turnstile widget in Managed mode with the hostnames ${gr.hosts.join(" and ")}.</p>
+      ${isA() ? html`<div class="row"><button type="button" class="btn btn-ghost btn-sm" data-guard-test>Test connection</button>${gr.turnstile.secretSet || gr.turnstile.siteKey ? html`<label class="check"><input type="checkbox" name="clearTurnstile"><span>Remove the saved keys</span></label>` : ""}<span class="small" data-guard-test-out></span></div>` : ""}</fieldset>
+    <fieldset class="stack ai-fs"><legend class="label">Limits for each person</legend><div class="grid-3">
+      ${num("ag-ip", "perIpHour", "Questions per network an hour", 1, 10000)}
+      ${num("ag-sh", "sharedIpHour", "Shared network allowance an hour", 1, 50000, "For a busy office, campus or mobile network: people who pass a fresh check may carry on up to this.")}
+      ${num("ag-ss", "perSessionHour", "Questions per chat session an hour", 1, 1000)}
+      ${num("ag-vd", "perVisitorDay", "Questions per visitor a day", 1, 10000)}
+      ${num("ag-gap", "minIntervalSeconds", "Seconds between questions (at least)", 0, 60)}
+      ${num("ag-ns", "sessionsPerIpHour", "New chat sessions per network an hour", 1, 1000)}</div>
+      <p class="small muted mb-0">One question at a time per chat session. Past a limit, people see: “${"You’ve reached the current AI conversation limit. You can still explore our Help Centre or contact our support team."}”</p></fieldset>
+    <fieldset class="stack ai-fs"><legend class="label">Question and answer size</legend><div class="grid-3">
+      ${num("ag-qc", "maxQuestionChars", "Longest question (characters)", 100, 4000)}
+      ${num("ag-ot", "maxOutputTokens", "Output tokens per AI request (most)", 200, 8000, "Thinking included.")}
+      ${num("ag-hm", "historyMessages", "Earlier messages sent along", 0, 12)}
+      ${num("ag-ct", "maxContextTokens", "Conversation token budget", 200, 20000, "Earlier messages are left out, oldest first, to stay within it.")}
+      ${num("ag-mr", "maxRounds", "Function-call rounds (most)", 2, 4)}
+      ${num("ag-rt", "retries", "Retries after a failed request", 0, 2)}</div></fieldset>
+    <fieldset class="stack ai-fs"><legend class="label">Budgets for the whole site</legend><div class="grid-3">
+      ${num("ag-qd", "dailyLimit", "AI questions a day", 0, 100000)}
+      ${num("ag-qm", "monthlyLimit", "AI questions a month", 0, 3000000)}
+      <span></span>
+      ${num("ag-td", "dailyTokens", "Tokens a day", 0, 1000000000)}
+      ${num("ag-tm", "monthlyTokens", "Tokens a month", 0, 10000000000)}
+      <span></span>
+      ${rand("ag-rd", "dailyRandCents", "Spending a day (R)")}
+      ${rand("ag-rm", "monthlyRandCents", "Spending a month (R)")}</div>
+      <p class="small muted mb-0">Before each request to the AI service, room for the request and the longest answer is set aside; when a budget is used up, the knowledge base answers until the next day or month. Spending is estimated from the prices under Gemini settings.</p></fieldset>
+    <fieldset class="stack ai-fs"><legend class="label">Temporary pauses</legend><div class="grid-3">
+      ${num("ag-sb", "strikesToBlock", "Suspicious events before a pause", 2, 100, "Counted per network over an hour. A single event never pauses anyone.")}
+      ${num("ag-bm", "blockMinutes", "Pause length (minutes)", 5, 10080)}</div></fieldset>
+    ${isA() ? html`<div><button class="btn btn-dark">Save security settings</button></div>` : ""}</form></section>
+  <section class="card stack mt"><div class="row between"><h2 class="mb-0">Paused networks</h2>${gr.blocks.length && (isA() || isS()) ? html`<button class="btn btn-ghost btn-sm" data-unblock-all>Lift all</button>` : ""}</div>
+    ${tbl(["Network", "Why", "Since", "Until", ""], gr.blocks.map((x) => html`<tr><td class="mono">${x.label}</td><td>${AIG_KINDS[x.reason] || x.reason}</td><td class="small">${fmtDateTime(x.createdAt)}</td><td class="small">${fmtDateTime(x.expiresAt)}</td>
+      <td>${isA() || isS() ? html`<button class="btn btn-ghost btn-sm" data-unblock="${x.id}">Lift</button>` : ""}</td></tr>`), "No network is paused.")}</section>
+  <section class="card stack mt"><h2 class="mb-0">Security log</h2><p class="small muted mb-0">The last 60 events, kept 30 days. No questions, names or full addresses.</p>
+    ${tbl(["When", "What", "Network", "Session", "Detail"], gr.log.map((l) => html`<tr><td class="small">${fmtDateTime(l.at)}</td><td>${AIG_KINDS[l.kind] || l.kind}</td><td class="mono small">${l.network || ""}</td><td class="mono small">${l.session || ""}</td><td class="small">${l.detail || ""}</td></tr>`), "Nothing suspicious so far.")}</section>`;
+}
+function aiGuardBind(ai, st) {
+  const f = $("#f-guard");
+  if (!f) return;
+  const out = $("[data-guard-test-out]", f);
+  $("[data-guard-test]", f)?.addEventListener("click", async (e) => {
+    e.target.disabled = true; if (out) out.textContent = "Checking…";
+    try { const r = await post("/api/admin/ai/guard/test", {}); if (out) { out.textContent = r.detail; out.className = `small ${r.ok ? "good" : "bad"}`; } }
+    catch (err) { if (out) { out.textContent = err.message; out.className = "small bad"; } }
+    e.target.disabled = false;
+  });
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = f.elements, int = (k) => Math.round(Number(v[k].value)), cents = (k) => Math.round(Number(String(v[k].value).replace(",", ".")) * 100);
+    const guard = Object.fromEntries(["verifyMinutes", "perIpHour", "sharedIpHour", "perSessionHour", "perVisitorDay", "minIntervalSeconds", "sessionsPerIpHour", "maxQuestionChars", "maxOutputTokens",
+      "historyMessages", "maxContextTokens", "maxRounds", "retries", "dailyTokens", "monthlyTokens", "strikesToBlock", "blockMinutes"].map((k) => [k, int(k)]));
+    Object.assign(guard, { turnstile: v.turnstile.checked, dailyRandCents: cents("dailyRandCents"), monthlyRandCents: cents("monthlyRandCents") });
+    try {
+      await put("/api/admin/ai/guard", { guard, dailyLimit: int("dailyLimit"), monthlyLimit: int("monthlyLimit"), turnstileSiteKey: v.turnstileSiteKey.value.trim(),
+        turnstileSecretKey: v.turnstileSecretKey.value.trim(), clearTurnstile: !!v.clearTurnstile?.checked });
+      toast("Security settings saved.", "good"); assistantPage();
+    } catch (err) { toast(err.message, "bad"); }
+  });
+  $$("[data-unblock]").forEach((btn) => btn.addEventListener("click", async () => { try { await post(`/api/admin/ai/blocks/${btn.dataset.unblock}/lift`, {}); toast("The pause is lifted.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } }));
+  $("[data-unblock-all]")?.addEventListener("click", async () => { try { await post("/api/admin/ai/blocks/lift-all", {}); toast("All pauses are lifted.", "good"); assistantPage(); } catch (err) { toast(err.message, "bad"); } });
 }
