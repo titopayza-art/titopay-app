@@ -279,7 +279,7 @@ function assistant_ai_engine(?array $cfg = null): ?string
     $cfg ??= settings_all();
     if (empty($cfg['chatbot']['enabled']) || !empty($cfg['ai']['stopped'])) return null;
     if (ai_blocked($cfg['ai']) === null) return 'gemini';
-    if ($cfg['chatbot']['aiEnabled'] && cfg('anthropicApiKey') && aig_check_mode() !== 'unavailable' && aig_budget_open()
+    if ($cfg['chatbot']['aiEnabled'] && cfg('anthropicApiKey') && aig_budget_open()
         && (int) val("SELECT count(*) FROM chat_messages WHERE source = 'ai' AND created_at > ?", [iso_in(-86400)]) < (int) cfg('chatbotDailyLimit', 300)) return 'claude';
     return null;
 }
@@ -307,7 +307,8 @@ function assistant_reply(string $question, array $history, string $conversation,
     if ($chat) {
         $out = $chat;
     } elseif ($asked) {
-        $out = ['source' => 'kb', 'text' => sa_say($say, 'callback') ?? "Of course. Use the contact form to request a callback and our team will get back to you within {$cfg['support']['responseTime']}. " . assistant_hours_line($hours) . " We'll email you a case reference.", 'callback' => true];
+        // The chat opens the callback form right under this reply.
+        $out = ['source' => 'kb', 'text' => sa_say($say, 'callback') ?? "Of course. Leave your details below and our team will call you back within {$cfg['support']['responseTime']}. " . assistant_hours_line($hours), 'callback' => true, 'callbackForm' => true];
     } elseif ($engine === 'gemini') {
         // Gemini (AI Chatbot). If it fails, the knowledge base answers and the reason is kept.
         $ai = ['model' => ai_model($cfg['ai'])];
@@ -344,7 +345,7 @@ function assistant_reply(string $question, array $history, string $conversation,
     // The language of the reply, for screen readers: Gemini follows the person, so it is only known when picked.
     $replyLang = $out['source'] === 'ai' ? ($lang !== 'auto' && isset(SA_LANGS[$lang]) ? $lang : null) : (sa_say($say, 'greet') !== null || $say === 'en' ? $say : null);
     return ['id' => last_id(), 'text' => $out['text'], 'link' => $out['article']['link_url'] ?? null, 'callback' => (bool) $out['callback'], 'lang' => $replyLang, 'notice' => $notice,
-        'suggestions' => $related, 'hours' => $hours, 'source' => $out['source'], 'cards' => $out['cards'] ?? [], 'ticketHelp' => (bool) ($out['ticketHelp'] ?? false)];
+        'suggestions' => $related, 'hours' => $hours, 'source' => $out['source'], 'cards' => $out['cards'] ?? [], 'ticketHelp' => (bool) ($out['ticketHelp'] ?? false), 'callbackForm' => !empty($out['callbackForm'])];
 }
 // Optional smart answers: Claude, grounded only in the knowledge base. Called
 // over HTTPS with curl so the package needs no Composer dependencies.

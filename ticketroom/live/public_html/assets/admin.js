@@ -1903,7 +1903,7 @@ function aiGuardPanel(g, gr, st) {
   const rand = (id, name, label) => html`<div class="field"><label for="${id}">${label}</label><input id="${id}" name="${name}" inputmode="decimal" value="${(Number(g[name] || 0) / 100).toFixed(2)}" ${ro}></div>`;
   const mode = { turnstile: html`<span class="badge good">On</span> <span class="small muted">Visitors pass Cloudflare Turnstile before any AI answer. Most never see a puzzle.</span>`,
     none: html`<span class="badge warn">Off</span> <span class="small muted">AI answers need a chat session but no human check. Every limit below still applies.</span>`,
-    unavailable: html`<span class="badge bad">Not set up</span> <span class="small muted">The check is switched on but the Turnstile keys are not saved, so no AI answers run. The knowledge base answers.</span>` }[gr.mode];
+    keys: html`<span class="badge warn">Keys needed</span> <span class="small muted">The check is switched on but the Turnstile keys are not saved yet. AI answers keep running without it, and every limit below still applies.</span>` }[gr.mode];
   return html`<section class="card stack"><div class="row between"><div><h2 class="mb-0">Human check</h2><p class="mb-0 mt-sm">${mode}</p></div>
       <div class="row">${st.stopped ? (isA() ? html`<button class="btn btn-good" data-ai-start>Turn AI back on</button>` : "") : isA() || isS() ? html`<button class="btn btn-danger" data-ai-stop>Emergency stop</button>` : ""}</div></div>
     ${st.stopped ? html`<p class="callout bad mb-0"><strong>Emergency stop is on.</strong> No question goes to any AI service.</p>` : ""}

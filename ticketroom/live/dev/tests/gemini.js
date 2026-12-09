@@ -448,8 +448,9 @@ async function main() {
       await vp.click(".chat-fab");
       await vp.waitForSelector(".chat-panel:not([hidden]) .chat-starters");
       const starters = await vp.$$eval(".chat-starters [data-q]", (b) => b.map((x) => x.textContent));
-      const note = await vp.textContent(".chat-panel footer");
-      assert(starters.includes("What's on this weekend?") && /AI answers can make mistakes/.test(note), js({ starters, note }));
+      // A clean panel: no footer text; the callback is one button in the header.
+      const ui = await vp.evaluate(() => ({ footer: !!document.querySelector(".chat-panel > footer"), cb: !!document.querySelector('.chat-panel > header [data-cb][aria-label="Request a callback"]'), send: !!document.querySelector(".chat-form .chat-send[aria-label=Send]") }));
+      assert(starters.includes("What's on this weekend?") && !ui.footer && ui.cb && ui.send, js({ starters, ui }));
       await vp.click('.chat-starters [data-q="What\'s on this weekend?"]');
       await vp.waitForSelector(".chat-card", { timeout: 20000 });
       const card = await vp.$eval(".chat-card", (a) => ({ href: a.getAttribute("href"), text: a.textContent, h: a.getBoundingClientRect().height }));
@@ -458,6 +459,20 @@ async function main() {
       await vp.press("#chat-in", "Enter");
       await vp.waitForSelector(".chat-secure a[href='/account']", { timeout: 20000 });
       assert(!(await vp.$(".msg.typing")), "typing dots left behind");
+      // Asking for a call: the form opens in the chat and the reference comes back as a reply.
+      q(`DELETE FROM rate_limits WHERE "key" LIKE 'callback%'`);
+      await vp.fill("#chat-in", "Can someone call me back please?");
+      await vp.press("#chat-in", "Enter");
+      await vp.waitForSelector(".chat-cb #ccb-name", { timeout: 20000 });
+      assert(await vp.$eval("#ccb-msg", (t) => t.value) === "Where are my tickets?", "the earlier question was not carried into the form");
+      await vp.fill("#ccb-name", "Thandi Mokoena");
+      await vp.fill("#ccb-phone", "082 555 0142");
+      await vp.fill("#ccb-email", "thandi.callback@example.com");
+      await vp.click(".chat-cb button:not([type])");
+      await vp.waitForFunction(() => /Your reference is CB/.test(document.querySelector(".chat-log")?.textContent || ""), null, { timeout: 15000 });
+      assert(!(await vp.$(".chat-cb")), "the form stayed open");
+      const cbCase = one(`SELECT full_name, phone, source, body FROM support_cases WHERE email = 'thandi.callback@example.com' ORDER BY created_at DESC LIMIT 1`);
+      assert(cbCase && cbCase.source === "chat" && cbCase.full_name === "Thandi Mokoena" && /tickets/.test(cbCase.body), js(cbCase));
       // Picking a language: the greeting and the hint in the box change, and it is remembered.
       const options = await vp.$$eval(".chat-lang select option", (o) => o.map((x) => x.textContent));
       assert(options.length === 12 && options.includes("isiZulu") && options.includes("Tshivenda"), "language list: " + js(options));

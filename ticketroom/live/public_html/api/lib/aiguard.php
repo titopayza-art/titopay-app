@@ -128,13 +128,13 @@ function aig_session_live(?array $s): bool { return $s !== null && $s['expires_a
 
 // ---- human check (Cloudflare Turnstile) ------------------------------------------
 // 'turnstile': a check is needed and its keys are saved. 'none': switched off
-// for the chat (sessions without a check, every other limit still applies).
-// 'unavailable': switched on but no keys, so no AI answers at all.
+// for the chat, or switched on while its keys are not saved yet (sessions
+// without a check; every other limit still applies, and the admin portal
+// shows the missing keys). The AI keeps answering either way.
 function aig_check_mode(?array $g = null): string
 {
     $g ??= aig_settings();
-    if (empty($g['turnstile'])) return 'none';
-    return turnstile_ready() ? 'turnstile' : 'unavailable';
+    return !empty($g['turnstile']) && turnstile_ready() ? 'turnstile' : 'none';
 }
 function aig_hosts(): array
 {
@@ -198,13 +198,12 @@ function aig_start_session(string $token): array
 {
     $g = aig_settings();
     $mode = aig_check_mode($g);
-    if (assistant_ai_engine() === null && $mode !== 'unavailable') return ['ok' => false, 'smart' => false];
+    if (assistant_ai_engine() === null) return ['ok' => false, 'smart' => false];
     if ($p = aig_client_problem()) { aig_strike($p, 'chat session requested by ' . ($p === 'bad_origin' ? 'another site' : 'a script')); throw new AppError(403, 'refused', 'This request was refused.'); }
     $iph = aig_ip_hash();
     $old = aig_session();
     if (aig_block_for($iph, $old['visitor'] ?? aig_visitor_key())) { aig_stat('blocked'); throw new AppError(429, 'chat_limited', AIG_LIMIT_TEXT); }
-    if ($mode === 'unavailable') { aig_stat('check_unavailable'); throw new AppError(503, 'check_unavailable', 'The security check is not available right now. The assistant can still answer common questions.'); }
-    $live = aig_session_live($old) && !(int) $old['needs_check'] && $old['ua_hash'] === aig_ua_hash() && ((int) $old['verified'] === 1 || $mode === 'none');
+    $live = aig_session_live($old) && !(int) $old['needs_check'] && $old['ua_hash'] === aig_ua_hash() && ((int) $old['verified'] >= 1 || $mode === 'none');
     if ($token === '') {
         if ($live) return ['ok' => true, 'smart' => true, 'expiresAt' => $old['expires_at']];
         if ($mode === 'turnstile') return ['ok' => false, 'smart' => true, 'check' => 'turnstile'];
@@ -212,18 +211,19 @@ function aig_start_session(string $token): array
     $verified = 0;
     if ($mode === 'turnstile') {
         $v = aig_turnstile_verify($token);
-        if (!$v['ok']) {
-            if ($v['why'] === 'unavailable') {
-                aig_stat('check_unavailable');
-                aig_log('check_unavailable', (string) ($v['detail'] ?? ''));
-                throw new AppError(503, 'check_unavailable', 'The security check is not available right now. The assistant can still answer common questions.');
-            }
+        if ($v['ok']) { $verified = 1; aig_stat('verified'); }
+        elseif ($v['why'] === 'unavailable') {
+            // Cloudflare down or the keys refused: our problem, not the visitor's.
+            // The session goes ahead without the check (verified 2) and every
+            // other limit still applies, so the assistant keeps answering.
+            aig_stat('check_unavailable');
+            aig_log('check_unavailable', (string) ($v['detail'] ?? ''));
+            $verified = 2;
+        } else {
             aig_stat('check_failed');
             aig_strike($v['why'] === 'reused' ? 'check_reused' : 'check_failed', 'security check ' . (['reused' => 'token used before', 'expired' => 'token expired or used before', 'hostname' => 'made for another site', 'action' => 'made for another form'][$v['why']] ?? 'token not valid'), $old);
             throw new AppError(400, 'check_failed', AIG_VERIFY_TEXT);
         }
-        $verified = 1;
-        aig_stat('verified');
     }
     // Many new sessions from one network in an hour.
     if (aig_hit('aisess:' . $iph, 3600) > (int) $g['sessionsPerIpHour']) {
@@ -242,12 +242,12 @@ function aig_start_session(string $token): array
     $minutes = (int) $g['verifyMinutes'];
     // On a busy shared network (an office, a campus, a mobile network), a
     // person who just passed the check gets the shared-network allowance.
-    $ipPass = $verified && aig_peek('aiip:' . $iph) >= (int) $g['perIpHour'] ? 1 : (int) (($old['ip_pass'] ?? 0) && $chain);
+    $ipPass = $verified === 1 && aig_peek('aiip:' . $iph) >= (int) $g['perIpHour'] ? 1 : (int) (($old['ip_pass'] ?? 0) && $chain);
     insert('ai_sessions', ['id' => $id, 'chain' => $chain ?? $id, 'visitor' => $visitor, 'ip_hash' => $iph, 'ua_hash' => aig_ua_hash(), 'verified' => $verified, 'ip_pass' => $ipPass,
         'needs_check' => 0, 'strikes' => 0, 'questions' => 0, 'last_ask_ms' => 0, 'busy_until_ms' => 0, 'repeats' => 0, 'created_at' => now_iso(), 'expires_at' => iso_in($minutes * 60)]);
     header('Set-Cookie: ' . aig_cookie(AIG_COOKIE, $t, $minutes * 60), false);
     if ($newVisitor) header('Set-Cookie: ' . aig_cookie(AIG_VISITOR_COOKIE, $vcookie, 365 * 86400), false);
-    return ['ok' => true, 'smart' => true, 'verified' => (bool) $verified, 'expiresAt' => iso_in($minutes * 60)];
+    return ['ok' => true, 'smart' => true, 'verified' => $verified === 1, 'expiresAt' => iso_in($minutes * 60)];
 }
 
 // ---- before a question reaches an AI service ----------------------------------
@@ -464,7 +464,7 @@ function aig_report(): array
     $rand = fn(int $mc) => (int) round($mc / 1000);
     $ts = integration_saved('turnstile');
     return [
-        'mode' => aig_check_mode($g), 'hosts' => aig_hosts(),
+        'mode' => !empty($g['turnstile']) && !turnstile_ready() ? 'keys' : aig_check_mode($g), 'hosts' => aig_hosts(),
         'turnstile' => ['siteKey' => turnstile_site_key(), 'secretSet' => (string) cfg('turnstile.secretKey', '') !== '', 'ready' => turnstile_ready(), 'saved' => ($ts['siteKey'] ?? '') !== ''],
         'today' => $pick($sum($today)), 'days30' => $pick($sum($from)),
         'budget' => ['day' => $use['day'] + ['costCents' => $rand($use['day']['costMc']), 'heldCents' => $rand($use['day']['heldMc'])], 'month' => $use['month'] + ['costCents' => $rand($use['month']['costMc']), 'heldCents' => $rand($use['month']['heldMc'])],

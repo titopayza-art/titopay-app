@@ -216,7 +216,6 @@ function ai_blocked(?array $s = null): ?string
     if (!empty($s['stopped'])) return 'stopped';
     if (empty($s['gemini'])) return 'off';
     if (ai_key() === '') return 'no_key';
-    if (aig_check_mode() === 'unavailable') return 'no_check';
     $u = ai_usage();
     if ($u['today'] >= (int) $s['dailyLimit']) return 'daily_limit';
     if ($u['month'] >= (int) $s['monthlyLimit']) return 'monthly_limit';
@@ -231,7 +230,6 @@ const AI_BLOCKED_TEXT = [
     'daily_limit' => "Today's limit is reached. Answers come from the knowledge base until midnight.",
     'monthly_limit' => "This month's limit is reached. Answers come from the knowledge base until the 1st.",
     'resting' => 'Gemini did not answer the last few questions. Trying again in a moment.',
-    'no_check' => 'The security check for the chat is switched on, but the Turnstile keys are not saved (Security & abuse). Answers come from the knowledge base.',
     'daily_budget' => "Today's token or spending budget is used up (Security & abuse). Answers come from the knowledge base until midnight.",
     'monthly_budget' => "This month's token or spending budget is used up (Security & abuse). Answers come from the knowledge base until the 1st.",
 ];

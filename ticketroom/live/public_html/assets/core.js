@@ -1148,12 +1148,13 @@ function chatWidget(s) {
   const smart = !!s.chatbot.smart;
   const starters = smart ? ["What's on this weekend?", "Find comedy shows near me", "Where are my tickets?", "How do refunds work?"]
     : ["Where are my tickets?", "How do I list a free event?", "What are your fees?", "How do refunds work?"];
-  render(panel, html`<header><span class="chat-head">${raw(HEADSET_ICON)}<div><strong>Help and support</strong><span class="tiny" data-status>${hoursText(s.hours)}</span></div></span>${langs.length ? html`<label class="chat-lang" title="The language the assistant answers in"><span class="sr-only">Language</span><select data-lang><option value="auto">Any language</option>${langs.map((l) => html`<option value="${l.code}" ${raw(l.code === state.lang ? "selected" : "")}>${l.name}</option>`)}</select></label>` : ""}<button class="icon-btn" data-x aria-label="Close chat">×</button></header>
+  // Kept plain: a title, the language, a callback button and close; the
+  // conversation; one box to type in.
+  render(panel, html`<header><span class="chat-head">${raw(HEADSET_ICON)}<strong>Help and support</strong></span>${langs.length ? html`<label class="chat-lang" title="The language the assistant answers in"><span class="sr-only">Language</span>${svgIcon("globe", 18)}<b data-lang-code>${state.lang === "auto" ? "" : state.lang.toUpperCase()}</b><select data-lang><option value="auto">Any language</option>${langs.map((l) => html`<option value="${l.code}" ${raw(l.code === state.lang ? "selected" : "")}>${l.name}</option>`)}</select></label>` : ""}<button class="icon-btn" data-cb aria-label="Request a callback" title="Request a callback">${svgIcon("phone", 18)}</button><button class="icon-btn" data-x aria-label="Close chat">${svgIcon("close", 18)}</button></header>
     <div class="chat-log" aria-live="polite"></div>
     <div class="chat-starters">${starters.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>
     <div class="chat-check" role="status" hidden><p class="small mb-0" data-check-text></p><div data-ts></div></div>
-    <form class="chat-form"><label class="sr-only" for="chat-in">Your question</label><input id="chat-in" maxlength="${s.chatbot.maxChars || 1000}" autocomplete="off" placeholder="Ask a question…"><button class="btn btn-primary btn-sm">Send</button></form>
-    <footer class="tiny">${smart ? html`<span class="chat-note">AI answers can make mistakes. Never share passwords or card numbers.</span>` : ""}<button class="btn-link" data-cb>Request a callback</button> · <a href="/contact">Contact form</a></footer>`);
+    <form class="chat-form"><label class="sr-only" for="chat-in">Your question</label><input id="chat-in" maxlength="${s.chatbot.maxChars || 1000}" autocomplete="off" enterkeyhint="send" placeholder="Ask a question…"><button class="chat-send" aria-label="Send">${svgIcon("up", 18)}</button></form>`);
   document.body.append(fab, panel);
   const log = $(".chat-log", panel);
   const bubble = (m) => {
@@ -1163,20 +1164,51 @@ function chatWidget(s) {
       ${m.cards?.length ? html`<div class="chat-cards">${m.cards.map(chatCard)}</div>` : ""}
       ${m.ticketHelp ? html`<div class="chat-secure"><p class="small mb-0"><strong>Your tickets</strong><br>For your privacy the assistant cannot see orders or tickets. Sign in with the email you used at checkout to see them, each with its QR code. Your confirmation email also has them as a PDF.</p><a class="btn btn-primary btn-sm" href="/account">Open My tickets</a></div>` : ""}
       ${m.notice === "limit" ? html`<div class="row chat-limit"><a class="btn btn-ghost btn-sm" href="/help">Help Centre</a><a class="btn btn-ghost btn-sm" href="/contact">Contact support</a></div>` : ""}
-      ${m.callback ? html`<button class="btn btn-dark btn-sm" data-cbq>Request a callback</button>` : ""}
+      ${m.callback ? html`<button class="chat-action" data-cbq>${svgIcon("phone", 14)}Request a callback</button>` : ""}
       ${m.suggestions?.length ? html`<div class="chips">${m.suggestions.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>` : ""}
-      ${m.id && m.helpful === undefined ? html`<div class="fb tiny">Helpful? <button class="btn-link" data-fb="1">Yes</button> <button class="btn-link" data-fb="0">No</button></div>` : ""}`);
-    $("[data-cbq]", el)?.addEventListener("click", () => callbackDialog({ source: "chat", message: lastQuestion() }));
+      ${m.id && m.helpful === undefined ? html`<div class="fb"><button class="icon-btn" data-fb="1" aria-label="Helpful" title="Helpful">${svgIcon("thumbUp", 15)}</button><button class="icon-btn" data-fb="0" aria-label="Not helpful" title="Not helpful">${svgIcon("thumbDown", 15)}</button></div>` : ""}`);
+    $("[data-cbq]", el)?.addEventListener("click", () => openCallback(lastQuestion()));
     $$("[data-fb]", el).forEach((b) => b.addEventListener("click", () => {
       m.helpful = b.dataset.fb === "1"; save();
       post(`/api/site/chat/${m.id}/feedback`, { helpful: m.helpful, conversation: state.conversation }).catch(() => {});
-      render($(".fb", el), m.helpful ? "Thanks for the feedback." : html`Sorry about that. <button class="btn-link" data-cbq2>Ask us to call you</button> and someone from our team will help.`);
-      $("[data-cbq2]", el)?.addEventListener("click", () => callbackDialog({ source: "chat", message: lastQuestion() }));
+      const fb = $(".fb", el);
+      if (m.helpful) { fb.hidden = true; return; }
+      fb.className = "fb-note small";
+      render(fb, html`Sorry about that. <button class="btn-link" data-cbq2>Ask us to call you</button>`);
+      $("[data-cbq2]", el)?.addEventListener("click", () => openCallback(lastQuestion()));
     }));
     $$("[data-q]", el).forEach((b) => b.addEventListener("click", () => ask(b.dataset.q)));
     log.append(el); log.scrollTop = log.scrollHeight;
   };
   const lastQuestion = () => [...state.log].reverse().find((m) => m.role === "user")?.text || "";
+  // A callback request right in the conversation: name, phone, email and
+  // what it is about. One form at a time; the reference comes back as a reply.
+  let cbForm = null;
+  const closeForm = () => { cbForm?.parentNode?.removeChild(cbForm); cbForm = null; };
+  const openCallback = async (message = "") => {
+    if (cbForm?.isConnected) { $("input", cbForm).focus(); return; }
+    const u = await me().catch(() => null);
+    const f = cbForm = document.createElement("form");
+    f.className = "msg assistant chat-cb"; f.noValidate = true;
+    render(f, html`<p><strong>Request a callback</strong></p>
+      <div class="field"><label for="ccb-name">Name</label><input id="ccb-name" name="fullName" autocomplete="name" required maxlength="120" value="${u?.full_name || ""}"></div>
+      <div class="field"><label for="ccb-phone">Phone number</label><input id="ccb-phone" name="phone" type="tel" autocomplete="tel" required placeholder="082 123 4567" value="${u?.phone || ""}"></div>
+      <div class="field"><label for="ccb-email">Email</label><input id="ccb-email" name="email" type="email" autocomplete="email" required value="${u?.email || ""}"></div>
+      <div class="field"><label for="ccb-msg">What is it about?</label><textarea id="ccb-msg" name="message" required maxlength="2000" rows="2">${message}</textarea></div>
+      ${humanFields()}
+      <div class="row"><button class="btn btn-primary btn-sm">Call me back</button><button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button></div>`);
+    log.append(f); log.scrollTop = log.scrollHeight;
+    $("[data-cancel]", f).addEventListener("click", closeForm);
+    mountHuman(f);
+    onSubmit(f, async (v) => {
+      const r = await post("/api/site/callback", { ...v, topic: "callback", source: "chat" });
+      closeForm();
+      const name = String(v.fullName || "").trim().split(/\s+/)[0];
+      const m = { role: "assistant", text: `Thanks, ${name}. Your reference is ${r.reference}. Our team will call you within ${r.responseTime}, and a confirmation is on its way to your email.` };
+      state.log.push(m); bubble(m); save();
+    });
+    $(u?.full_name ? (u?.phone ? "#ccb-msg" : "#ccb-phone") : "#ccb-name", f).focus({ preventScroll: true });
+  };
   const draw = () => {
     log.textContent = "";
     const l = langOf();
@@ -1241,7 +1273,8 @@ function chatWidget(s) {
       if (r.notice === "limit" && r.text !== CHAT_LIMIT_TEXT) { const n = { role: "assistant", text: CHAT_LIMIT_TEXT, notice: "limit" }; state.log.push(n); bubble(n); }
       const m = { role: "assistant", id: r.id, text: r.text, lang: r.lang || "", link: r.link, callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp, notice: r.text === CHAT_LIMIT_TEXT ? "limit" : undefined };
       state.log.push(m); bubble(m);
-      if (r.hours) $("[data-status]", panel).textContent = hoursText(r.hours);
+      // "Call me back": the form opens under the reply, with the question before it.
+      if (r.callbackForm) openCallback(state.log.filter((x) => x.role === "user").slice(-2, -1)[0]?.text || "");
     } catch (err) {
       typing.remove(); live?.remove();
       bubble({ role: "assistant", text: err.status === 429 || err.status === 409 || err.status === 422 ? (err.code && err.code !== "rate_limited" ? err.message : "You're sending messages quickly. Please wait a moment and try again.") : `${err.message} You can ask us to call you instead, and we'll get back to you within ${s.support.responseTime}.`, callback: err.status !== 429 && err.status !== 409 });
@@ -1279,8 +1312,8 @@ function chatWidget(s) {
   fab.addEventListener("click", () => toggle(panel.hidden));
   $("[data-x]", panel).addEventListener("click", () => { toggle(false); fab.focus(); });
   panel.addEventListener("keydown", (e) => { if (e.key === "Escape") { toggle(false); fab.focus(); } });
-  $("[data-cb]", panel).addEventListener("click", () => callbackDialog({ source: "chat", message: lastQuestion() }));
-  $("[data-lang]", panel)?.addEventListener("change", (e) => { state.lang = e.target.value; save(); draw(); });
+  $("[data-cb]", panel).addEventListener("click", () => { if (!log.childElementCount) draw(); openCallback(lastQuestion()); });
+  $("[data-lang]", panel)?.addEventListener("change", (e) => { state.lang = e.target.value; $("[data-lang-code]", panel).textContent = state.lang === "auto" ? "" : state.lang.toUpperCase(); save(); draw(); });
   $$("[data-q]", $(".chat-starters", panel)).forEach((b) => b.addEventListener("click", () => ask(b.dataset.q)));
   $(".chat-form", panel).addEventListener("submit", (e) => { e.preventDefault(); const i = $("#chat-in"); ask(i.value); i.value = ""; });
   window.addEventListener("tr:chat", (e) => { toggle(true); if (e.detail) ask(e.detail); });
@@ -1809,6 +1842,11 @@ const ICONS = {
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   tag: '<path d="M12 3H4a1 1 0 0 0-1 1v8l9 9 9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+  up: '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/>',
+  phone: '<path d="M5 4h3.5l2 5-2.5 1.5a11 11 0 0 0 5.5 5.5l1.5-2.5 5 2V19a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  thumbUp: '<path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/>',
+  thumbDown: '<path d="M17 14V3"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z"/>',
   card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
   download: '<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
   facebook: '<path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.6-1.5h1.7V4.9c-.3 0-1.4-.1-2.6-.1-2.6 0-4.4 1.6-4.4 4.5V11H7v3h2.8v8h3.7Z" fill="currentColor" stroke="none"/>',
