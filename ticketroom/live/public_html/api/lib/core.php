@@ -652,6 +652,9 @@ function csrf_check(string $method, string $path): void
     } elseif (defined('KYC_UPLOAD_RE') && preg_match(KYC_UPLOAD_RE, $path)) {
         // Verification documents: a PDF or a photo (checked again by its first bytes).
         if (!preg_match('#^(application/pdf|image/png|image/jpeg)$#', $type)) throw new AppError(415, 'unsupported_media_type', 'Upload a PDF, JPG or PNG file.');
+    } elseif (defined('COP_UPLOAD_PATH') && $path === COP_UPLOAD_PATH) {
+        // AI Copilot files: checked again by type and first bytes (lib/copilot.php).
+        if (!isset(COP_FILE_TYPES[trim(explode(';', $type)[0])])) throw new AppError(415, 'unsupported_media_type', 'Attach a CSV, Excel (.xlsx), PDF, text file or image.');
     } elseif (!($type === '' && $len === 0) && !str_starts_with($type, 'application/json')) {
         throw new AppError(415, 'unsupported_media_type', 'Requests must be JSON.');
     }

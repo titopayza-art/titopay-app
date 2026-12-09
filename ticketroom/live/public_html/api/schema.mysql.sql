@@ -2350,6 +2350,75 @@ CREATE INDEX kyc_checks_due_idx ON kyc_checks (status, next_attempt_at)
 ;;
 CREATE UNIQUE INDEX kyc_checks_job_uq ON kyc_checks (g_kyc_checks_job_uq_0)
 ;;
+CREATE TABLE copilot_conversations (
+  id VARCHAR(191) NOT NULL,
+  user_id VARCHAR(191) NOT NULL,
+  title MEDIUMTEXT NOT NULL,
+  context_json MEDIUMTEXT,
+  created_at MEDIUMTEXT NOT NULL,
+  updated_at VARCHAR(40) NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX copilot_conversations_user_idx ON copilot_conversations (user_id, updated_at)
+;;
+CREATE TABLE copilot_messages (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  conversation_id VARCHAR(191) NOT NULL,
+  role MEDIUMTEXT NOT NULL,
+  text MEDIUMTEXT NOT NULL,
+  data_json MEDIUMTEXT,
+  request_id MEDIUMTEXT,
+  model MEDIUMTEXT,
+  tokens_in BIGINT NOT NULL DEFAULT 0,
+  tokens_out BIGINT NOT NULL DEFAULT 0,
+  cost_mc BIGINT NOT NULL DEFAULT 0,
+  created_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX copilot_messages_conv_idx ON copilot_messages (conversation_id, id)
+;;
+CREATE TABLE copilot_actions (
+  id VARCHAR(191) NOT NULL,
+  conversation_id MEDIUMTEXT,
+  user_id VARCHAR(191) NOT NULL,
+  title MEDIUMTEXT NOT NULL,
+  instruction MEDIUMTEXT,
+  ops_json MEDIUMTEXT NOT NULL,
+  fingerprints_json MEDIUMTEXT NOT NULL,
+  preview_json MEDIUMTEXT NOT NULL,
+  digest MEDIUMTEXT NOT NULL,
+  high_impact BIGINT NOT NULL DEFAULT 0,
+  status VARCHAR(191) NOT NULL,
+  revert_of MEDIUMTEXT,
+  reverted_by MEDIUMTEXT,
+  result_json MEDIUMTEXT,
+  error MEDIUMTEXT,
+  created_at VARCHAR(40) NOT NULL,
+  expires_at VARCHAR(40) NOT NULL,
+  decided_at MEDIUMTEXT,
+  executed_at MEDIUMTEXT,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX copilot_actions_user_idx ON copilot_actions (user_id, created_at)
+;;
+CREATE INDEX copilot_actions_status_idx ON copilot_actions (status, expires_at)
+;;
+CREATE TABLE copilot_attachments (
+  id VARCHAR(191) NOT NULL,
+  user_id VARCHAR(191) NOT NULL,
+  conversation_id MEDIUMTEXT,
+  name MEDIUMTEXT NOT NULL,
+  mime MEDIUMTEXT NOT NULL,
+  size BIGINT NOT NULL,
+  created_at VARCHAR(40) NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX copilot_attachments_user_idx ON copilot_attachments (user_id, created_at)
+;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END

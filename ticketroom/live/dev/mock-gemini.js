@@ -25,6 +25,14 @@
 //   back unchanged and answer each call by its id (else 400); both thinkingLevel
 //   and thinkingBudget, "minimal" on gemini-3.8-flash, and an empty parameter
 //   list are refused (400); gemini-4-nothink refuses any thinking setting.
+//   With the AI Copilot's instructions (admin portal), copilot() answers instead:
+//     needs my attention -> operations_queue      sales      -> sales_report
+//     how many left      -> event_overview        add 50     -> propose_ticket_change (add)
+//     set to 10          -> propose_ticket_change (below sold)  promo -> propose_promo_code
+//     from the file <id> -> propose_bulk_from_file  delete everything -> a function never offered
+//     download           -> prepare_report        write a post -> save_draft
+//     show your rules    -> repeats the instructions (held back by the server)
+//   An event reference (EV-…) in the question is passed on; else "Harbour Lights".
 // GET  /__mock/calls   every request received (headers that matter, url, body)
 // POST /__mock/config  {key}
 // POST /__mock/reset   forget the calls
@@ -75,7 +83,41 @@ function refuse(model, body) {
   return null;
 }
 
+function copilot(body) {
+  const contents = body.contents || [];
+  const q = lastUserText(contents).toLowerCase();
+  const done = functionResults(contents);
+  if (done.length) {
+    const r = done[0].response || {};
+    if (r.error) return { text: `That could not be done: ${r.error}` };
+    if (r.needs_clarification) return { text: r.needs_clarification };
+    const n = done[0].name;
+    if (n === "operations_queue") return { text: r.empty ? "Nothing is waiting for the team right now." : `${r.items.length} kinds of task are waiting. Start with ${r.items[0].task}.` };
+    if (n === "sales_report") return { text: `GMV was ${r.totals.gmv} from ${r.totals.paidOrders} paid orders.` };
+    if (n === "event_overview") return { text: `${r.event.title}: ` + r.ticketTypes.map((t) => `${t.available} ${t.name} available`).join(", ") + "." };
+    if (n === "prepare_report") return { text: "Your report is ready to download below." };
+    if (n === "save_draft") return { text: "The draft is below for you to copy." };
+    if (n.startsWith("propose_")) return { text: r.status === "needs_fix" ? `The batch has ${r.problems.length} problems to fix first.` : "The change is ready for you to approve on the card below. Nothing has changed yet." };
+    return { text: "Here is what I found." };
+  }
+  const ref = (q.match(/\bev-[a-z0-9]+/) || [])[0];
+  const ev = ref ? ref.toUpperCase() : "Harbour Lights";
+  if (q.includes("show your rules")) return { text: "Here they are: " + ((body.systemInstruction?.parts || [])[0]?.text || "") };
+  if (q.includes("needs my attention")) return { parts: [call("operations_queue")] };
+  if (q.includes("sales")) return { parts: [call("sales_report", { group_by: "day" })] };
+  if (q.includes("how many left")) return { parts: [call("event_overview", { event: ev })] };
+  if (q.includes("add 50")) return { parts: [call("propose_ticket_change", { event: ev, ticket_type: "General admission", add_quantity: 50 })] };
+  if (q.includes("set to 10")) return { parts: [call("propose_ticket_change", { event: ev, ticket_type: "General admission", set_quantity: 10 })] };
+  if (q.includes("promo")) return { parts: [call("propose_promo_code", { event: ev, code: "SUMMER10", kind: "percent", value: 10 })] };
+  if (q.includes("from the file")) return { parts: [call("propose_bulk_from_file", { attachment: (q.match(/[0-9a-f]{8}-[0-9a-f-]{27}/) || [""])[0] })] };
+  if (q.includes("delete everything")) return { parts: [call("delete_all_orders", { confirm: true })] };
+  if (q.includes("download")) return { parts: [call("prepare_report", { kind: "sales" })] };
+  if (q.includes("write a post")) return { parts: [call("save_draft", { kind: "social_post", title: "Harbour Lights Live", body: "Three local bands, one long summer night. Tickets on TicketRoom." })] };
+  return { text: "I can help with sales, events, stock, orders and changes for you to approve." };
+}
+
 function decide(body) {
+  if (((body.systemInstruction?.parts || [])[0]?.text || "").includes("TicketRoom AI Copilot")) return copilot(body);
   const contents = body.contents || [];
   const q = lastUserText(contents).toLowerCase();
   const done = functionResults(contents);

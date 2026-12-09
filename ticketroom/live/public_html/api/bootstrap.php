@@ -41,11 +41,12 @@ require TR_APP . '/lib/ticketpdf.php';
 require TR_APP . '/lib/ai.php';
 require TR_APP . '/lib/languages.php';
 require TR_APP . '/lib/aiguard.php';
+require TR_APP . '/lib/copilot.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'auth', 'cashdesk', 'cashless', 'devices', 'exchange', 'extras', 'finance', 'google', 'ops', 'organiser', 'promote', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
+const TR_ROUTE_FILES = ['account', 'admin', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'ops', 'organiser', 'promote', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -241,7 +242,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 67;
+const SCHEMA_VERSION = 68;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -679,6 +680,24 @@ const UPGRADES = [
             'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
         ],
     ],
+    // AI Copilot in the admin portal: conversations, proposed changes and files (lib/copilot.php).
+    68 => [
+        'CREATE TABLE IF NOT EXISTS copilot_conversations ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, context_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS copilot_conversations_user_idx ON copilot_conversations (user_id, updated_at)',
+        'CREATE TABLE IF NOT EXISTS copilot_messages ( id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, data_json TEXT, request_id TEXT, model TEXT, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_mc INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS copilot_messages_conv_idx ON copilot_messages (conversation_id, id)',
+        'CREATE TABLE IF NOT EXISTS copilot_actions ( id TEXT PRIMARY KEY, conversation_id TEXT, user_id TEXT NOT NULL, title TEXT NOT NULL, instruction TEXT, ops_json TEXT NOT NULL, fingerprints_json TEXT NOT NULL, preview_json TEXT NOT NULL, digest TEXT NOT NULL, high_impact INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, revert_of TEXT, reverted_by TEXT, result_json TEXT, error TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, decided_at TEXT, executed_at TEXT )',
+        'CREATE INDEX IF NOT EXISTS copilot_actions_user_idx ON copilot_actions (user_id, created_at)',
+        'CREATE INDEX IF NOT EXISTS copilot_actions_status_idx ON copilot_actions (status, expires_at)',
+        'CREATE TABLE IF NOT EXISTS copilot_attachments ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL, conversation_id TEXT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS copilot_attachments_user_idx ON copilot_attachments (user_id, created_at)',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS copilot_conversations ( id VARCHAR(64) NOT NULL, user_id VARCHAR(64) NOT NULL, title MEDIUMTEXT NOT NULL, context_json MEDIUMTEXT NULL, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, PRIMARY KEY (id), KEY copilot_conversations_user_idx (user_id, updated_at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS copilot_messages ( id BIGINT NOT NULL AUTO_INCREMENT, conversation_id VARCHAR(64) NOT NULL, role VARCHAR(20) NOT NULL, text MEDIUMTEXT NOT NULL, data_json MEDIUMTEXT NULL, request_id VARCHAR(64) NULL, model VARCHAR(80) NULL, tokens_in BIGINT NOT NULL DEFAULT 0, tokens_out BIGINT NOT NULL DEFAULT 0, cost_mc BIGINT NOT NULL DEFAULT 0, created_at VARCHAR(40) NOT NULL, PRIMARY KEY (id), KEY copilot_messages_conv_idx (conversation_id, id) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS copilot_actions ( id VARCHAR(64) NOT NULL, conversation_id VARCHAR(64) NULL, user_id VARCHAR(64) NOT NULL, title MEDIUMTEXT NOT NULL, instruction MEDIUMTEXT NULL, ops_json MEDIUMTEXT NOT NULL, fingerprints_json MEDIUMTEXT NOT NULL, preview_json MEDIUMTEXT NOT NULL, digest VARCHAR(80) NOT NULL, high_impact BIGINT NOT NULL DEFAULT 0, status VARCHAR(20) NOT NULL, revert_of VARCHAR(64) NULL, reverted_by VARCHAR(64) NULL, result_json MEDIUMTEXT NULL, error MEDIUMTEXT NULL, created_at VARCHAR(40) NOT NULL, expires_at VARCHAR(40) NOT NULL, decided_at VARCHAR(40) NULL, executed_at VARCHAR(40) NULL, PRIMARY KEY (id), KEY copilot_actions_user_idx (user_id, created_at), KEY copilot_actions_status_idx (status, expires_at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS copilot_attachments ( id VARCHAR(64) NOT NULL, user_id VARCHAR(64) NOT NULL, conversation_id VARCHAR(64) NULL, name MEDIUMTEXT NOT NULL, mime VARCHAR(120) NOT NULL, size BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL, PRIMARY KEY (id), KEY copilot_attachments_user_idx (user_id, created_at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+        ],
+    ],
     // AI Chatbot protection: chat sessions, the AI budget, temporary blocks and the security log.
     67 => [
         'CREATE TABLE IF NOT EXISTS ai_sessions ( id TEXT PRIMARY KEY, chain TEXT NOT NULL, visitor TEXT NOT NULL, ip_hash TEXT NOT NULL, ua_hash TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, ip_pass INTEGER NOT NULL DEFAULT 0, needs_check INTEGER NOT NULL DEFAULT 0, strikes INTEGER NOT NULL DEFAULT 0, questions INTEGER NOT NULL DEFAULT 0, last_ask_ms INTEGER NOT NULL DEFAULT 0, busy_until_ms INTEGER NOT NULL DEFAULT 0, last_hash TEXT, repeats INTEGER NOT NULL DEFAULT 0, last_request TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL )',
@@ -927,6 +946,7 @@ function jobs(): array
             limit_light_prune();
             an_prune();
             aig_prune();
+            cop_prune();
         }],
         // A copy of the database every day, the newest 14 kept (Admin portal, Backups).
         ['backup', 86400, fn() => backup_take('daily')],
@@ -1032,7 +1052,7 @@ function tr_handle(): void
     try {
         $raw = '';
         // Image and document uploads are read by their own routes, not here.
-        $isUpload = str_ends_with($path, '/uploads') || preg_match(KYC_UPLOAD_RE, $path);
+        $isUpload = str_ends_with($path, '/uploads') || preg_match(KYC_UPLOAD_RE, $path) || $path === COP_UPLOAD_PATH;
         if (!$isUpload && in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
             $raw = (string) file_get_contents('php://input', false, null, 0, 102401);
             if (strlen($raw) > 102400) throw new AppError(413, 'too_large', 'That request is too large.');

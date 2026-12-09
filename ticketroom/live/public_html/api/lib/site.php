@@ -41,6 +41,14 @@ function setting_defaults(): array
             'minIntervalSeconds' => 3, 'maxQuestionChars' => 1000, 'maxOutputTokens' => 1500, 'historyMessages' => 6, 'maxContextTokens' => 2000, 'maxRounds' => 4, 'retries' => 1,
             'dailyTokens' => 5000000, 'monthlyTokens' => 100000000, 'dailyRandCents' => 5000, 'monthlyRandCents' => 100000,
             'sessionsPerIpHour' => 10, 'strikesToBlock' => 6, 'blockMinutes' => 30],
+        // AI Copilot in the admin portal (lib/copilot.php): off until an admin
+        // switches it on after a passed connection test. Every limit is finite.
+        // Money in rand cents. Empty models mean the AI Chatbot's model.
+        'copilot' => ['enabled' => false, 'stopped' => false, 'stoppedAt' => null, 'stoppedBy' => null, 'model' => '', 'advancedModel' => '',
+            'features' => array_fill_keys(array_keys(COP_FEATURES), true), 'actions' => array_fill_keys(array_keys(COP_ACTION_GROUPS), true),
+            'requestsPerDay' => 300, 'perAdminHour' => 60, 'dailyRandCents' => 5000, 'monthlyRandCents' => 50000, 'maxInputTokens' => 30000, 'maxOutputTokens' => 2048,
+            'maxToolCalls' => 6, 'timeoutSeconds' => 60, 'maxMessages' => 120, 'bulkLimit' => 100, 'highImpactRows' => 10, 'approvalMinutes' => 60, 'maxAttachmentKb' => 2048,
+            'retentionDays' => 90, 'lastTest' => null],
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
         // not records and go sooner.
@@ -124,6 +132,21 @@ function setting_clean(string $key, $v): array
                 'perVisitorDay' => $n(1, 10000), 'minIntervalSeconds' => $n(0, 60), 'maxQuestionChars' => $n(100, 4000), 'maxOutputTokens' => $n(200, 8000), 'historyMessages' => $n(0, 12),
                 'maxContextTokens' => $n(200, 20000), 'maxRounds' => $n(2, 4), 'retries' => $n(0, 2), 'dailyTokens' => $n(0, 1000000000), 'monthlyTokens' => $n(0, 10000000000),
                 'dailyRandCents' => $n(0, 10000000), 'monthlyRandCents' => $n(0, 100000000), 'sessionsPerIpHour' => $n(1, 1000), 'strikesToBlock' => $n(2, 100), 'blockMinutes' => $n(5, 10080)]);
+        case 'copilot':
+            $n = fn(int $min, int $max) => R::int(['min' => $min, 'max' => $max]);
+            $model = fn() => R::str(['optional' => true, 'fallback' => '', 'max' => 60, 'pattern' => '/^([a-z0-9][a-z0-9.-]{2,59})?$/', 'message' => 'Use the model name exactly as Google lists it, or leave it empty.']);
+            $c = check($v, ['enabled' => R::bool(), 'model' => $model(), 'advancedModel' => $model(),
+                'features' => R::obj(array_map(fn() => R::bool(), COP_FEATURES)), 'actions' => R::obj(array_map(fn() => R::bool(), COP_ACTION_GROUPS)),
+                'requestsPerDay' => $n(1, 10000), 'perAdminHour' => $n(1, 1000), 'dailyRandCents' => $n(0, 10000000), 'monthlyRandCents' => $n(0, 100000000),
+                'maxInputTokens' => $n(2000, 200000), 'maxOutputTokens' => $n(256, 8192), 'maxToolCalls' => $n(1, 12), 'timeoutSeconds' => $n(15, 120), 'maxMessages' => $n(10, 400),
+                'bulkLimit' => $n(1, 500), 'highImpactRows' => $n(2, 500), 'approvalMinutes' => $n(5, 1440), 'maxAttachmentKb' => $n(50, 4096), 'retentionDays' => $n(7, 365)]);
+            $c['model'] ??= ''; $c['advancedModel'] ??= '';
+            // Only the stop buttons change the stop, and only the connection test records a pass.
+            $cur = settings_all(true)['copilot'];
+            $keep = ['stopped' => (bool) $cur['stopped'], 'stoppedAt' => $cur['stoppedAt'], 'stoppedBy' => $cur['stoppedBy'], 'lastTest' => $cur['lastTest'] ?? null];
+            if ($c['enabled'] && empty($cur['enabled']) && !cop_test_passed($c + $keep))
+                throw conflict('Run Test connection first. The AI Copilot can be switched on once the test passes with the saved key and this model.', 'test_needed');
+            return $c + $keep;
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }
     throw bad('Unknown setting.');

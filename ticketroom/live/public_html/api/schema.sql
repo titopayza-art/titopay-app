@@ -1764,3 +1764,15 @@ CREATE TABLE IF NOT EXISTS kyc_checks (
 CREATE INDEX IF NOT EXISTS kyc_checks_org_idx ON kyc_checks (organiser_id, check_type, created_at);
 CREATE INDEX IF NOT EXISTS kyc_checks_due_idx ON kyc_checks (status, next_attempt_at);
 CREATE UNIQUE INDEX IF NOT EXISTS kyc_checks_job_uq ON kyc_checks (job_id) WHERE job_id IS NOT NULL;
+
+-- AI Copilot in the admin portal (lib/copilot.php): staff conversations,
+-- changes proposed for approval (with what they changed) and attached files.
+CREATE TABLE copilot_conversations ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, context_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL );
+CREATE INDEX copilot_conversations_user_idx ON copilot_conversations (user_id, updated_at);
+CREATE TABLE copilot_messages ( id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, data_json TEXT, request_id TEXT, model TEXT, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_mc INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL );
+CREATE INDEX copilot_messages_conv_idx ON copilot_messages (conversation_id, id);
+CREATE TABLE copilot_actions ( id TEXT PRIMARY KEY, conversation_id TEXT, user_id TEXT NOT NULL, title TEXT NOT NULL, instruction TEXT, ops_json TEXT NOT NULL, fingerprints_json TEXT NOT NULL, preview_json TEXT NOT NULL, digest TEXT NOT NULL, high_impact INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, revert_of TEXT, reverted_by TEXT, result_json TEXT, error TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, decided_at TEXT, executed_at TEXT );
+CREATE INDEX copilot_actions_user_idx ON copilot_actions (user_id, created_at);
+CREATE INDEX copilot_actions_status_idx ON copilot_actions (status, expires_at);
+CREATE TABLE copilot_attachments ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL, conversation_id TEXT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL );
+CREATE INDEX copilot_attachments_user_idx ON copilot_attachments (user_id, created_at);

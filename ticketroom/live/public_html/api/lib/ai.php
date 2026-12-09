@@ -444,17 +444,19 @@ function gemini_request(string $model, array $payload, ?callable $onText, int $t
 {
     if (ai_key() === '') throw new AiError('no_key', 'No Gemini API key is saved.');
     $in = aig_estimate((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    $hold = aig_reserve($in, (int) ($payload['generationConfig']['maxOutputTokens'] ?? aig_output_cap()), $timeout, !empty($GLOBALS['TR_AI_ADMIN']));
+    // The AI Copilot keeps its own spending, apart from the website chat's (lib/copilot.php).
+    $meter = $GLOBALS['TR_AI_METER'] ?? ['reserve' => fn(int $i, int $o, int $t) => aig_reserve($i, $o, $t, !empty($GLOBALS['TR_AI_ADMIN'])), 'settle' => 'aig_settle'];
+    $hold = $meter['reserve']($in, (int) ($payload['generationConfig']['maxOutputTokens'] ?? aig_output_cap()), $timeout);
     if ($hold === null) throw new AiError('budget', 'The AI token or spending budget is used up.');
     try {
         $r = gemini_request_once($model, $payload, $onText, $timeout, $ip);
     } catch (Throwable $e) {
         // A request that timed out may still have been read by Google: charged as sent.
-        aig_settle($hold, $e instanceof AiError && $e->note === 'timeout' ? $in : 0, 0);
+        $meter['settle']($hold, $e instanceof AiError && $e->note === 'timeout' ? $in : 0, 0);
         throw $e;
     }
     $u = $r['usage'];
-    aig_settle($hold, isset($u['promptTokenCount']) ? (int) $u['promptTokenCount'] : $in,
+    $meter['settle']($hold, isset($u['promptTokenCount']) ? (int) $u['promptTokenCount'] : $in,
         (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0) + (int) ($u['toolUsePromptTokenCount'] ?? 0));
     return $r;
 }
