@@ -671,8 +671,9 @@ function guest_buyer(array $g): array
         audit('user.guest_created', ['actor' => ['id' => $u['id']], 'entityType' => 'user', 'entityId' => $u['id'], 'ip' => client_ip()]);
     }
     // 'own' is false when the email belongs to a full account: the tickets go
-    // into that account, and only its owner (signed in, or through the link in
-    // the email) gets to see them. The person at the checkout does not.
+    // into that account and its owner gets the email. The person at the
+    // checkout still sees the tickets of this order (they booked them), never
+    // the account's other tickets or details.
     return ['id' => $u['id'], 'fullName' => $g['fullName'], 'email' => $u['email'], 'phone' => $g['phone'] ?? $u['phone'], 'guest' => (int) $u['guest'] === 1,
         'viaGuest' => true, 'own' => (int) $u['guest'] === 1];
 }
@@ -686,10 +687,10 @@ function order_link(array $order): string { return base_url() . '/orders/' . $or
 function order_mail_key(string $orderId): string { return sign_link(['o' => $orderId, 'm' => 1], 400 * 86400); }
 function order_mail_link(array $order): string { return base_url() . '/orders/' . $order['reference'] . '?k=' . rawurlencode(order_mail_key($order['id'])); }
 // Whether the order's private link (the one the checkout page and payment
-// page return to) may show its tickets: only when whoever was at the checkout
-// owns the account. Someone typing an email that already has an account
-// (a full one, or an earlier guest's) books into it, but the tickets show
-// only to that account: signed in, or through the link in its own email.
+// page return to) shows its tickets: yes for every booking, so the person who
+// booked can download them straight away, also when the email already has an
+// account (the tickets are in that account too). Only an admin's practice
+// tickets (lib/testevent.php) stay off the link.
 // The link in the order email, or null when the tickets are in the buyer's
 // customer portal. Organiser and staff accounts have no ticket wallet, so
 // their email carries the private order link as well.
@@ -700,14 +701,15 @@ function order_email_link(array $order): ?string
     if (!$guest && account_type($owner) === 'customer') return null;
     return (int) ($order['link_shows_tickets'] ?? 1) === 1 && $guest ? order_link($order) : order_mail_link($order);
 }
-function order_link_shows_tickets(array $buyer): int { return empty($buyer['viaGuest']) || !empty($buyer['own']) ? 1 : 0; }
+function order_link_shows_tickets(array $buyer): int { return 1; }
 function order_tickets_visible(array $o, ?string $key): bool
 {
     $u = user();
     if ($u && $u['id'] === $o['user_id']) return true;
     $d = $key ? verify_link($key) : null;
     if (!$d || ($d['o'] ?? '') !== $o['id']) return false;
-    return (int) ($o['link_shows_tickets'] ?? 1) === 1 || !empty($d['m']);
+    // Bookings made before every link showed its tickets have 0 here as well.
+    return (int) ($o['link_shows_tickets'] ?? 1) === 1 || !empty($d['m']) || !str_starts_with((string) ($o['idempotency_key'] ?? ''), 'practice:');
 }
 // The order behind a reference, for its owner or for the holder of its private link.
 function order_access(string $ref, ?string $key): array

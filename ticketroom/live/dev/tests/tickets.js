@@ -156,7 +156,7 @@ const scan = (ev, payload, extra = {}) => org.call("POST", "/api/staff/scan", { 
     assert(r.outcome === "refund_pending", `scan: ${r.outcome}`);
   });
 
-  await test("T4 guest checkout with someone else's account email: no tickets or QR for the stranger, no count", async () => {
+  await test("T4 booking with an email that has an account: the booker sees and downloads these tickets only, no count", async () => {
     const ev = freeEvent({ limit: 1 });
     await book(cust, ev);
     const g = await guest();
@@ -166,10 +166,19 @@ const scan = (ev, payload, extra = {}) => org.call("POST", "/api/staff/scan", { 
     const ev2 = freeEvent();
     const r = await book(await guest(), ev2, { guest: { fullName: "Stranger", email: SEED.customer.email } });
     const view = await g.call("GET", `/api/public/orders/${r.order.reference}?k=${encodeURIComponent(r.accessKey || "")}`);
-    assert(view.tickets.length === 0 && view.ticketsHidden === true, `order link shows ${view.tickets.length} ticket(s)`);
+    // The tickets of this booking show at once; nothing else of the account does.
+    assert(view.tickets.length === 1 && view.ticketsHidden === false && view.email === null && view.guest === false, `order link: ${JSON.stringify({ n: view.tickets.length, hidden: view.ticketsHidden, email: view.email })}`);
     const t = ticketsOf(r.order.reference)[0];
-    let qr = 0; try { await g.call("GET", `/api/public/orders/${r.order.reference}/tickets/${t.id}/qr.svg?k=${encodeURIComponent(r.accessKey)}`); qr = 200; } catch (e) { qr = Number(/-> (\d+)/.exec(e.message)?.[1]); }
-    assert(qr === 404, `QR through the stranger's link: HTTP ${qr}`);
+    assert(view.tickets[0].id === t.id, "a ticket from another order showed");
+    const qr = await fetch(`${BASE}/api/public/orders/${r.order.reference}/tickets/${t.id}/qr.svg?k=${encodeURIComponent(r.accessKey)}`);
+    assert(qr.status === 200, `QR through the booking link: HTTP ${qr.status}`);
+    const pdf = await fetch(`${BASE}/api/public/orders/${r.order.reference}/tickets.pdf?k=${encodeURIComponent(r.accessKey)}`);
+    const pdfBody = Buffer.from(await pdf.arrayBuffer());
+    assert(pdf.status === 200 && pdf.headers.get("content-type") === "application/pdf" && /attachment; filename="tickets-TR-/.test(pdf.headers.get("content-disposition") || "") && pdfBody.subarray(0, 5).toString() === "%PDF-", `PDF: HTTP ${pdf.status} ${pdf.headers.get("content-type")}`);
+    const nokey = await fetch(`${BASE}/api/public/orders/${r.order.reference}/tickets.pdf`);
+    assert(nokey.status === 401 || nokey.status === 404, `PDF without the link: HTTP ${nokey.status}`);
+    const forged = await fetch(`${BASE}/api/public/orders/${r.order.reference}/tickets.pdf?k=${encodeURIComponent(r.accessKey.slice(0, -4) + "AAAA")}`);
+    assert(forged.status === 404, `PDF with a forged link: HTTP ${forged.status}`);
     // Booked for an organiser's email: the organiser's own email has a link that shows them.
     const ev3 = freeEvent();
     const since = new Date(Date.now() - 2000).toISOString();
