@@ -156,6 +156,28 @@ const held = () => Number(one(`SELECT count(*) AS n FROM ai_reservations WHERE (
 function spendTo(scope, mc) { return Number(php(`[$d] = aigw_periods($argv[2]); aigw_rows(aigw_periods($argv[2])); $was = (int) val('SELECT cost_mc FROM ai_ledger WHERE period = ?', [$d]); q('UPDATE ai_ledger SET cost_mc = ? WHERE period = ?', [(int) $argv[3], $d]); echo $was;`, scope, mc)); }
 
 let gemProc, llmProc;
+// The suites after this one expect the AI settings as they were found (no
+// Gemini key, the Copilot and the website chat off), so they are kept here
+// and put back at the end, together with the gateway's own state file.
+// The spending ledger is kept whole: the questions asked here must not count
+// as the day's website chat for the suites that follow.
+const KEPT = { site_settings: ["ai", "copilot", "aigw", "aiguard"], integration_settings: ["gemini", "openai", "anthropic"], ai_ledger: null };
+const where = (keys) => keys ? ` WHERE "key" IN (${keys.map(() => "?").join(",")})` : "";
+let kept = null;
+function keepSettings() {
+  kept = Object.fromEntries(Object.entries(KEPT).map(([t, keys]) => [t, q(`SELECT * FROM ${t}${where(keys)}`, keys || [])]));
+}
+function restoreSettings() {
+  if (!kept) return;
+  for (const [t, keys] of Object.entries(KEPT)) {
+    q(`DELETE FROM ${t}${where(keys)}`, keys || []);
+    for (const row of kept[t]) {
+      const cols = Object.keys(row);
+      q(`INSERT INTO ${t} (${cols.map((c) => `"${c}"`).join(",")}) VALUES (${cols.map(() => "?").join(",")})`, cols.map((c) => row[c]));
+    }
+  }
+  try { fs.unlinkSync(stateFile); } catch { /* not there */ }
+}
 async function spawnMock(file, args) {
   const p = spawn(process.execPath, [path.join(__dirname, "..", file), ...args.map(String)], { stdio: ["ignore", "pipe", "inherit"] });
   await new Promise((res, rej) => { p.stdout.once("data", res); p.once("exit", (c) => rej(new Error(`${file} exited ${c}`))); });
@@ -168,6 +190,7 @@ async function main() {
   if ((await req(GMOCK, "/__mock/calls")).pid !== gemProc.pid || (await llm("/__mock/calls")).pid !== llmProc.pid) throw new Error("a mock port is answered by another process");
   writeConfig();
   await sleep(2500); // opcache may keep the old config.php for up to 2 seconds
+  keepSettings();
   admin = new Client(BASE, DATA); await admin.staffLogin(ADMIN_EMAIL, ADMIN_PW);
   await setGuard({ turnstile: false, minIntervalSeconds: 0, perIpHour: 10000, sharedIpHour: 50000, perSessionHour: 1000, perVisitorDay: 10000, sessionsPerIpHour: 1000, strikesToBlock: 100 });
 
@@ -616,12 +639,11 @@ async function main() {
     } finally { await browser.close(); }
   });
 
-  // Put everything back as a fresh install has it: the gateway off.
-  await gw({ enabled: false }, { copilot: { enabled: false }, chat: { enabled: false } }).catch(() => {});
 }
 
 main().catch((e) => { failures++; console.log("FAIL  setup  " + e.stack); }).finally(() => {
   for (const p of [gemProc, llmProc]) if (p) p.kill();
+  try { restoreSettings(); } catch (e) { console.log("cleanup: " + e.message); }
   try { writeConfig(); const f = path.join(DATA, "config.php"); fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/\n    '(gemini|openai|anthropic)' => [^\n]*,/g, "")); } catch { /* the harness may be gone */ }
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
