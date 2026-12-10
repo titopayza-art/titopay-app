@@ -25,6 +25,7 @@ execFileSync("php", [path.join(__dirname, "mysql-schema.php"), "--check"], { std
 
 fs.rmSync(path.dirname(OUT), { recursive: true, force: true });
 (function copy(src, dst) {
+  if (path.basename(src) === "maps.on") return; // written by a running site, never shipped
   if (fs.statSync(src).isDirectory()) { fs.mkdirSync(dst, { recursive: true }); fs.chmodSync(dst, 0o755); for (const f of fs.readdirSync(src).sort()) copy(path.join(src, f), path.join(dst, f)); return; }
   if (TEXT.test(path.basename(src))) fs.writeFileSync(dst, fs.readFileSync(src, "utf8").split(current).join(BUILD));
   else fs.copyFileSync(src, dst);

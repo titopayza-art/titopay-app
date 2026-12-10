@@ -29,6 +29,8 @@ route('GET', '/api/site', function () {
             // How the chat gets its session before AI answers (lib/aiguard.php); null when only standard answers run.
             'check' => $engine !== null ? ['mode' => aig_check_mode($s['aiguard']), 'siteKey' => aig_check_mode($s['aiguard']) === 'turnstile' ? turnstile_site_key() : null, 'action' => AIG_ACTION] : null],
         'posters' => $posters, 'cardPaymentsEnabled' => pay_ready(),
+        // Google Maps parts that are on (lib/maps.php); the browser key only while a map is shown.
+        'maps' => maps_public_config(),
     ];
 });
 

@@ -213,6 +213,14 @@ function org_event_shape(bool $partial = false): array
         'prohibitedItems' => R::text(['optional' => true, 'max' => 1200]),
         // JSON list of {name, note, imageUploadId}; checked by org_ticket_groups().
         'ticketGroups' => R::text(['optional' => true, 'max' => 6000]),
+        // Google Maps venue fields (checked by org_location(); dropped while their switches are off).
+        'locationMode' => R::oneOf(MAPS_MODES, ['optional' => true]),
+        'lat' => R::str(['optional' => true, 'max' => 20, 'pattern' => '/^-?\d{1,3}(\.\d{1,10})?$/', 'message' => 'Place the pin again.']),
+        'lng' => R::str(['optional' => true, 'max' => 20, 'pattern' => '/^-?\d{1,3}(\.\d{1,10})?$/', 'message' => 'Place the pin again.']),
+        'placeId' => R::str(['optional' => true, 'max' => 300, 'pattern' => '/^[A-Za-z0-9_-]{10,300}$/', 'message' => 'Choose the venue from the list again.']),
+        'locationInfo' => R::text(['optional' => true, 'max' => 3000]),
+        'secretLocation' => R::text(['optional' => true, 'max' => 1500]),
+        'revealAt' => R::date(['optional' => true]),
     ];
 }
 // Ticket groups: a banner image and a note for each group name used on ticket types.
@@ -273,7 +281,8 @@ const ORG_EVENT_COLS = ['title' => 'title', 'summary' => 'summary', 'description
     'city' => 'city', 'province' => 'province', 'startsAt' => 'starts_at', 'endsAt' => 'ends_at', 'doorsOpenAt' => 'doors_open_at', 'capacity' => 'capacity',
     'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'presaleQueueEnabled' => 'presale_queue_enabled', 'parkRideInfo' => 'park_ride_info', 'parkRideUrl' => 'park_ride_url', 'refundPolicy' => 'refund_policy', 'accessibilityInfo' => 'accessibility_info',
     'ageRestriction' => 'age_restriction', 'transfersEnabled' => 'transfers_enabled', 'attendeeNamesRequired' => 'attendee_names_required', 'resaleEnabled' => 'resale_enabled', 'cashlessEnabled' => 'cashless_enabled', 'imageUploadId' => 'image_upload_id', 'isFree' => 'is_free',
-    'ageGroups' => 'age_groups', 'lineup' => 'lineup', 'serviceFeePayer' => 'service_fee_payer', 'prohibitedItems' => 'prohibited_items', 'ticketGroups' => 'ticket_groups'];
+    'ageGroups' => 'age_groups', 'lineup' => 'lineup', 'serviceFeePayer' => 'service_fee_payer', 'prohibitedItems' => 'prohibited_items', 'ticketGroups' => 'ticket_groups',
+    'locationMode' => 'location_mode', 'lat' => 'lat', 'lng' => 'lng', 'placeId' => 'place_id', 'locationInfo' => 'location_info', 'secretLocation' => 'secret_location', 'revealAt' => 'reveal_at'];
 
 function org_assert_upload(string $orgId, ?string $uploadId): void
 {
@@ -321,7 +330,7 @@ function org_event_change_input(array $raw, array $event): array
     if ($unknown = array_diff(array_keys($raw), array_keys($shape))) throw invalid(['changes' => 'One or more event fields are not editable.']);
     $input = $raw;
     $cleared = [];
-    foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl'] as $key) {
+    foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl', 'lat', 'lng', 'placeId', 'revealAt'] as $key) {
         if (array_key_exists($key, $raw) && is_string($raw[$key]) && trim($raw[$key]) === '') { $input[$key] = null; $cleared[] = $key; }
     }
     $b = check($input, $shape);
@@ -330,13 +339,20 @@ function org_event_change_input(array $raw, array $event): array
     foreach ($cleared as $key) $b[$key] = null;
     if (array_key_exists('ageGroups', $raw) && !isset($b['ageGroups'])) $b['ageGroups'] = [];
     $b = org_ticket_groups(org_lineup(org_age_groups($b, array_key_exists('ageRestriction', $b) ? $b['ageRestriction'] : $event['age_restriction'])), $event['organiser_id']);
+    $b = org_location($b, $event);
+    $cleared = array_values(array_filter($cleared, fn($k) => array_key_exists($k, $b)));
+    // Online events and secret venues keep no public pin.
+    if (($b['locationMode'] ?? ($event['location_mode'] ?? 'venue')) !== 'venue') {
+        foreach (['lat', 'lng', 'placeId'] as $k) if (($event[ORG_EVENT_COLS[$k]] ?? null) !== null) { $b[$k] = null; $cleared[] = $k; }
+    }
     return array_filter($b, fn($v, $k) => $v !== null || $k === 'ageGroups' || in_array($k, $cleared, true), ARRAY_FILTER_USE_BOTH);
 }
 
 function org_event_change_revalidate(array $stored, array $event): array
 {
     $raw = $stored;
-    foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl'] as $key) if (array_key_exists($key, $raw) && $raw[$key] === null) $raw[$key] = '';
+    foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl', 'lat', 'lng', 'placeId', 'revealAt'] as $key) if (array_key_exists($key, $raw) && $raw[$key] === null) $raw[$key] = '';
+    foreach (['lat', 'lng'] as $key) if (array_key_exists($key, $raw) && (is_float($raw[$key]) || is_int($raw[$key]))) $raw[$key] = (string) $raw[$key];
     if (array_key_exists('ageGroups', $raw)) $raw['ageGroups'] = is_string($raw['ageGroups']) && $raw['ageGroups'] !== '' ? explode(',', $raw['ageGroups']) : [];
     if (array_key_exists('lineup', $raw) && is_string($raw['lineup'])) {
         $acts = json_decode($raw['lineup'], true);
@@ -351,12 +367,14 @@ function org_event_change_assert(array $event, array $b, bool $review = false): 
     cashless_guard_switch($event, $b);
     org_assert_upload($event['organiser_id'], $b['imageUploadId'] ?? null);
     $occupied = (int) val('SELECT COALESCE(SUM((quantity_sold + quantity_held) * admits),0) FROM ticket_types WHERE event_id = ?', [$event['id']]);
-    $material = array_values(array_filter(['title', 'startsAt', 'endsAt', 'venueName', 'city', 'address', 'province'], function ($k) use ($b, $event) {
+    $material = array_values(array_filter(['title', 'startsAt', 'endsAt', 'venueName', 'city', 'address', 'province', 'locationMode', 'secretLocation', 'revealAt'], function ($k) use ($b, $event) {
         if (!array_key_exists($k, $b)) return false;
-        $cur = $event[ORG_EVENT_COLS[$k]];
+        $cur = $event[ORG_EVENT_COLS[$k]] ?? null;
         $next = is_bool($b[$k]) ? (int) $b[$k] : $b[$k];
         return (string) $next !== (string) ($cur ?? '');
     }));
+    // A pin moved more than about 500 m is a different place for the people coming.
+    if (isset($b['lat'], $b['lng']) && $event['lat'] !== null && $event['lng'] !== null && maps_km((float) $event['lat'], (float) $event['lng'], (float) $b['lat'], (float) $b['lng']) > 0.5) $material[] = 'lat';
     if (!$review && $occupied > 0 && $material) throw conflict('Tickets have been sold, so date and venue changes must be submitted for admin review. Buyers are notified after approval.', 'material_change', ['fields' => $material]);
     if (isset($b['capacity']) && $b['capacity'] < $occupied) throw conflict("Capacity cannot be below the $occupied tickets already sold or held.", 'capacity_below_sold');
     $starts = $b['startsAt'] ?? $event['starts_at'];
@@ -780,6 +798,8 @@ route('POST', '/api/organiser/:orgId/events', function ($a) {
     if (array_key_exists('parkRideUrl', body()) && trim((string) body()['parkRideUrl']) === '') $b['parkRideUrl'] = '';
     cashless_guard_switch(null, $b);
     $b = org_ticket_groups(org_lineup(org_age_groups($b, $b['ageRestriction'] ?? null)), $org['id']);
+    $b = org_location($b);
+    if (($b['locationMode'] ?? 'venue') !== 'venue') unset($b['lat'], $b['lng'], $b['placeId']);
     if ($b['endsAt'] <= $b['startsAt']) throw bad('The event must end after it starts.', ['endsAt' => 'Must be after the start.']);
     if (!empty($b['presaleQueueEnabled']) && empty($b['salesStartAt'])) throw bad('Set a sales opening time before enabling the presale queue.', ['salesStartAt' => 'Required for the presale queue.']);
     org_assert_upload($org['id'], $b['imageUploadId'] ?? null);
@@ -858,6 +878,10 @@ route('POST', '/api/organiser/:orgId/events/:eventId/duplicate', function ($a) {
             'updated_at' => $now, 'age_groups' => $source['age_groups'], 'lineup' => $source['lineup'],
             'resale_enabled' => $source['resale_enabled'], 'service_fee_payer' => $source['service_fee_payer'],
             'prohibited_items' => $source['prohibited_items'] ?? null, 'ticket_groups' => $source['ticket_groups'] ?? null,
+            // The venue and its directions carry over; a secret venue keeps the same lead time before the start.
+            'location_mode' => $source['location_mode'] ?? 'venue', 'lat' => $source['lat'] ?? null, 'lng' => $source['lng'] ?? null, 'place_id' => $source['place_id'] ?? null,
+            'location_info' => $source['location_info'] ?? null, 'secret_location' => $source['secret_location'] ?? null,
+            'reveal_at' => !empty($source['reveal_at']) ? iso_at(to_unix($b['startsAt']) - max(3600, to_unix($source['starts_at']) - to_unix($source['reveal_at']))) : null,
         ];
         insert('events', $event);
         $newIds = []; $links = [];

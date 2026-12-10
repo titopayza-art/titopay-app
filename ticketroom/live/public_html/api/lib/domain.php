@@ -714,7 +714,8 @@ function order_tickets_visible(array $o, ?string $key): bool
 // The order behind a reference, for its owner or for the holder of its private link.
 function order_access(string $ref, ?string $key): array
 {
-    $o = row('SELECT o.*, e.title, e.slug, e.starts_at, e.ends_at, e.venue_name, e.city FROM orders o JOIN events e ON e.id = o.event_id WHERE o.reference = ?', [$ref]);
+    $o = row('SELECT o.*, e.title, e.slug, e.starts_at, e.ends_at, e.venue_name, e.city, e.address, e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.secret_location, e.reveal_at
+                FROM orders o JOIN events e ON e.id = o.event_id WHERE o.reference = ?', [$ref]);
     $d = $key ? verify_link($key) : null;
     $u = user();
     if (!$o || !(($d && ($d['o'] ?? '') === $o['id']) || ($u && $u['id'] === $o['user_id']))) {

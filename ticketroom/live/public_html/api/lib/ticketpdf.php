@@ -294,6 +294,7 @@ function ticket_pdf(string $orderId): ?string
     $o = row('SELECT * FROM orders WHERE id = ?', [$orderId]);
     if (!$o) return null;
     $e = row('SELECT * FROM events WHERE id = ?', [$o['event_id']]);
+    if ($e) $e = maps_holder_event($e);
     $tickets = rows("SELECT t.*, tt.name AS type_name, tt.admits FROM tickets t LEFT JOIN ticket_types tt ON tt.id = t.ticket_type_id
                       WHERE t.order_id = ? AND t.status = 'valid' ORDER BY t.created_at, t.code", [$orderId]);
     if (!$e || !$tickets || count($tickets) > TICKET_PDF_MAX) return null;

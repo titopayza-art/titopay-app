@@ -608,7 +608,7 @@ route('GET', '/api/me/refunds', function () {
 });
 
 // ============================================================== integrations
-const INTEGRATION_NAMES = ['gemini' => 'Gemini (AI Chatbot)', 'openai' => 'OpenAI (AI providers)', 'anthropic' => 'Claude (AI providers)', 'mail' => 'Email', 'payments' => 'Card payments', 'payouts' => 'Payouts', 'sms' => 'SMS', 'kyc' => 'Identity verification', 'verifynow' => 'VerifyNow', 'google' => 'Sign in with Google', 'wallet' => 'Apple Wallet and Google Wallet', 'whatsapp' => 'WhatsApp tickets'];
+const INTEGRATION_NAMES = ['gemini' => 'Gemini (AI Chatbot)', 'openai' => 'OpenAI (AI providers)', 'anthropic' => 'Claude (AI providers)', 'maps' => 'Google Maps', 'mail' => 'Email', 'payments' => 'Card payments', 'payouts' => 'Payouts', 'sms' => 'SMS', 'kyc' => 'Identity verification', 'verifynow' => 'VerifyNow', 'google' => 'Sign in with Google', 'wallet' => 'Apple Wallet and Google Wallet', 'whatsapp' => 'WhatsApp tickets'];
 function fin_integration(string $group): array
 {
     $form = integration_form($group);
@@ -669,6 +669,12 @@ function fin_integration(string $group): array
             'environment' => !$set ? 'not set up' : (!empty($pv['enabled']) && empty($pv['stopped']) ? 'live' : 'off'), 'status' => $set ? 'active' : 'not set up',
             'endpoint' => parse_url(aigw_base($group), PHP_URL_HOST) . ' (this server: ' . aigw_env() . ')', 'credentials' => $creds ?: (object) [], 'fields' => $form];
     }
+    if ($group === 'maps') {
+        $b = maps_key('browserKey') !== ''; $sv = maps_key('serverKey') !== ''; $s = maps_settings();
+        return ['key' => 'maps', 'group' => 'maps', 'label' => 'Google Maps', 'provider' => $b || $sv ? 'google' : 'none',
+            'environment' => !$b && !$sv ? 'not set up' : (!empty($s['enabled']) && empty($s['stopped']) ? 'live' : 'off'), 'status' => $b || $sv ? 'active' : 'not set up',
+            'endpoint' => 'maps.googleapis.com, places.googleapis.com', 'credentials' => $creds ?: (object) [], 'fields' => $form];
+    }
     if ($group === 'google') {
         $on = google_ready();
         return ['key' => 'google', 'group' => 'google', 'label' => 'Sign in with Google', 'provider' => cfg('google.enabled') === 'on' ? 'google' : 'none', 'environment' => $on ? 'live' : 'not set up',
@@ -694,14 +700,14 @@ route('GET', '/api/admin/integrations', function () {
     adm_admin(); // provider settings are for admins only
     return [
         'defaults' => ['bookingFeeCents' => (int) (settings_all()['fees']['ticketFeeFixedCents'] ?? 1000), 'bookingFeeBps' => (int) (settings_all()['fees']['ticketFeeBps'] ?? 0), 'organiserCommissionBps' => (int) (settings_all()['fees']['organiserCommissionBps'] ?? 500), 'organiserCommissionFixedCents' => (int) (settings_all()['fees']['organiserCommissionFixedCents'] ?? 250)],
-        'integrations' => [fin_integration('payments'), fin_integration('payouts'), fin_integration('mail'), fin_integration('sms'), fin_integration('whatsapp'), fin_integration('google'), fin_integration('gemini'), fin_integration('openai'), fin_integration('anthropic'), fin_integration('kyc'), fin_integration('verifynow'), fin_integration('wallet')],
+        'integrations' => [fin_integration('payments'), fin_integration('payouts'), fin_integration('mail'), fin_integration('sms'), fin_integration('whatsapp'), fin_integration('google'), fin_integration('gemini'), fin_integration('openai'), fin_integration('anthropic'), fin_integration('maps'), fin_integration('kyc'), fin_integration('verifynow'), fin_integration('wallet')],
     ];
 });
 // Saving needs the admin's own password: these settings move money and send mail as TicketRoom.
 route('PUT', '/api/admin/integrations/:key', function ($a) {
     $u = adm_admin();
     limit('integsave', 20, 3600, $u['id']);
-    $group = ['email' => 'mail', 'payments' => 'payments', 'payouts' => 'payouts', 'sms' => 'sms', 'whatsapp' => 'whatsapp', 'identity' => 'kyc', 'verifynow' => 'verifynow', 'google' => 'google', 'wallet' => 'wallet', 'gemini' => 'gemini', 'openai' => 'openai', 'anthropic' => 'anthropic'][$a['key']] ?? null;
+    $group = ['email' => 'mail', 'payments' => 'payments', 'payouts' => 'payouts', 'sms' => 'sms', 'whatsapp' => 'whatsapp', 'identity' => 'kyc', 'verifynow' => 'verifynow', 'google' => 'google', 'wallet' => 'wallet', 'gemini' => 'gemini', 'openai' => 'openai', 'anthropic' => 'anthropic', 'maps' => 'maps'][$a['key']] ?? null;
     if (!$group) throw not_found('Unknown integration.');
     $b = check(body(), ['currentPassword' => R::str(['max' => 200]), 'values' => R::obj([], ['optional' => true]), 'clear' => R::arr(R::str(['max' => 60]), ['optional' => true, 'max' => 20])]);
     if (!verify_secret($b['currentPassword'], (string) val('SELECT password_hash FROM users WHERE id = ?', [$u['id']]))) throw new AppError(401, 'bad_credentials', 'Your password is incorrect.', ['currentPassword' => 'Incorrect.']);

@@ -73,7 +73,7 @@ $serve = function (string $file, int $status = 200) use ($root, $types, $always)
     if (in_array($ext, ['html', 'css', 'js', 'webmanifest'], true)) header('Cache-Control: no-cache, must-revalidate');
     if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg', 'ico'], true)) header('Cache-Control: public, no-cache');
     if ($ext === 'html') {
-        header("Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za; frame-ancestors 'none'");
+        header("Content-Security-Policy: " . (is_file("$root/maps.on") ? "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://maps.googleapis.com https://maps.gstatic.com; frame-src https://challenges.cloudflare.com https://www.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com; font-src 'self' https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za; frame-ancestors 'none'" : "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za; frame-ancestors 'none'"));
         header('Permissions-Policy: camera=(self), microphone=(), geolocation=(self), payment=()');
     }
     if ($name === 'login-otp.html') { header('Cache-Control: no-store'); header('Referrer-Policy: no-referrer'); }
@@ -102,7 +102,7 @@ if (preg_match('#^api(/|$)#', $rel) || str_starts_with($rel, 'media/')) {
 }
 
 // --- Maintenance mode
-if ($rel === 'maintenance.on') return $deny();
+if ($rel === 'maintenance.on' || $rel === 'maps.on') return $deny();
 if (is_file("$root/maintenance.on") && !preg_match('#^(admin|admin\.html|contact|contact\.html|scan|scan\.html|pos|pos\.html)$#', $rel)
     && preg_match('#^([^.]*|.*\.html)$#', $rel)) {
     return $runPhp('index.php', '/index.php');

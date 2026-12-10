@@ -63,10 +63,17 @@ route('GET', '/api/public/events', function () {
     $km = is_numeric(qs('km')) ? max(1, min(2000, (float) qs('km'))) : null;
     $offsetRaw = (string) qs('offset', '0');
     $offset = ctype_digit($offsetRaw) ? min(5000, (int) $offsetRaw) : 0;
-    $events = rows('SELECT ' . PUBLIC_EVENT . ' FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE ' . implode(' AND ', $where) . ' ORDER BY e.featured DESC, e.starts_at LIMIT ' . ($near ? 500 : 60) . ($near ? '' : " OFFSET $offset"), $p);
+    $events = rows('SELECT ' . PUBLIC_EVENT . ', e.lat, e.lng, e.location_mode FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE ' . implode(' AND ', $where) . ' ORDER BY e.featured DESC, e.starts_at LIMIT ' . ($near ? 500 : 60) . ($near ? '' : " OFFSET $offset"), $p);
+    // A pin is shown only for a public venue (never a secret or online one).
+    foreach ($events as &$e) {
+        $pin = ($e['location_mode'] ?? 'venue') === 'venue' && $e['lat'] !== null && $e['lng'] !== null;
+        $e['lat'] = $pin ? (float) $e['lat'] : null; $e['lng'] = $pin ? (float) $e['lng'] : null;
+        $e['location_mode'] = in_array($e['location_mode'] ?? 'venue', MAPS_MODES, true) ? ($e['location_mode'] ?? 'venue') : 'venue';
+    }
+    unset($e);
     $total = null;
     if ($near) {
-        foreach ($events as &$e) { $at = place_of($e['city'], $e['province']); $e['distance_km'] = $at ? (int) round(km_between($near, $at)) : null; }
+        foreach ($events as &$e) { $at = $e['lat'] !== null ? [$e['lat'], $e['lng']] : place_of($e['city'], $e['province']); $e['distance_km'] = $at ? (int) round(km_between($near, $at)) : null; }
         unset($e);
         if ($km) $events = array_values(array_filter($events, fn($e) => $e['distance_km'] !== null && $e['distance_km'] <= $km));
         if (qs('sort') === 'distance') usort($events, fn($a, $b) => ($a['distance_km'] ?? 99999) <=> ($b['distance_km'] ?? 99999) ?: strcmp($a['starts_at'], $b['starts_at']));
@@ -87,7 +94,8 @@ route('GET', '/api/public/events/:slug', function ($a) {
     // waiting for approval exactly as buyers will see it, without sales.
     $pv = qs('preview') ? verify_link(qs('preview')) : null;
     $states = "'published','cancelled','completed'" . ($pv ? ",'draft','pending_approval'" : '');
-    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.transfers_enabled, e.attendee_names_required, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo
+    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.transfers_enabled, e.attendee_names_required, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo,
+                       e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.reveal_at
                 FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.slug = ? AND e.status IN ($states)", [$a['slug']]);
     if (!$ev || ($pv && ($pv['pv'] ?? '') !== $ev['id'] && $ev['status'] !== 'published')) throw not_found('Event not found.');
     $preview = $pv && ($pv['pv'] ?? '') === $ev['id'];
@@ -95,6 +103,9 @@ route('GET', '/api/public/events/:slug', function ($a) {
     $groups = json_decode((string) ($ev['ticket_groups'] ?? ''), true);
     $ev['ticket_groups'] = is_array($groups) ? array_values(array_filter($groups, 'is_array')) : [];
     $ev['preview'] = $preview;
+    // Where it is: the map, directions and arrival notes (never a secret venue or an online link).
+    $ev['location'] = maps_public_location($ev);
+    unset($ev['location_mode'], $ev['lat'], $ev['lng'], $ev['place_id'], $ev['location_info'], $ev['reveal_at']);
     if ($preview) {
         // People on the organiser's team see the publish button on the preview.
         $me = user();
@@ -375,12 +386,15 @@ route('GET', '/api/public/orders/:ref', function ($a) {
     $k = $key && verify_link($key) ? $key : order_key($o['id']);
     foreach ($tickets as &$t) $t['qrUrl'] = $t['status'] === 'valid' ? "/api/public/orders/{$o['reference']}/tickets/{$t['id']}/qr.svg?k=" . rawurlencode($k) : null;
     unset($t);
+    // Getting there, for someone holding a valid ticket: a secret venue once told, the online link.
+    $loc = array_filter($tickets, fn($t) => $t['status'] === 'valid') ? maps_holder_location($o) : null;
     return [
         'order' => [
             'reference' => $o['reference'], 'status' => $o['status'], 'subtotalCents' => $o['subtotal_cents'], 'discountCents' => $o['discount_cents'],
             'feeCents' => $o['fee_cents'], 'totalCents' => $o['total_cents'], 'refundedCents' => $o['refunded_cents'], 'expiresAt' => $o['expires_at'], 'paidAt' => $o['paid_at'],
             'buyerName' => $o['buyer_name'], 'test' => (int) $o['test'] === 1, 'testEvent' => is_test_event($o['event_id']),
-            'event' => ['title' => $o['title'], 'slug' => $o['slug'], 'startsAt' => $o['starts_at'], 'endsAt' => $o['ends_at'], 'venue' => $o['venue_name'], 'city' => $o['city']],
+            'event' => ['title' => $o['title'], 'slug' => $o['slug'], 'startsAt' => $o['starts_at'], 'endsAt' => $o['ends_at'], 'venue' => $loc['venue'] ?? $o['venue_name'], 'city' => $loc['city'] ?? $o['city']],
+            'location' => $loc,
         ],
         'guest' => !$hidden && (int) $owner['guest'] === 1, 'email' => !$hidden && (int) $owner['guest'] === 1 ? $owner['email'] : null,
         'ticketsHidden' => $hidden, 'ticketCount' => $ticketCount,

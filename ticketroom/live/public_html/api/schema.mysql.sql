@@ -317,9 +317,16 @@ CREATE TABLE events (
   service_fee_payer MEDIUMTEXT NOT NULL DEFAULT ('customer'),
   prohibited_items MEDIUMTEXT,
   ticket_groups MEDIUMTEXT,
+  location_mode VARCHAR(191) NOT NULL DEFAULT 'venue',
+  lat DOUBLE,
+  lng DOUBLE,
+  place_id MEDIUMTEXT,
+  location_info MEDIUMTEXT,
+  secret_location MEDIUMTEXT,
+  reveal_at VARCHAR(40),
   is_test BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_events_46 (slug),
+  UNIQUE KEY uq_events_53 (slug),
   FOREIGN KEY (created_by) REFERENCES users (id),
   FOREIGN KEY (image_upload_id) REFERENCES uploads (id),
   FOREIGN KEY (organiser_id) REFERENCES organisers (id),
@@ -337,6 +344,8 @@ CREATE UNIQUE INDEX events_ref_uq ON events (ref)
 CREATE INDEX events_status_idx ON events (status, starts_at)
 ;;
 CREATE INDEX events_organiser_idx ON events (organiser_id)
+;;
+CREATE INDEX events_location_idx ON events (location_mode, reveal_at)
 ;;
 CREATE TABLE presale_queue_entries (
   id VARCHAR(191) NOT NULL,
@@ -2418,6 +2427,36 @@ CREATE TABLE copilot_attachments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
 CREATE INDEX copilot_attachments_user_idx ON copilot_attachments (user_id, created_at)
+;;
+CREATE TABLE organiser_venues (
+  id VARCHAR(191) NOT NULL,
+  organiser_id VARCHAR(191) NOT NULL,
+  name VARCHAR(191) NOT NULL,
+  address MEDIUMTEXT,
+  city MEDIUMTEXT NOT NULL,
+  province MEDIUMTEXT,
+  place_id MEDIUMTEXT,
+  lat DOUBLE,
+  lng DOUBLE,
+  details_json MEDIUMTEXT,
+  created_by VARCHAR(191),
+  created_at MEDIUMTEXT NOT NULL,
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (created_by) REFERENCES users (id),
+  FOREIGN KEY (organiser_id) REFERENCES organisers (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX organiser_venues_org_idx ON organiser_venues (organiser_id, name)
+;;
+CREATE TABLE maps_usage (
+  day VARCHAR(191) NOT NULL,
+  api VARCHAR(191) NOT NULL,
+  calls BIGINT NOT NULL DEFAULT 0,
+  errors BIGINT NOT NULL DEFAULT 0,
+  cost_mc BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, api)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;
