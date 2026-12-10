@@ -717,6 +717,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
       const foot = document.createElement("div");
       foot.className = "side-foot";
       render(foot, html`<a href="/help" target="_blank" rel="noopener">Help centre</a><button type="button" data-signout-side>Sign out</button>`);
+      foot.lastElementChild.before(themeButton("side-theme"));
       side.prepend(top);
       side.append(foot);
       const meBtn = $("[data-me]", side), menu = $(".side-menu", side);
@@ -860,7 +861,7 @@ export function footer(el) {
       <details class="footer-links footer-sec" open><summary><h4>Organisers & vendors</h4></summary><ul><li><a href="/sell">Sell tickets</a></li><li><a href="/advertise">Advertise your business</a></li><li><a href="/organisers">Organiser portal</a></li><li data-feature="pos"><a href="/pos">Vendor POS</a></li></ul></details>
       <details class="footer-company footer-sec" open><summary><h4>Company</h4></summary><ul><li><a href="/about">About TicketRoom</a></li><li><a href="/partners">Retail &amp; Partners</a></li><li><a href="/careers">Careers</a></li></ul></details>
     </div><div class="footer-legal-row"><span class="footer-legal-title">Legal</span><ul class="footer-legal-links"><li><a href="/legal/terms-of-use">Terms of Use</a></li><li><a href="/legal/terms">Terms and Conditions</a></li><li><a href="/legal/privacy">Privacy Policy</a></li><li><a href="/legal/cookies">Cookie Policy</a></li><li><a href="/legal/paia">PAIA manual</a></li><li><a href="/unsubscribe">Unsubscribe</a></li><li><button type="button" class="btn-link footer-link" data-cookie-settings>Cookie settings</button></li></ul></div>
-    <div class="legal-line"><div class="legal-details"><span class="legal-identity">© ${new Date().getFullYear()} TicketRoom (Pty) Ltd <span class="legal-divider" aria-hidden="true">·</span> Reg. no. 2026/811077/07</span><span class="legal-rights">All rights reserved.</span></div><button type="button" class="country-btn footer-link" data-country><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>${countryLabel()}</span><span class="country-chevron">${svgIcon("chevron", 14)}</span></button></div></div>`);
+    <div class="legal-line"><div class="legal-details"><span class="legal-identity">© ${new Date().getFullYear()} TicketRoom (Pty) Ltd</span><span class="legal-rights">All rights reserved.</span></div><div class="legal-actions" data-legal-actions><button type="button" class="country-btn footer-link" data-country><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>${countryLabel()}</span><span class="country-chevron">${svgIcon("chevron", 14)}</span></button></div></div></div>`);
   $("[data-sub]", el).append(subscribeForm("footer"));
   // Phones: the link sections fold away (tap a heading to open). Wider screens show them all.
   const wide = matchMedia("(min-width: 800px)");
@@ -868,8 +869,32 @@ export function footer(el) {
   fold(); wide.addEventListener?.("change", fold);
   $("[data-cookie-settings]", el).addEventListener("click", () => cookiePreferences());
   $("[data-country]", el).addEventListener("click", () => countryDialog());
+  $("[data-legal-actions]", el).append(themeButton("country-btn footer-link theme-btn"));
   cookieBanner();
   siteExtras().catch(() => {});
+}
+
+// ---------- appearance ----------
+// Auto (follows the device), Dark or Light; each tap moves to the next.
+// vt.js applies the choice and keeps it in this browser.
+const THEME_NEXT = { auto: "dark", dark: "light", light: "auto" };
+const THEME_NAME = { auto: "Auto", dark: "Dark", light: "Light" };
+const THEME_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>';
+export function themeButton(cls = "") {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = cls;
+  b.dataset.themeBtn = "";
+  const show = () => {
+    const t = self.__trTheme?.get() || "auto";
+    b.innerHTML = `${THEME_ICON}<span><span class="theme-word">Appearance: </span>${THEME_NAME[t]}</span>`;
+    b.setAttribute("aria-label", `Appearance: ${THEME_NAME[t]}${t === "auto" ? " (follows this device)" : ""}. Tap for ${THEME_NAME[THEME_NEXT[t]]}.`);
+    b.title = t === "auto" ? "Follows this device. Tap for Dark." : `Tap for ${THEME_NAME[THEME_NEXT[t]]}.`;
+  };
+  b.addEventListener("click", () => { self.__trTheme?.set(THEME_NEXT[self.__trTheme.get()] || "auto"); });
+  addEventListener("tr:theme", show);
+  show();
+  return b;
 }
 
 // ---------- country ----------
@@ -2150,6 +2175,7 @@ function menuSheet() {
     if (sel && copy) { copy.removeAttribute("id"); copy.value = sel.value; copy.addEventListener("change", () => { sel.value = copy.value; sel.dispatchEvent(new Event("change")); }); }
   }
   nav.addEventListener("click", (e) => { if (e.target.closest("a")) d.close(); });
+  $("[data-sheet-out]", d).before(themeButton("sheet-theme"));
   $("[data-sheet-out]", d).addEventListener("click", async () => { await signOut(); location.href = "/"; });
 }
 

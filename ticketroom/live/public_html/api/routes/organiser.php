@@ -438,7 +438,7 @@ function org_render(array $camp, array $org, array $recipient, ?string $link = n
     if ($camp['channel'] === 'sms') return ['body' => "{$org['name']}: $body Opt out: $unsub"];
     return [
         'subject' => $camp['subject'],
-        'body' => "$body\n\n-- \nYou're getting this because you booked with {$org['name']} on TicketRoom and said you'd like to hear from them.\nUnsubscribe: $unsub\nTicketRoom (Pty) Ltd · Reg. no. 2026/811077/07",
+        'body' => "$body\n\n-- \nYou're getting this because you booked with {$org['name']} on TicketRoom and said you'd like to hear from them.\nUnsubscribe: $unsub\nTicketRoom (Pty) Ltd",
     ];
 }
 

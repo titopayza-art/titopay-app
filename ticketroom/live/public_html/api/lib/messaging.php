@@ -347,7 +347,7 @@ function email_html(string $subject, string $text): string
 }
 
 // ============================================================== templates
-const FOOTER = "\n\n-- \nTicketRoom · ticketroom.co.za · ticketroom.co.za/contact\nTicketRoom (Pty) Ltd · Reg. no. 2026/811077/07";
+const FOOTER = "\n\n-- \nTicketRoom · ticketroom.co.za · ticketroom.co.za/contact\nTicketRoom (Pty) Ltd";
 function sa_time(?string $iso, string $fmt): string
 {
     $d = new DateTimeImmutable($iso ?: 'now');
@@ -559,7 +559,7 @@ function tpl_text(string $name, array $a): array
                 'body' => "Hi there,\n\nThanks for signing up for TicketRoom updates: new events, ticket releases and the odd bit of news. Please confirm it's you. The link works for 7 days.\n\nConfirm my subscription: {$a['url']}\n\nIf you didn't sign up, ignore this email and you won't hear from us." . FOOTER];
         case 'newsletterUpdate':
             return ['subject' => $a['subject'],
-                'body' => rtrim($a['message']) . "\n\n-- \nYou're getting this because you subscribed to TicketRoom updates on ticketroom.co.za. To stop them, unsubscribe here: {$a['unsubscribeUrl']}\nTicketRoom (Pty) Ltd · Reg. no. 2026/811077/07"];
+                'body' => rtrim($a['message']) . "\n\n-- \nYou're getting this because you subscribed to TicketRoom updates on ticketroom.co.za. To stop them, unsubscribe here: {$a['unsubscribeUrl']}\nTicketRoom (Pty) Ltd"];
         case 'organiserApproved':
             return ['subject' => "{$a['organiser']} is approved on TicketRoom",
                 'body' => $hi . "{$a['organiser']} has been approved. You can now send your events to us for review, and email people who asked to hear from you.\n\nGo to the organiser portal: $B/organisers\n\nFor now, free events are listed at no cost. Paid ticket sales are coming soon.\n\nIf you'd like a hand setting up your first event, ask us to call you at $B/contact." . FOOTER];

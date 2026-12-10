@@ -7,7 +7,6 @@ export const EFFECTIVE = "6 November 2026";
 
 const who = (L) => {
   const parts = [`**${L.entityName || "TicketRoom"}**`];
-  if (L.registrationNumber) parts.push(`registration number ${L.registrationNumber}`);
   if (L.vatNumber) parts.push(`VAT number ${L.vatNumber}`);
   return parts.join(", ");
 };
