@@ -54,6 +54,8 @@ async function run(name, conc, { seconds = 0, total = 0 }, task) {
   return out;
 }
 
+// How many at once, e.g. TR_BROWSE=200,1000,5000 TR_RUSH=200,500 TR_OVERSELL=500.
+const LEVELS = (k, d) => (process.env[k] ? process.env[k].split(",").map(Number).filter((n) => n > 0) : d);
 function ticketType(eventId) { return sql(DATA, "SELECT id FROM ticket_types WHERE event_id = ? ORDER BY sort_order LIMIT 1", [eventId])[0].id; }
 // Opens exactly n more places, on the ticket type and on the event (capacity
 // counts places across all its ticket types).
@@ -77,7 +79,7 @@ async function book(ev, ttId) {
   const ttId = ticketType(ev.id);
   const results = [];
   if (MODE === "browse" || MODE === "all") {
-    for (const c of [50, 200]) {
+    for (const c of LEVELS("TR_BROWSE", [50, 200])) {
       results.push(await run(`browse x${c}`, c, { seconds: 20 }, async () => {
         const v = new Visitor();
         return [await v.call("GET", "/api/public/events"), await v.call("GET", `/api/public/events/${ev.slug}`)];
@@ -86,7 +88,7 @@ async function book(ev, ttId) {
   }
   if (MODE === "rush" || MODE === "all") {
     setCapacity(ev.id, ttId, 1000000);
-    for (const c of [50, 200]) {
+    for (const c of LEVELS("TR_RUSH", [50, 200])) {
       const before = Number(sql(DATA, "SELECT count(*) AS n FROM tickets WHERE ticket_type_id = ?", [ttId])[0].n);
       const r = await run(`booking rush x${c}`, c, { seconds: 30 }, () => book(ev, ttId));
       const after = Number(sql(DATA, "SELECT count(*) AS n FROM tickets WHERE ticket_type_id = ?", [ttId])[0].n);
@@ -99,7 +101,8 @@ async function book(ev, ttId) {
   if (MODE === "oversell" || MODE === "all") {
     setCapacity(ev.id, ttId, 300);
     const base = Number(sql(DATA, "SELECT count(*) AS n FROM tickets WHERE ticket_type_id = ?", [ttId])[0].n);
-    const r = await run("oversell 1000 buyers for 300 tickets x200", 200, { total: 1000 }, () => book(ev, ttId));
+    const oc = Number(process.env.TR_OVERSELL || 200);
+    const r = await run(`oversell 1000 buyers for 300 tickets x${oc}`, oc, { total: 1000 }, () => book(ev, ttId));
     const issued = Number(sql(DATA, "SELECT count(*) AS n FROM tickets WHERE ticket_type_id = ?", [ttId])[0].n) - base;
     const left = Number(sql(DATA, "SELECT quantity_total - quantity_sold - quantity_held AS n FROM ticket_types WHERE id = ?", [ttId])[0].n);
     r.ticketsIssued = issued; r.placesLeft = left;

@@ -293,7 +293,7 @@ async function home() {
     note.textContent = n ? `${n} of the ${shownEvents.length} events in the list have a pin.${eventOffset < eventTotal ? " Show more events in the list to add them to the map." : ""}` : "None of these events have a map pin yet. Switch back to the list to see them.";
   };
   M.config().then((cfg) => {
-    if (!cfg.discoveryMap || !cfg.browserKey) return;
+    if (!cfg.discoveryMap || (!cfg.browserKey && cfg.provider !== "own")) return;
     $("[data-map-toggle]").hidden = false;
     disc = M.discovery($("#ev-map"), cfg);
     $$("[data-view]").forEach((b) => b.addEventListener("click", () => {

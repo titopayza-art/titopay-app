@@ -129,6 +129,9 @@ $loadS = microtime(true) - $t0;
 $t1 = microtime(true);
 if ($my) foreach (['users', 'organisers', 'events', 'ticket_types', 'orders', 'order_items', 'tickets'] as $t) $pdo->query("ANALYZE TABLE `$t`")->fetchAll();
 else $pdo->exec('ANALYZE');
-echo json_encode(['bookings' => $N, 'tickets' => $tk, 'customers' => $U, 'organisers' => $O, 'events' => $E, 'rows' => $rowsDone,
+$summary = json_encode(['bookings' => $N, 'tickets' => $tk, 'customers' => $U, 'organisers' => $O, 'events' => $E, 'rows' => $rowsDone,
     'loadSeconds' => round($loadS, 1), 'analyzeSeconds' => round(microtime(true) - $t1, 1), 'driver' => $my ? 'mysql' : 'sqlite',
-    'bigEvent' => $id(3, 0), 'upcomingEvent' => $id(3, 1), 'seedOrg' => $seedOrg]) . "\n";
+    'bigEvent' => $id(3, 0), 'upcomingEvent' => $id(3, 1), 'seedOrg' => $seedOrg]);
+// measure.js reads this beside the site.
+file_put_contents("$dir/capacity-gen.json", $summary . "\n");
+echo $summary . "\n";

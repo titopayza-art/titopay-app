@@ -22,20 +22,33 @@ route('GET', '/api/admin/maps', function () {
 route('PUT', '/api/admin/maps', function () {
     $u = require_role('admin');
     $b = body();
-    $c = check($b, ['enabled' => R::bool(), 'dailyCalls' => R::int(['min' => 0, 'max' => 100000]), 'monthlyRandCents' => R::int(['min' => 0, 'max' => 10000000]),
+    $c = check($b, ['enabled' => R::bool(), 'provider' => R::oneOf(MAPS_PROVIDERS, ['optional' => true]), 'tilesFile' => R::str(['optional' => true, 'max' => 100, 'pattern' => '#^maps/[A-Za-z0-9._-]{1,80}\.pmtiles$#']), 'dailyCalls' => R::int(['min' => 0, 'max' => 100000]), 'monthlyRandCents' => R::int(['min' => 0, 'max' => 10000000]),
         'perUserMinute' => R::int(['min' => 1, 'max' => 600]), 'perUserDay' => R::int(['min' => 1, 'max' => 20000]), 'randPerDollarCents' => R::int(['min' => 500, 'max' => 10000])]);
     $s = maps_settings();
+    foreach (['provider', 'tilesFile'] as $k) if (($c[$k] ?? null) === null) unset($c[$k]);
+    $own = ($c['provider'] ?? $s['provider'] ?? 'google') === 'own';
     $features = $s['features'];
     foreach (MAPS_FEATURES as $f => $_) if (array_key_exists($f, (array) ($b['features'] ?? []))) $features[$f] = (bool) $b['features'][$f];
     $prices = $s['prices'];
     foreach ($prices as $api => $_) if (isset($b['prices'][$api])) $prices[$api] = check(['v' => $b['prices'][$api]], ['v' => R::int(['min' => 0, 'max' => 100000])])['v'];
-    // A part that calls Google needs its key first.
-    $missing = [];
-    foreach ($features as $f => $on) if ($on && isset(MAPS_NEEDS[$f]) && maps_key(MAPS_NEEDS[$f]) === '') $missing[] = MAPS_NEEDS[$f] === 'serverKey' ? 'the server key' : 'the browser key';
-    if ($c['enabled'] && $missing) throw invalid(['features' => 'Save ' . implode(' and ', array_unique($missing)) . ' under Integrations, Google Maps first.']);
-    if ($c['enabled'] && !empty($features['placesSearch']) && !array_filter($prices)) throw invalid(['prices' => "Enter Google's prices for place search, place details and addresses, so spending is counted."]);
+    if ($own) {
+        // Own maps: the map file and the place list must be on the server first.
+        $try = ['tilesFile' => $c['tilesFile'] ?? $s['tilesFile']] + $s;
+        $missing = [];
+        foreach ($features as $f => $on) if ($on && ($need = MAPS_NEEDS_OWN[$f] ?? null)) {
+            if ($need === 'tiles' && !maps_tiles_info($try)) $missing['tiles'] = 'Upload the map file to public_html/' . maps_tiles_rel($try) . ' first (see the steps on this page).';
+            if ($need === 'places' && !maps_places_db()) $missing['places'] = 'The place list (api/data/places-za.sqlite) is missing: upload it from the TicketRoom zip.';
+        }
+        if ($c['enabled'] && $missing) throw invalid(['features' => implode(' ', $missing)]);
+    } else {
+        // A part that calls Google needs its key first.
+        $missing = [];
+        foreach ($features as $f => $on) if ($on && isset(MAPS_NEEDS[$f]) && maps_key(MAPS_NEEDS[$f]) === '') $missing[] = MAPS_NEEDS[$f] === 'serverKey' ? 'the server key' : 'the browser key';
+        if ($c['enabled'] && $missing) throw invalid(['features' => 'Save ' . implode(' and ', array_unique($missing)) . ' under Integrations, Google Maps first.']);
+        if ($c['enabled'] && !empty($features['placesSearch']) && !array_filter($prices)) throw invalid(['prices' => "Enter Google's prices for place search, place details and addresses, so spending is counted."]);
+    }
     $next = maps_save(['features' => $features, 'prices' => $prices] + $c + $s, $u['id']);
-    audit('maps.settings_saved', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'maps', 'details' => ['enabled' => $next['enabled'], 'features' => array_keys(array_filter($next['features']))]]);
+    audit('maps.settings_saved', ['actor' => $u, 'entityType' => 'site_setting', 'entityId' => 'maps', 'details' => ['enabled' => $next['enabled'], 'provider' => $next['provider'] ?? 'google', 'features' => array_keys(array_filter($next['features']))]]);
     return maps_admin_view();
 });
 route('POST', '/api/admin/maps/test', function () {
@@ -68,14 +81,21 @@ route('GET', '/api/organiser/:orgId/maps/autocomplete', function ($a) use ($maps
     // Short or very long input is never sent (the page waits for a pause in typing too).
     if (mb_strlen($q) < 3) return ['suggestions' => []];
     if (mb_strlen($q) > 120) throw bad('Shorten the search.');
-    try { return ['suggestions' => maps_autocomplete($q, $mapsSession(), $u)]; } catch (MapsError $e) { throw maps_fail($e); }
+    try {
+        // Own place list: no cost, but still a fair limit per person.
+        if (maps_own()) { limit('mapsown', 120, 60, $u['id']); return ['suggestions' => maps_own_search($q)]; }
+        return ['suggestions' => maps_autocomplete($q, $mapsSession(), $u)];
+    } catch (MapsError $e) { throw maps_fail($e); }
 });
 route('GET', '/api/organiser/:orgId/maps/place/:placeId', function ($a) use ($mapsSession) {
     $u = require_auth();
     organiser_access($u, $a['orgId'], ORG_EDIT);
     maps_need('placesSearch');
     if (!preg_match('/^[A-Za-z0-9_-]{10,300}$/', $a['placeId'])) throw bad('Unknown place.');
-    try { return ['place' => maps_place($a['placeId'], $mapsSession(), $u)]; } catch (MapsError $e) { throw maps_fail($e); }
+    try {
+        if (maps_own()) { limit('mapsown', 120, 60, $u['id']); return ['place' => maps_own_place($a['placeId'])]; }
+        return ['place' => maps_place($a['placeId'], $mapsSession(), $u)];
+    } catch (MapsError $e) { throw maps_fail($e); }
 });
 route('GET', '/api/organiser/:orgId/maps/reverse', function ($a) {
     $u = require_auth();
@@ -83,7 +103,10 @@ route('GET', '/api/organiser/:orgId/maps/reverse', function ($a) {
     maps_need('placesSearch');
     $lat = qs('lat'); $lng = qs('lng');
     if (!is_numeric($lat) || !is_numeric($lng) || $lat < -47.5 || $lat > -15 || $lng < 10 || $lng > 42) throw bad('The pin is outside Southern Africa.');
-    try { return ['place' => maps_reverse((float) $lat, (float) $lng, $u)]; } catch (MapsError $e) { throw maps_fail($e); }
+    try {
+        if (maps_own()) { limit('mapsown', 120, 60, $u['id']); return ['place' => maps_own_reverse((float) $lat, (float) $lng)]; }
+        return ['place' => maps_reverse((float) $lat, (float) $lng, $u)];
+    } catch (MapsError $e) { throw maps_fail($e); }
 });
 
 // ---- organisers: saved venues ----

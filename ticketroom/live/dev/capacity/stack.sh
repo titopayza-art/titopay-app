@@ -6,6 +6,9 @@
 #   dev/capacity/stack.sh start <dir> <port> [fpm workers, default 24]
 #   dev/capacity/stack.sh stop  <dir>
 #
+# TR_RATE (default 20r/s, burst 60) and TR_CONN (default 60 open connections)
+# are the per-address limits; raise them to time the pages without the limiter.
+#
 # It stops the dir's built-in server first and listens on the same port, so
 # the site's base address and the sign-in cookies stay the same. Per visitor
 # addresses come from X-Forwarded-For, trusted from 127.0.0.1 only, so the
@@ -17,7 +20,7 @@ if [ "$CMD" = "stop" ]; then
   [ -f "$DIR/fpm.pid" ] && kill "$(cat "$DIR/fpm.pid")" 2>/dev/null || true
   exit 0
 fi
-PORT="$3"; WORKERS="${4:-24}"; RATE="${TR_RATE:-20r/s}"
+PORT="$3"; WORKERS="${4:-24}"; RATE="${TR_RATE:-20r/s}"; CONN="${TR_CONN:-60}"
 [ -f "$DIR/seed.json" ] || { echo "not a dev/serve.sh test site: $DIR" >&2; exit 2; }
 [ -f "$DIR/php.pid" ] && { kill "$(cat "$DIR/php.pid")" 2>/dev/null || true; rm -f "$DIR/php.pid"; sleep 1; }
 mkdir -p "$DIR/nginx-tmp"
@@ -56,7 +59,7 @@ http {
   server {
     listen 127.0.0.1:$PORT;
     root $DIR/public_html;
-    limit_conn tr_conn 60;
+    limit_conn tr_conn $CONN;
     location ^~ /api/ {
       limit_req zone=tr_api burst=60 nodelay;
       include /etc/nginx/fastcgi_params;

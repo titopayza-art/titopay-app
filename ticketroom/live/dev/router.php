@@ -62,7 +62,7 @@ $runPhp = function (string $file, string $scriptName) use ($root): bool {
 $types = [
     'html' => 'text/html; charset=utf-8', 'css' => 'text/css; charset=utf-8', 'js' => 'application/javascript; charset=utf-8',
     'json' => 'application/json', 'webmanifest' => 'application/manifest+json', 'png' => 'image/png', 'jpg' => 'image/jpeg',
-    'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'svg' => 'image/svg+xml', 'ico' => 'image/x-icon', 'woff2' => 'font/woff2', 'txt' => 'text/plain; charset=utf-8',
+    'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'svg' => 'image/svg+xml', 'ico' => 'image/x-icon', 'woff2' => 'font/woff2', 'txt' => 'text/plain; charset=utf-8', 'pbf' => 'application/x-protobuf',
 ];
 $serve = function (string $file, int $status = 200) use ($root, $types, $always): bool {
     $name = basename($file);
@@ -81,6 +81,20 @@ $serve = function (string $file, int $status = 200) use ($root, $types, $always)
         header('Cache-Control: no-store, max-age=0');
         header('Pragma: no-cache');
         header('X-Robots-Tag: noindex, nofollow');
+    }
+    // Own maps read the map file in parts, as Apache and nginx allow.
+    if ($ext === 'pmtiles') {
+        $size = filesize("$root/$file");
+        header('Accept-Ranges: bytes');
+        if (preg_match('/^bytes=(\d+)-(\d*)$/', $_SERVER['HTTP_RANGE'] ?? '', $m) && (int) $m[1] < $size) {
+            $from = (int) $m[1]; $to = min($size - 1, $m[2] === '' ? $size - 1 : (int) $m[2]);
+            http_response_code(206);
+            header("Content-Range: bytes $from-$to/$size");
+            header('Content-Length: ' . ($to - $from + 1));
+            $fh = fopen("$root/$file", 'rb'); fseek($fh, $from); echo fread($fh, $to - $from + 1); fclose($fh);
+            return true;
+        }
+        header("Content-Length: $size");
     }
     readfile("$root/$file");
     return true;

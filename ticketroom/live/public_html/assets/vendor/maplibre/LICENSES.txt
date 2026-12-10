@@ -1,0 +1,15 @@
+Map software and data used by own maps (Admin portal, Maps, provider "Own maps").
+
+MapLibre GL JS 6.22.0 (maplibre-gl.js, maplibre-gl-worker.js, maplibre-gl.css)
+  BSD-3-Clause, https://github.com/maplibre/maplibre-gl-js (full text: LICENSE-maplibre.txt)
+PMTiles 4.5.0 (pmtiles.js)
+  BSD-3-Clause, Copyright Protomaps LLC, https://github.com/protomaps/PMTiles
+Map layers (assets/maps/style-*.json, sprites) from @protomaps/basemaps 5.7.2
+  BSD-3-Clause, Copyright Protomaps LLC, https://github.com/protomaps/basemaps
+Noto Sans letter shapes (assets/maps/fonts)
+  SIL Open Font License 1.1 (assets/maps/fonts/OFL.txt)
+Map data in the map file (public_html/maps/*.pmtiles, uploaded separately)
+  OpenStreetMap contributors, Open Database License (ODbL), https://www.openstreetmap.org/copyright
+  The maps show this credit in their corner, as the licence asks.
+Place list (api/data/places-za.sqlite)
+  GeoNames, Creative Commons Attribution 4.0, https://www.geonames.org

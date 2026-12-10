@@ -10,6 +10,13 @@
 // per person, and refused before it is sent once a cap is reached. When Google
 // cannot answer, organisers type the venue themselves and the event page keeps
 // the address and the directions links, which need no key.
+//
+// Own maps (provider 'own') need no Google key and cost nothing per use: the
+// map is drawn in the browser (MapLibre, assets/vendor/maplibre) from a map
+// file on this server (public_html/maps/za.pmtiles, OpenStreetMap data, uploaded
+// separately because it is large), and venue search uses the place list in
+// api/data/places-za.sqlite (GeoNames). Saved settings without a provider
+// stay on Google, as before.
 declare(strict_types=1);
 
 const MAPS_FEATURES = [
@@ -22,13 +29,22 @@ const MAPS_FEATURES = [
 ];
 // Which key each part needs.
 const MAPS_NEEDS = ['placesSearch' => 'serverKey', 'pinMap' => 'browserKey', 'eventMap' => 'browserKey', 'discoveryMap' => 'browserKey'];
+// The same parts with own maps: what each one uses instead of Google.
+const MAPS_FEATURES_OWN = [
+    'placesSearch' => 'Venue search as organisers type (own place list of towns, suburbs and known venues, no key)',
+    'pinMap' => 'A map where organisers drag the pin to the exact entrance (own map file, no key)',
+    'eventMap' => 'A map on each event page (own map file, no key)',
+    'discoveryMap' => 'A map view of events on the home page (own map file, no key)',
+];
+const MAPS_NEEDS_OWN = ['placesSearch' => 'places', 'pinMap' => 'tiles', 'eventMap' => 'tiles', 'discoveryMap' => 'tiles'];
+const MAPS_PROVIDERS = ['google', 'own'];
 const MAPS_APIS = ['autocomplete' => 'Place search', 'details' => 'Place details', 'geocode' => 'Address from the pin', 'test' => 'Connection test'];
 const MAPS_MODES = ['venue', 'online', 'hidden'];
 const MAPS_PROVINCES = ['Eastern Cape', 'Free State', 'Gauteng', 'KwaZulu-Natal', 'Limpopo', 'Mpumalanga', 'North West', 'Northern Cape', 'Western Cape'];
 
 function maps_defaults(): array
 {
-    return ['enabled' => false, 'stopped' => false, 'stoppedAt' => null, 'stoppedBy' => null, 'features' => array_fill_keys(array_keys(MAPS_FEATURES), false),
+    return ['enabled' => false, 'provider' => 'google', 'tilesFile' => 'maps/za.pmtiles', 'stopped' => false, 'stoppedAt' => null, 'stoppedBy' => null, 'features' => array_fill_keys(array_keys(MAPS_FEATURES), false),
         // Caps on this server's calls to Google (the browser map loads are capped
         // in Google Cloud: set a daily quota on the browser key there).
         'dailyCalls' => 500, 'monthlyRandCents' => 20000, 'perUserMinute' => 30, 'perUserDay' => 300,
@@ -62,7 +78,129 @@ function maps_on(string $feature, ?array $s = null): bool
 {
     try { $s ??= maps_settings(); } catch (Throwable) { return false; }
     if (empty($s['enabled']) || !empty($s['stopped']) || empty($s['features'][$feature])) return false;
+    if (maps_own($s)) return match (MAPS_NEEDS_OWN[$feature] ?? null) { 'tiles' => maps_tiles_info($s) !== null, 'places' => maps_places_db() !== null, default => true };
     return !isset(MAPS_NEEDS[$feature]) || maps_key(MAPS_NEEDS[$feature]) !== '';
+}
+
+// ---- own maps (no Google) ---------------------------------------------------------
+function maps_own(?array $s = null): bool
+{
+    try { $s ??= maps_settings(); } catch (Throwable) { return false; }
+    return ($s['provider'] ?? 'google') === 'own';
+}
+// The map file, inside the site folder so the web server sends it in parts.
+function maps_tiles_rel(?array $s = null): string
+{
+    $f = (string) (($s ?? maps_settings())['tilesFile'] ?? '');
+    return preg_match('#^maps/[A-Za-z0-9._-]{1,80}\.pmtiles$#', $f) ? $f : 'maps/za.pmtiles';
+}
+// What the map file holds (PMTiles version 3 header), or null when it is missing or not a map file.
+function maps_tiles_info(?array $s = null): ?array
+{
+    static $seen = [];
+    $rel = maps_tiles_rel($s);
+    $path = dirname(TR_APP) . '/' . $rel;
+    clearstatcache(true, $path);
+    $size = is_file($path) ? (int) filesize($path) : 0;
+    $k = "$path:$size";
+    if (array_key_exists($k, $seen)) return $seen[$k];
+    $h = $size >= 127 ? (string) @file_get_contents($path, false, null, 0, 127) : '';
+    if (strlen($h) < 127 || substr($h, 0, 7) !== 'PMTiles' || ord($h[7]) !== 3 || ord($h[99]) !== 1) return $seen[$k] = null;
+    $i32 = function (int $o) use ($h): float { $v = unpack('V', substr($h, $o, 4))[1]; return ($v >= 2 ** 31 ? $v - 2 ** 32 : $v) / 1e7; };
+    return $seen[$k] = ['file' => $rel, 'bytes' => $size, 'minZoom' => ord($h[100]), 'maxZoom' => ord($h[101]),
+        'bounds' => [round($i32(102), 5), round($i32(106), 5), round($i32(110), 5), round($i32(114), 5)]];
+}
+// The place list: read only, shipped with the app (dev/maps/make-places.php builds it).
+function maps_places_path(): string { return TR_APP . '/data/places-za.sqlite'; }
+function maps_places_db(): ?PDO
+{
+    static $db = false;
+    if ($db !== false) return $db;
+    $db = null;
+    if (is_file(maps_places_path())) {
+        try {
+            $db = new PDO('sqlite:' . maps_places_path(), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY]);
+            $db->query('SELECT 1 FROM places LIMIT 1')->fetchAll();
+        } catch (Throwable) { $db = null; }
+    }
+    return $db;
+}
+function maps_places_meta(): ?array
+{
+    $db = maps_places_db();
+    if (!$db) return null;
+    $m = [];
+    foreach ($db->query('SELECT k, v FROM meta') as $r) $m[$r['k']] = $r['v'];
+    return ['rows' => (int) ($m['rows'] ?? 0), 'source' => $m['source'] ?? '', 'built' => $m['built'] ?? ''];
+}
+function maps_name_key(string $s): string
+{
+    $s = function_exists('transliterator_transliterate') ? (string) transliterator_transliterate('Any-Latin; Latin-ASCII; Lower()', $s) : mb_strtolower($s);
+    return trim(preg_replace('/[^a-z0-9]+/', ' ', $s));
+}
+function maps_own_suggestion(array $p): array
+{
+    $where = array_values(array_unique(array_filter([$p['kind'], $p['city'] !== $p['name'] ? $p['city'] : '', $p['province']])));
+    return ['placeId' => 'geonames-' . $p['id'], 'main' => $p['name'], 'secondary' => implode(', ', $where)];
+}
+// Suggestions as the organiser types: names with a word that starts with what
+// was typed; bigger and better-known places first.
+function maps_own_search(string $q): array
+{
+    $db = maps_places_db() ?? throw new MapsError('unavailable', 'The place list is missing on the server.');
+    $k = maps_name_key($q);
+    if (mb_strlen($k) < 2) return [];
+    $st = $db->prepare('SELECT p.* FROM names n JOIN places p ON p.id = n.id WHERE n.key >= ? AND n.key < ? GROUP BY p.id ORDER BY p.rank DESC LIMIT 60');
+    $st->execute([$k, $k . '~']);
+    $found = $st->fetchAll();
+    // Words in another order ("stadium ellis"): every word must start a word of the name.
+    if (!$found && str_contains($k, ' ')) {
+        $words = explode(' ', $k);
+        usort($words, fn($a, $b) => strlen($b) <=> strlen($a));
+        $st->execute([$words[0], $words[0] . '~']);
+        $found = array_values(array_filter($st->fetchAll(), function ($p) use ($words) {
+            $name = ' ' . maps_name_key($p['name']);
+            foreach ($words as $w) if (!str_contains($name, " $w")) return false;
+            return true;
+        }));
+    }
+    // A name that starts with the search goes first; one entry per name and town.
+    usort($found, fn($a, $b) => [str_starts_with(maps_name_key($b['name']), $k), $b['rank']] <=> [str_starts_with(maps_name_key($a['name']), $k), $a['rank']]);
+    $out = []; $seen = [];
+    foreach ($found as $p) {
+        $key = maps_name_key($p['name']) . '|' . $p['city'];
+        if (isset($seen[$key])) continue;
+        $seen[$key] = true;
+        $out[] = maps_own_suggestion($p);
+        if (count($out) >= 6) break;
+    }
+    return $out;
+}
+function maps_own_place(string $placeId): array
+{
+    $db = maps_places_db() ?? throw new MapsError('unavailable', 'The place list is missing on the server.');
+    if (!preg_match('/^geonames-(\d{1,10})$/', $placeId, $m)) throw new AppError(404, 'not_found', 'Unknown place.');
+    $st = $db->prepare('SELECT * FROM places WHERE id = ?');
+    $st->execute([(int) $m[1]]);
+    $p = $st->fetch() ?: throw new AppError(404, 'not_found', 'Unknown place.');
+    // A town or suburb fills the town and the pin; a known place fills its name too.
+    return ['placeId' => $placeId, 'venueName' => (int) $p['town'] ? '' : mb_substr($p['name'], 0, 140), 'formatted' => null,
+        'address' => $p['kind'] === 'Suburb' ? $p['name'] : null, 'city' => $p['city'] !== '' ? mb_substr($p['city'], 0, 80) : null,
+        'province' => in_array($p['province'], MAPS_PROVINCES, true) ? $p['province'] : null, 'lat' => round((float) $p['lat'], 7), 'lng' => round((float) $p['lng'], 7)];
+}
+// The suburb, town and province nearest to a pin (no street addresses in the list).
+function maps_own_reverse(float $lat, float $lng): array
+{
+    $db = maps_places_db() ?? throw new MapsError('unavailable', 'The place list is missing on the server.');
+    $st = $db->prepare('SELECT * FROM places WHERE town = 1 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?');
+    $st->execute([$lat - 0.3, $lat + 0.3, $lng - 0.35, $lng + 0.35]);
+    $best = null;
+    foreach ($st->fetchAll() as $p) { $d = maps_km($lat, $lng, (float) $p['lat'], (float) $p['lng']); if (!$best || $d < $best[0]) $best = [$d, $p]; }
+    $none = ['address' => null, 'city' => null, 'province' => null, 'placeId' => null, 'formatted' => null];
+    if (!$best || $best[0] > 30) return $none;
+    $p = $best[1];
+    return ['placeId' => null, 'formatted' => null, 'address' => $p['kind'] === 'Suburb' && $best[0] <= 4 ? $p['name'] : null,
+        'city' => $p['city'] !== '' ? $p['city'] : null, 'province' => in_array($p['province'], MAPS_PROVINCES, true) ? $p['province'] : null];
 }
 
 // ---- security policy -----------------------------------------------------------
@@ -72,6 +210,8 @@ function maps_on(string $feature, ?array $s = null): bool
 function maps_csp_file(): string { return dirname(TR_APP) . '/maps.on'; }
 function maps_csp_wanted(?array $s = null): bool
 {
+    // Own maps come from this site only, so the strict policy stays as it is.
+    if (maps_own($s)) return false;
     foreach (['pinMap', 'eventMap', 'discoveryMap'] as $f) if (maps_on($f, $s)) return true;
     return false;
 }
@@ -332,7 +472,8 @@ function maps_directions_url(array $e): ?string
     if (($e['location_mode'] ?? 'venue') === 'online') return null;
     $dest = isset($e['lat'], $e['lng']) && $e['lat'] !== null && $e['lng'] !== null ? sprintf('%.6f,%.6f', $e['lat'], $e['lng']) : place($e);
     if (trim($dest) === '') return null;
-    return 'https://www.google.com/maps/dir/?api=1&destination=' . rawurlencode($dest) . (!empty($e['place_id']) ? '&destination_place_id=' . rawurlencode((string) $e['place_id']) : '');
+    $gid = !empty($e['place_id']) && !str_starts_with((string) $e['place_id'], 'geonames-') ? (string) $e['place_id'] : '';
+    return 'https://www.google.com/maps/dir/?api=1&destination=' . rawurlencode($dest) . ($gid !== '' ? '&destination_place_id=' . rawurlencode($gid) : '');
 }
 // What everyone may see. Never the secret venue or the online link.
 function maps_public_location(array $e): array
@@ -340,11 +481,12 @@ function maps_public_location(array $e): array
     $mode = in_array($e['location_mode'] ?? 'venue', MAPS_MODES, true) ? $e['location_mode'] : 'venue';
     $info = maps_info($e);
     $out = ['mode' => $mode, 'entrance' => $info['entrance'] ?? null, 'parking' => $info['parking'] ?? null, 'arrival' => $info['arrival'] ?? null,
-        'lat' => null, 'lng' => null, 'directionsUrl' => null, 'embedUrl' => null, 'revealAt' => null];
+        'lat' => null, 'lng' => null, 'directionsUrl' => null, 'embedUrl' => null, 'ownMap' => false, 'revealAt' => null];
     if ($mode === 'hidden') { $out['revealAt'] = $e['reveal_at'] ?? null; return $out; }
     if ($mode === 'online') return $out;
     if ($e['lat'] !== null && $e['lng'] !== null) { $out['lat'] = (float) $e['lat']; $out['lng'] = (float) $e['lng']; }
     $out['directionsUrl'] = maps_directions_url($e);
+    if (maps_own()) { $out['ownMap'] = $out['lat'] !== null && maps_on('eventMap'); return $out; }
     if (maps_on('eventMap') && maps_csp_ready()) {
         $q = !empty($e['place_id']) ? 'place_id:' . $e['place_id'] : ($out['lat'] !== null ? sprintf('%.6f,%.6f', $out['lat'], $out['lng']) : place($e));
         $out['embedUrl'] = 'https://www.google.com/maps/embed/v1/place?' . http_build_query(['key' => maps_key('browserKey'), 'q' => $q, 'region' => 'za']);
@@ -402,19 +544,26 @@ function maps_send_reveals(): int
 function maps_public_config(): array
 {
     $s = maps_settings();
+    if (maps_own($s)) {
+        $t = maps_tiles_info($s);
+        return ['provider' => 'own', 'venueDetails' => maps_on('venueDetails', $s), 'placesSearch' => maps_on('placesSearch', $s), 'pinMap' => maps_on('pinMap', $s), 'eventMap' => maps_on('eventMap', $s),
+            'discoveryMap' => maps_on('discoveryMap', $s), 'browserKey' => null, 'mapId' => null, 'tiles' => $t ? '/' . $t['file'] : null, 'bounds' => $t['bounds'] ?? null, 'maxZoom' => $t['maxZoom'] ?? null];
+    }
     // Maps are drawn only while the wider security policy is in place (maps.on);
     // without it the browser would block Google and show an empty box.
     $ready = maps_csp_ready();
     $browser = $ready && maps_csp_wanted($s) ? maps_key('browserKey') : '';
-    return ['venueDetails' => maps_on('venueDetails', $s), 'placesSearch' => maps_on('placesSearch', $s), 'pinMap' => $ready && maps_on('pinMap', $s), 'eventMap' => $ready && maps_on('eventMap', $s),
+    return ['provider' => 'google', 'venueDetails' => maps_on('venueDetails', $s), 'placesSearch' => maps_on('placesSearch', $s), 'pinMap' => $ready && maps_on('pinMap', $s), 'eventMap' => $ready && maps_on('eventMap', $s),
         'discoveryMap' => $ready && maps_on('discoveryMap', $s), 'browserKey' => $browser !== '' ? $browser : null, 'mapId' => $browser !== '' ? (maps_map_id() ?: null) : null];
 }
 function maps_admin_view(): array
 {
     $s = maps_settings();
     $ready = [];
-    foreach (MAPS_FEATURES as $f => $label) $ready[$f] = ['label' => $label, 'on' => !empty($s['features'][$f]), 'works' => maps_on($f, $s), 'needs' => MAPS_NEEDS[$f] ?? null];
-    return ['settings' => $s, 'features' => $ready, 'keys' => ['browserKey' => maps_key('browserKey') !== '', 'serverKey' => maps_key('serverKey') !== '', 'mapId' => maps_map_id() !== ''],
+    $own = maps_own($s);
+    foreach (MAPS_FEATURES as $f => $label) $ready[$f] = ['label' => $own ? (MAPS_FEATURES_OWN[$f] ?? $label) : $label, 'on' => !empty($s['features'][$f]), 'works' => maps_on($f, $s), 'needs' => ($own ? MAPS_NEEDS_OWN : MAPS_NEEDS)[$f] ?? null];
+    return ['settings' => ['provider' => $own ? 'own' : 'google', 'tilesFile' => maps_tiles_rel($s)] + $s, 'features' => $ready,
+        'own' => ['tiles' => maps_tiles_info($s), 'tilesFile' => maps_tiles_rel($s), 'places' => maps_places_meta()], 'keys' => ['browserKey' => maps_key('browserKey') !== '', 'serverKey' => maps_key('serverKey') !== '', 'mapId' => maps_map_id() !== ''],
         'csp' => ['wanted' => maps_csp_wanted($s), 'flag' => is_file(maps_csp_file())], 'usage' => maps_usage(), 'apis' => MAPS_APIS,
         'events' => ['withPin' => (int) val('SELECT count(*) FROM events WHERE lat IS NOT NULL'), 'online' => (int) val("SELECT count(*) FROM events WHERE location_mode = 'online'"), 'secret' => (int) val("SELECT count(*) FROM events WHERE location_mode = 'hidden'"),
             'savedVenues' => (int) val('SELECT count(*) FROM organiser_venues')]];
