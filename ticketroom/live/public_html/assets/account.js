@@ -174,7 +174,7 @@ async function releaseTicket(t) {
 function refundAskDialog(t) {
   const d = dialog("Ask for a refund", html`<form class="stack">
     ${t.refund_policy ? html`<div class="callout small"><strong>This event's refund policy</strong><p class="mb-0">${t.refund_policy}</p></div>` : ""}
-    <p class="small mb-0">You're asking for the ticket price back: ${moneyExact(t.price_cents)}, or less if you used a discount. The booking fee is not refunded.</p>
+    <p class="small mb-0">You're asking for the ticket price back: ${moneyExact(t.price_cents)}, or less if you used a discount. The service fee is not refunded.</p>
     <p class="small mb-0">While we look at it, the ticket is on hold: it can't be scanned, passed on or sold. If the refund is turned down, it works again. We email you the answer.</p>
     <div class="field"><label for="rq-note">Anything we should know? (optional)</label><textarea id="rq-note" name="note" rows="3" maxlength="300"></textarea></div>
     <div class="row end"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-dark">Send request</button></div></form>`);

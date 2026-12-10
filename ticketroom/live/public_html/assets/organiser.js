@@ -363,7 +363,8 @@ async function overviewTab(el, d) {
       <div class="kpi"><div class="k">Tickets sold</div><div class="v">${t.ticketsSold}</div><div class="s">of ${t.capacity} capacity</div><div class="meter amber mt"><i data-pct="${(t.ticketsSold / t.capacity) * 100}"></i></div></div>
       <div class="kpi"><div class="k">Ticket revenue</div><div class="v">${moneyExact(t.ticket_revenue_cents)}</div><div class="s">${t.orders} order${t.orders === 1 ? "" : "s"}${t.refunded_cents ? ` · refunds ${moneyExact(t.refunded_cents)}` : ""}</div></div>
       <div class="kpi"><div class="k">Checked in</div><div class="v">${a.checkins.admitted}</div><div class="s">${checkPct}% of ${a.checkins.issued} issued</div></div>
-      <div class="kpi"><div class="k">Owed to you</div><div class="v">${moneyExact(t.payableCents)}</div><div class="s">${t.abandoned} abandoned checkouts</div></div></div>
+      <div class="kpi"><div class="k">Owed to you</div><div class="v">${moneyExact(t.payableCents)}</div><div class="s">for this event, before payouts</div></div></div>
+    ${moneySplit(a.split)}
     <details class="card mt"><summary><strong>Event operations</strong><span class="small muted"> · staff, tills, inventory and open issues</span></summary>
       <div class="grid-2 mt">
         <div class="stack"><h3 class="mb-0">People and equipment</h3>
@@ -1601,12 +1602,37 @@ async function refunds() {
   $$("[data-dec]").forEach((b) => b.addEventListener("click", async () => { try { await post(`${base()}/refunds/${b.dataset.dec}/decide`, { approve: !!b.dataset.ok }); toast("Done.", "good"); refunds(); } catch (err) { toast(err.message, "bad"); } }));
 }
 
+// Where an event's money goes: what buyers paid, TicketRoom's fees and
+// commission, refunds, and what is owed to the organiser. The lines add up
+// to "Owed to you" (the same figure as Finance and payouts).
+function moneySplit(s) {
+  if (!s || (!s.buyersPaidCents && !s.owedCents && !s.refundsCents)) return "";
+  const r = s.rate || {};
+  const rate = [r.commissionBps ? `${Number((r.commissionBps / 100).toFixed(2))}% of your sales` : "", r.commissionFixedCents ? `${moneyExact(r.commissionFixedCents)} per paid ticket` : ""].filter(Boolean).join(" plus ");
+  const fee = [r.serviceFeeCents ? `${moneyExact(r.serviceFeeCents)}` : "", r.serviceFeeBps ? `${Number((r.serviceFeeBps / 100).toFixed(2))}%` : ""].filter(Boolean).join(" plus ");
+  const line = (label, cents, note, cls = "") => html`<tr class="${cls}"><td>${label}${note ? html`<div class="tiny muted">${note}</div>` : ""}</td><td class="num">${moneyExact(cents)}</td></tr>`;
+  return html`<section class="card mt money-split" aria-labelledby="split-h"><h2 id="split-h" class="mb-0">Where the money goes</h2>
+    <p class="small muted">Real sales only. Test sales are not counted.</p>
+    <div class="table-wrap"><table><tbody>
+      ${line("Buyers paid", s.buyersPaidCents, "Tickets and extras, after discounts, plus the service fee")}
+      ${s.serviceFeesCents ? line("Less: service fee (to TicketRoom)", -s.serviceFeesCents, `Added at checkout and paid by buyers${fee ? `: ${fee} per paid ticket` : ""}. Not part of your sales.`) : ""}
+      ${line("Your sales", s.salesCents, "Tickets and extras, after discounts", "strong-row")}
+      ${s.commissionCents ? line("Less: TicketRoom commission", -s.commissionCents, rate) : ""}
+      ${s.serviceFeesCoveredCents ? line("Less: service fee you cover", -s.serviceFeesCoveredCents, `You chose to cover it, so buyers did not pay it${fee ? ` (${fee} per paid ticket)` : ""}.`) : ""}
+      ${line("Your share of sales", s.earnedCents, "", "strong-row")}
+      ${s.refundsCents ? line("Less: refunds", -s.refundsCents, "Ticket money returned to buyers. The commission on refunded tickets comes back to you.") : ""}
+      ${s.otherCents ? line("Door, desk and other", s.otherCents, "Door and desk money you already hold, and any other adjustments") : ""}
+      ${line("Owed to you for this event", s.owedCents, "Before payouts. Payouts are made under Finance and payouts.", "total-row")}
+    </tbody></table></div>
+    <p class="small muted mb-0">TicketRoom keeps ${moneyExact(s.ticketRoomCents)} from this event: the service fee and its commission${s.refundedToBuyersCents ? ", after refunds" : ""}.${s.refundedToBuyersCents ? ` Buyers were refunded ${moneyExact(s.refundedToBuyersCents)} in total.` : ""}</p></section>`;
+}
+
 // ---------------- finance ----------------
 async function finance() {
   if (!can("owner", "finance", "manager")) return render(main, html`${head("Finance")}<p class="muted">Your role can't view finance.</p>`);
   const f = await get(`${base()}/finance`);
   render(main, html`${head("Finance & payouts", `Revenue becomes available ${ORG.payoutHoldDays} day${ORG.payoutHoldDays === 1 ? "" : "s"} after each event ends, less refunds in progress.`)}
-    <div class="kpis"><div class="kpi"><div class="k">Total owed to you</div><div class="v">${moneyExact(f.totalCents)}</div><div class="s">ticket revenue less refunds & payouts${f.promoteFromBalanceCents ? ` and ${moneyExact(f.promoteFromBalanceCents)} for Promote` : ""}</div></div>
+    <div class="kpis"><div class="kpi"><div class="k">Total owed to you</div><div class="v">${moneyExact(f.totalCents)}</div><div class="s">your sales less TicketRoom's commission, refunds & payouts${f.promoteFromBalanceCents ? ` and ${moneyExact(f.promoteFromBalanceCents)} for Promote` : ""}</div></div>
       <div class="kpi"><div class="k">Available now</div><div class="v">${moneyExact(f.availableCents)}</div><div class="s">can be paid out</div></div>
       <div class="kpi"><div class="k">Payouts in progress</div><div class="v">${moneyExact(f.inFlightCents)}</div><div class="s">awaiting approval / transfer</div></div>
       <div class="kpi"><div class="k">Refunds pending</div><div class="v">${moneyExact(f.pendingRefundsCents)}</div><div class="s">held back from payouts</div></div></div>

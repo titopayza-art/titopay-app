@@ -411,7 +411,7 @@ async function crawl(F, sessions) {
     assert(!steps.some((s) => /^Pay$/.test(s.trim())), `steps: ${steps.join(" / ")}`);
     await p.locator("button", { hasText: "+" }).first().click();
     const cart = await p.locator(".tix-cart").innerText();
-    assert(!/Booking fee/.test(cart) && /Free/.test(cart), cart.replace(/\s+/g, " "));
+    assert(!/Booking fee|Service fee/.test(cart) && /Free/.test(cart), cart.replace(/\s+/g, " "));
     await p.locator("button:visible", { hasText: /^Continue/ }).first().click();
     await p.locator("#pay").waitFor();
     const box = await p.locator("#box").innerText();

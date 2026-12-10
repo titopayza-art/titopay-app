@@ -144,11 +144,51 @@ function org_event_analytics(array $event): array
         'openRefunds' => (int) val("SELECT count(*) FROM refunds WHERE event_id = ? AND status IN ('requested','processing','manual_pending')", [$id]),
         'ticketsRemaining' => max(0, (int) $event['capacity'] - (int) val('SELECT COALESCE(SUM((quantity_sold + quantity_held) * admits),0) FROM ticket_types WHERE event_id = ?', [$id])),
     ];
+    $split = org_event_split($event);
     return [
-        'totals' => $tr + ['ticketsSold' => $sold, 'capacity' => (int) $event['capacity'], 'payableCents' => 0, 'isFree' => (bool) $event['is_free']],
+        'totals' => $tr + ['ticketsSold' => $sold, 'capacity' => (int) $event['capacity'], 'payableCents' => $split['owedCents'], 'isFree' => (bool) $event['is_free']],
+        'split' => $split,
         'daily' => $daily, 'byType' => $byType, 'checkins' => ['admitted' => (int) $checkins['admitted'], 'issued' => (int) $checkins['issued']],
         'checkinsByHour' => $byHour, 'trackingLinks' => $links, 'promoCodes' => $promos, 'operations' => $operations,
     ] + cashless_event_analytics($event);
+}
+
+// Where an event's money goes (real money only; test sales are left out, as
+// on Finance and payouts). Sales figures come from the orders; what the
+// organiser is owed comes from the books (the same figure as Finance and
+// payouts), and "Door, desk and other" is the difference, so the lines
+// always add up to it.
+function org_event_split(array $event): array
+{
+    $orgId = $event['organiser_id'];
+    $s = array_map('intval', row("SELECT COALESCE(SUM(total_cents),0) AS paid, COALESCE(SUM(fee_cents),0) AS fees, COALESCE(SUM(subtotal_cents - discount_cents),0) AS sales,
+                                         COALESCE(SUM(organiser_fee_cents),0) AS commission, COALESCE(SUM(organiser_service_fee_cents),0) AS covered,
+                                         COALESCE(SUM((SELECT COALESCE(SUM(oi.quantity),0) FROM order_items oi WHERE oi.order_id = orders.id AND oi.unit_price_cents > 0)),0) AS paid_tickets
+                                    FROM orders WHERE event_id = ? AND status IN " . ORG_PAID . " AND test = 0 AND resale_listing_id IS NULL", [$event['id']]));
+    $acct = "organiser:$orgId:event:{$event['id']}";
+    $refunds = (int) val("SELECT COALESCE(SUM(le.amount_cents),0) FROM ledger_entries le JOIN ledger_journals lj ON lj.id = le.journal_id WHERE le.account = ? AND lj.kind = 'refund'", [$acct]);
+    $held = 0;
+    foreach (['desk_cash', 'desk_card', 'door_cash', 'door_card'] as $k) $held += ledger_balance("$acct:$k");
+    $owed = -ledger_balance($acct) - $held;
+    // Everything given back to buyers (ticket money and any service fee refunded).
+    $returned = (int) val("SELECT COALESCE(SUM(r.amount_cents + r.fee_refund_cents),0) FROM refunds r JOIN orders o ON o.id = r.order_id
+                            WHERE o.event_id = ? AND o.test = 0 AND o.resale_listing_id IS NULL AND r.status = 'completed' AND COALESCE(r.note, '') NOT LIKE 'system:overpayment:%'", [$event['id']]);
+    $earned = $s['sales'] - $s['commission'] - $s['covered'];
+    $org = row('SELECT commission_bps FROM organisers WHERE id = ?', [$orgId]);
+    $fees = settings_all()['fees'] ?? [];
+    $bps = $org['commission_bps'] === null ? (int) ($fees['organiserCommissionBps'] ?? 500) : (int) $org['commission_bps'];
+    return [
+        'buyersPaidCents' => $s['paid'], 'serviceFeesCents' => $s['fees'], 'salesCents' => $s['sales'],
+        'commissionCents' => $s['commission'],
+        'serviceFeesCoveredCents' => $s['covered'], 'earnedCents' => $earned, 'refundsCents' => $refunds,
+        'otherCents' => $owed - ($earned - $refunds), 'owedCents' => $owed, 'paidTickets' => $s['paid_tickets'],
+        // TicketRoom's share after refunds: what it gave back is the part of
+        // the refunds the organiser did not.
+        'refundedToBuyersCents' => $returned,
+        'ticketRoomCents' => $s['fees'] + $s['commission'] + $s['covered'] - max(0, $returned - $refunds),
+        'rate' => ['commissionBps' => $bps, 'commissionFixedCents' => (int) ($fees['organiserCommissionFixedCents'] ?? 250), 'serviceFeeCents' => (int) ($fees['ticketFeeFixedCents'] ?? 1000), 'serviceFeeBps' => (int) ($fees['ticketFeeBps'] ?? 0),
+            'serviceFeePayer' => ($event['service_fee_payer'] ?? 'customer') === 'organiser' ? 'organiser' : 'customer'],
+    ];
 }
 
 // ============================================================== events

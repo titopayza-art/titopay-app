@@ -355,6 +355,9 @@ dialog[open] .dialog-body { flex: 1 1 auto; }
 .legal-line .country-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .legal-line .country-btn:hover { border-color: rgba(242,169,59,.6); color: #fff; }
 .country-chevron { color: #8799B7; line-height: 1; }
+.money-split .strong-row td { font-weight: 700; }
+.money-split td .tiny { font-weight: 400; }
+.money-split .total-row td { font-weight: 800; border-top: 2px solid var(--line); }
 .legal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 520px) { .legal-actions .theme-word { display: none; } }
 .side-foot .side-theme { display: flex; align-items: center; gap: 8px; }

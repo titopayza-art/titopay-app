@@ -424,7 +424,7 @@ function tpl_text(string $name, array $a): array
             $o = $a['order']; $e = $a['event'];
             return ['subject' => "We've got your refund request for {$e['title']} ({$a['reference']})",
                 'body' => $hi . "You've asked for a refund of " . format_zar((int) $a['amountCents']) . " for a ticket in order {$o['reference']} ({$e['title']}). Your request number is {$a['reference']}.\n\n"
-                    . "TicketRoom checks it against the event's refund policy and emails you the answer. The booking fee is not refunded.\n\n"
+                    . "TicketRoom checks it against the event's refund policy and emails you the answer. The service fee is not refunded.\n\n"
                     . "While we look at it, the ticket is on hold: it can't be scanned, passed on or sold. If the refund is turned down, the ticket works again.\n\n"
                     . "Track it: $B/account#/refunds" . FOOTER];
         case 'refundDeclined':

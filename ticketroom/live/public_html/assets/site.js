@@ -733,7 +733,7 @@ async function eventPage(slug, opts = {}) {
           ${extras.filter((x) => xqty[x.id] > 0).map((x) => html`<div class="line"><span>${xqty[x.id]} × ${x.name}</span><span>${moneyExact(x.priceCents * xqty[x.id])}</span></div>`)}</div>` : html`<p class="muted small">Your cart is empty.</p>`}
         <div class="totals"><div class="line"><span>${count} ticket${count === 1 ? "" : "s"}</span><span>${moneyExact(sub)}</span></div>
           ${xcount ? html`<div class="line"><span>${xcount} extra${xcount === 1 ? "" : "s"}</span><span>${moneyExact(xsub)}</span></div>` : ""}
-          ${e.is_free && !fee ? "" : html`<div class="line"><span>Booking fee</span><span>${moneyExact(fee)}</span></div>`}
+          ${e.is_free && !fee ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(fee)}</span></div>`}
           <div class="line total"><span>Total</span><span>${e.is_free && !sub && !fee && !xsub ? "Free" : moneyExact(sub + fee + xsub)}</span></div></div>
         ${!cfg.cardPaymentsEnabled && sub + xsub > 0 ? html`<p class="callout warn mt">Paid tickets go on sale soon. Free tickets are available now.</p>` : ""}
         <button class="btn btn-primary btn-block mt" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button>
