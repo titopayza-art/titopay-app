@@ -90,7 +90,8 @@ for ($e = 0; $e < $E; $e++) {
 }
 flush_all();
 
-// Bookings: one line of 1 to 9 tickets (5 on average), 95% paid, 5% refunded.
+// Bookings: one line of 1 to 9 tickets (5 on average), 95% paid, 5% refunded,
+// paid 30 seconds after they were made (the reports count sales by paid_at).
 $sold = [];
 $tk = 0;
 for ($i = 0; $i < $N; $i++) {
@@ -101,14 +102,18 @@ for ($i = 0; $i < $N; $i++) {
     $q = 1 + ($i * 31 + 7) % (2 * $per - 1);
     $user = $i % max(1, intdiv($N, 200)) === 0 ? $seedCust : $id(1, ($i * 104729) % $U);
     $evStart = evstart($e, $now);
-    $ts = min($now - 60, $evStart - 3600 - (($i * 7) % (60 * 86400)));
+    // Bought up to 60 days before the event (spread evenly at any size); for
+    // events still ahead, up to 60 days before now.
+    $ago = ($i * 7919) % (60 * 86400);
+    $ts = $evStart - 3600 - $ago;
+    if ($ts > $now - 60) $ts = $now - 60 - $ago;
     $refunded = $i % 20 === 19;
     $fee = intdiv($price * 5, 100);
     $sub = $price * $q;
     $oid = $id(5, $i);
     put('orders', ['id' => $oid, 'reference' => 'TS' . $b36($i, 7), 'event_id' => $id(3, $e), 'user_id' => $user, 'status' => $refunded ? 'refunded' : 'paid',
         'buyer_name' => 'Synthetic Buyer', 'buyer_email' => "buyer$i@capacity.test", 'subtotal_cents' => $sub, 'fee_cents' => $fee * $q, 'total_cents' => $sub + $fee * $q,
-        'refunded_cents' => $refunded ? $sub + $fee * $q : 0, 'idempotency_key' => "syn-$i", 'expires_at' => $iso($ts + 900), 'created_at' => $iso($ts), 'updated_at' => $iso($ts)]);
+        'refunded_cents' => $refunded ? $sub + $fee * $q : 0, 'idempotency_key' => "syn-$i", 'expires_at' => $iso($ts + 900), 'paid_at' => $iso($ts + 30), 'created_at' => $iso($ts), 'updated_at' => $iso($ts)]);
     put('order_items', ['id' => $id(6, $i), 'order_id' => $oid, 'ticket_type_id' => $tt, 'quantity' => $q, 'unit_price_cents' => $price, 'unit_fee_cents' => $fee]);
     for ($k = 0; $k < $q; $k++, $tk++) {
         $used = !$refunded && $e > 0 && $e % 2 === 0 && $tk % 5 !== 0;

@@ -8,6 +8,10 @@
 //   browse    many visitors loading the event list and an event page
 //   rush      many different buyers booking a free event at once
 //   oversell  more buyers than tickets: exactly the tickets on sale are issued
+//
+// By default each visitor asks again as soon as it has an answer (the hardest
+// case). TR_THINK=<ms> makes each one pause about that long between page
+// views, as people do; TR_SECONDS sets how long the browse runs (default 20).
 const crypto = require("crypto");
 const { sql } = require("./lib");
 
@@ -36,16 +40,21 @@ class Visitor {
 }
 
 // Runs `task` with `conc` visitors for `seconds` (or until `total` tasks); returns stats.
-async function run(name, conc, { seconds = 0, total = 0 }, task) {
+const THINK = Number(process.env.TR_THINK || 0);
+const pause = () => new Promise((r) => setTimeout(r, THINK * (0.5 + Math.random())));
+async function run(name, conc, { seconds = 0, total = 0, think = 0 }, task) {
   const lat = []; const codes = {}; let done = 0; let started = 0;
   const end = Date.now() + seconds * 1000;
   const t0 = performance.now();
   await Promise.all(Array.from({ length: conc }, async () => {
+    // With pauses, visitors arrive spread out rather than all in the first second.
+    if (think) await new Promise((r) => setTimeout(r, Math.random() * THINK));
     while ((seconds && Date.now() < end) || (total && started < total)) {
       started++;
       try { const r = await task(); for (const x of [].concat(r)) { lat.push(x.ms); codes[x.status] = (codes[x.status] || 0) + 1; } }
       catch (e) { codes.error = (codes.error || 0) + 1; }
       done++;
+      if (think && Date.now() < end) await pause();
     }
   }));
   const secs = (performance.now() - t0) / 1000;
@@ -80,7 +89,7 @@ async function book(ev, ttId) {
   const results = [];
   if (MODE === "browse" || MODE === "all") {
     for (const c of LEVELS("TR_BROWSE", [50, 200])) {
-      results.push(await run(`browse x${c}`, c, { seconds: 20 }, async () => {
+      results.push(await run(`browse x${c}${THINK ? ` pausing ${THINK / 1000}s` : ""}`, c, { seconds: Number(process.env.TR_SECONDS || 20), think: THINK }, async () => {
         const v = new Visitor();
         return [await v.call("GET", "/api/public/events"), await v.call("GET", `/api/public/events/${ev.slug}`)];
       }));
