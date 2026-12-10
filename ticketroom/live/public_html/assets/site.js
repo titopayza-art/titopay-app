@@ -989,7 +989,7 @@ async function orderPage(ref) {
     const pdfUrl = `/api/public/orders/${encodeURIComponent(o.reference)}/tickets.pdf${q}`;
     const showTickets = paid && (guest || k) && tickets.length > 0;
     render(main, html`<div class="wrap section stack-lg"><div class="card pad-lg stack" aria-live="polite">
-      <div class="row between"><span class="muted small">Order ${o.reference}</span><span class="row">${o.test ? html`<span class="badge warn">Test</span>` : ""}${free && paid ? html`<span class="badge good" data-status="booked">Booked</span>` : badge(o.status)}</span></div>
+      <div class="row between"><span class="muted small">Order ${o.reference}</span><span class="row">${o.test ? html`<span class="badge warn">Test</span>` : ""}${free && paid ? html`<span class="badge good tick" data-status="booked">Booked</span>` : o.status === "paid" ? html`<span class="badge good tick" data-status="paid">Paid</span>` : badge(o.status)}</span></div>
       ${o.testEvent ? html`<p class="tk-test" role="note" data-test-event>TEST EVENT · made by TicketRoom to try bookings and the gate, not a real event</p>` : ""}
       ${o.test ? html`<p class="callout warn mb-0"><strong>Test order.</strong> This was paid while TicketRoom payments were in test mode. No real money moved, and these tickets will not open the gate.</p>` : ""}
       ${paid && ticketsHidden ? html`<h1>Booking confirmed</h1><p>${ticketCount} ticket${ticketCount === 1 ? " is" : "s are"} booked for <strong>${o.event.title}</strong> and sent to the email address on the order. To see them, open the link in that confirmation email, or sign in with that email address.</p>`
