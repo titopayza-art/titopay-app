@@ -62,7 +62,7 @@ function cop_blocked(?array $s = null): ?string
     if (empty($s['enabled'])) return 'off';
     if (!empty($s['stopped'])) return 'stopped';
     if (!empty(ai_settings()['stopped'])) return 'ai_stopped';
-    if (ai_key() === '') return 'no_key';
+    if (ai_key() === '' && !aigw_active('copilot')) return 'no_key';
     $u = cop_use();
     if ($u['day']['requests'] >= (int) $s['requestsPerDay']) return 'daily_requests';
     if ($u['day']['costMc'] + $u['day']['heldMc'] >= (int) $s['dailyRandCents'] * 1000) return 'daily_budget';
@@ -75,7 +75,7 @@ function cop_periods(): array { $d = an_day(); return ['cd' . $d, 'cm' . substr(
 function cop_cost_mc(string $model, int $in, int $out): int
 {
     $ai = ai_settings();
-    $p = AI_MODEL_PRICES[$model] ?? ['in' => (int) $ai['inputCentsPerMillion'], 'out' => (int) $ai['outputCentsPerMillion']];
+    $p = AI_MODEL_PRICES[$model] ?? aigw_model_price($model) ?? ['in' => (int) $ai['inputCentsPerMillion'], 'out' => (int) $ai['outputCentsPerMillion']];
     return (int) ceil(($in * $p['in'] + $out * $p['out']) * (int) $ai['randPerDollarCents'] / 100000);
 }
 function cop_ledger_rows(string $d, string $m): void
@@ -1216,6 +1216,27 @@ function cop_answer(array $u, array $conv, string $text, array $files, bool $adv
         $upto = mb_strlen($reply) - 30;
         if ($upto > $sent) { $onText(mb_substr($reply, $sent, $upto - $sent)); $sent = $upto; }
     } : null;
+    $gw = null;
+    if (aigw_active('copilot')) {
+        // The AI gateway (lib/aigw.php) picks the provider. The conversation goes as
+        // plain text and files; functions run here exactly as below.
+        $snap = ['blocks' => $ctx['blocks'], 'refs' => $ctx['refs'], 'used' => $ctx['used'], 'diag' => $ctx['diag']];
+        $msgs = [];
+        foreach ($contents as $c) {
+            $t = ''; $fl = [];
+            foreach ($c['parts'] as $pt) { if (isset($pt['text'])) $t .= ($t === '' ? '' : "\n") . $pt['text']; elseif (isset($pt['inlineData'])) $fl[] = ['mime' => $pt['inlineData']['mimeType'], 'data' => $pt['inlineData']['data'], 'name' => 'attachment']; }
+            $msgs[] = ['role' => $c['role'] === 'model' ? 'assistant' : 'user', 'text' => $t, 'files' => $fl];
+        }
+        try {
+            $g = aigw_run('copilot', ['system' => $system, 'messages' => $msgs, 'tools' => array_map(fn($d) => ['name' => $d['name'], 'description' => $d['description'], 'parameters' => $d['parameters'] ?? null], cop_declarations($tools)),
+                'maxTokens' => (int) $s['maxOutputTokens'], 'timeout' => (int) $s['timeoutSeconds'], 'maxRounds' => 8, 'maxCalls' => (int) $s['maxToolCalls'], 'personal' => true,
+                'effect' => fn(string $n) => str_starts_with($n, 'propose_'), 'meter' => fn(string $m) => cop_meter($m), 'gemini' => $gen,
+                'onMove' => function () use (&$ctx, $snap, &$reply, &$sent) { foreach ($snap as $k => $v) $ctx[$k] = $v; $reply = ''; $sent = 0; }],
+                function (string $n, array $a) use (&$ctx) { return cop_run_tool($n, $a, $ctx); }, $relay);
+            if (!$relay) $reply = $g['text'];
+            $model = $g['model']; $rounds = $g['rounds']; $finish = $g['finish']; $tokensIn = $g['tokensIn']; $tokensOut = $g['tokensOut']; $gw = $g['route'] + ['provider' => $g['provider']];
+        } catch (AiError $e) { $err = $e; $gw = $e->info['route'] ?? null; $model = aigw_model((string) ($e->info['provider'] ?? 'gemini')) ?: $model; }
+    } else {
     $GLOBALS['TR_AI_METER'] = cop_meter($model);
     try {
         for ($round = 0; ; $round++) {
@@ -1249,11 +1270,13 @@ function cop_answer(array $u, array $conv, string $text, array $files, bool $adv
         }
     } catch (AiError $e) { $err = $e; }
     finally { unset($GLOBALS['TR_AI_METER']); }
+    }
     $diag = ['model' => $model, 'outcome' => 'answered', 'rounds' => $rounds, 'tools' => $ctx['diag'], 'finish' => $finish, 'latencyMs' => (int) round((microtime(true) - $started) * 1000), 'tokensIn' => $tokensIn, 'tokensOut' => $tokensOut];
+    if ($gw) $diag['gateway'] = $gw;
     $base = ['refs' => $ctx['refs'], 'model' => $model, 'tokensIn' => $tokensIn, 'tokensOut' => $tokensOut, 'costMc' => cop_cost_mc($model, $tokensIn, $tokensOut), 'latencyMs' => $diag['latencyMs']];
     if ($err) {
         $diag['error'] = cop_err_info($err);
-        error_log('[copilot] Gemini ' . $model . ' failed: ' . cop_err_detail($err));
+        error_log('[copilot] ' . ($gw ? AIGW_PROVIDERS[$err->info['provider'] ?? 'gemini'] ?? 'AI' : 'Gemini') . ' ' . $model . ' failed: ' . cop_err_detail($err));
         if (!$ctx['blocks']) cop_fallback($text, $ctx);
         $diag['tools'] = $ctx['diag']; $diag['latencyMs'] = (int) round((microtime(true) - $started) * 1000);
         if (!$ctx['blocks']) { $diag['outcome'] = 'failed'; $err->info['diag'] = $diag; throw $err; }
@@ -1281,11 +1304,19 @@ function cop_ai_error_text(AiError $e, bool $withData = false): string
         'model' => 'Gemini does not know the selected model (AI Copilot, Settings)',
         'blocked' => 'Gemini declined to answer this',
         'no_key' => 'No Gemini API key is saved (Admin portal, Integrations)',
+        // Gateway states (Admin portal, AI providers).
+        'not_ready' => 'Gemini has not passed its checks with the saved key and model (Admin portal, AI providers)',
+        'stopped' => 'Gemini is stopped with the emergency stop (Admin portal, AI providers)',
+        'disabled' => 'Gemini is switched off (Admin portal, AI providers)',
+        'breaker' => 'Gemini is paused after repeated failures and is tried again shortly',
         default => 'Gemini could not answer just now',
     };
-    $d = in_array($e->note, ['budget', 'no_key'], true) ? '' : rtrim(cop_err_detail($e), '.');
+    $pv = (string) ($e->info['provider'] ?? 'gemini');
+    $gwp = $pv !== 'gemini' && isset(AIGW_PROVIDERS[$pv]);
+    if ($gwp) $t = str_replace(['Gemini API key', 'Gemini', '(AI Copilot, Settings)'], [AIGW_PROVIDERS[$pv] . ' API key', AIGW_PROVIDERS[$pv], '(Admin portal, AI providers)'], $t);
+    $d = in_array($e->note, ['budget', 'no_key', 'not_ready', 'stopped', 'disabled', 'breaker'], true) ? '' : rtrim(cop_err_detail($e), '.');
     $t .= ($d !== '' ? ' (' . mb_substr($d, 0, 220) . ')' : '') . '.';
-    return $t . ($withData ? ' Below are the figures straight from the TicketRoom records. Nothing was changed.' : ' Nothing was changed. Try again in a minute; if it keeps happening, an admin can run the live checks under AI Copilot, Settings.');
+    return $t . ($withData ? ' Below are the figures straight from the TicketRoom records. Nothing was changed.' : ' Nothing was changed. Try again in a minute; if it keeps happening, an admin can ' . ($gwp ? 'check ' . AIGW_PROVIDERS[$pv] . ' under AI providers.' : 'run the live checks under AI Copilot, Settings.'));
 }
 
 // ---- briefing and reports -----------------------------------------------------------

@@ -558,6 +558,8 @@ function ai_leaks(string $t): bool
 // nothing was shown yet), the backup model under Gemini settings answers instead.
 function ai_answer(string $question, array $history, array $cfg, array $hours, array $kb, ?callable $onText = null, string $lang = 'auto'): array
 {
+    // With the AI gateway on for the website chat, it picks the provider (lib/aigw.php).
+    if (aigw_active('chat')) return aigw_chat_answer($question, $history, $cfg, $hours, $kb, $onText, $lang);
     $s = $cfg['ai'];
     $models = array_values(array_unique(array_filter([ai_model($s), (string) ($s['backupModel'] ?? '')])));
     $started = microtime(true);

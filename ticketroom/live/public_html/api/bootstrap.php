@@ -43,11 +43,12 @@ require TR_APP . '/lib/languages.php';
 require TR_APP . '/lib/aiguard.php';
 require TR_APP . '/lib/copilot.php';
 require TR_APP . '/lib/copilot_insights.php';
+require TR_APP . '/lib/aigw.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'ops', 'organiser', 'promote', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'ops', 'organiser', 'promote', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";

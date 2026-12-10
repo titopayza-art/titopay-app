@@ -1921,6 +1921,19 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 }
 .cop-set .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cop-set .kpi { padding: 12px; } .cop-set .kpi .v { font-size: 1.25rem; }
+/* AI providers (gateway) */
+.gw-provs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; margin: 16px 0; min-width: 0; align-items: start; }
+.gw-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.gw-keys .this { font-weight: 600; }
+.gw-routes select, .gw-routes input[type=number] { min-width: 0; width: 100%; max-width: 12rem; }
+.gw-routes input[type=number] { max-width: 7rem; }
+.gw-ready { list-style: none; padding: 0; display: grid; gap: 4px; }
+.gw-ready li { display: flex; gap: 6px; align-items: flex-start; }
+.gw-ready li svg { flex: none; margin-top: 3px; }
+.gw-ready li.ok svg { color: var(--good); }
+.gw-ready li.no svg { color: var(--bad); }
+.gw-prov .row.nowrap { flex-wrap: nowrap; }
+.gw-prov .row.nowrap input { flex: 1; min-width: 0; }
 
 /* ---------- night mode ----------
    Appearance is Auto (follows the device), Light or Dark, chosen per device.

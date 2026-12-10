@@ -49,6 +49,9 @@ function setting_defaults(): array
             'requestsPerDay' => 300, 'perAdminHour' => 60, 'dailyRandCents' => 5000, 'monthlyRandCents' => 50000, 'maxInputTokens' => 30000, 'maxOutputTokens' => 2048,
             'maxToolCalls' => 6, 'timeoutSeconds' => 60, 'maxMessages' => 120, 'bulkLimit' => 100, 'highImpactRows' => 10, 'approvalMinutes' => 60, 'maxAttachmentKb' => 2048,
             'retentionDays' => 90, 'lastTest' => null, 'liveCheck' => null],
+        // AI gateway (lib/aigw.php, Admin portal, AI providers): off, and OpenAI and
+        // Claude switched off, until an admin turns them on after passed tests.
+        'aigw' => aigw_defaults(),
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
         // not records and go sooner.
@@ -123,7 +126,7 @@ function setting_clean(string $key, $v): array
             $c['ipMode'] ??= 'auto';
             $keep = ['stopped' => (bool) $cur['stopped'], 'stoppedAt' => $cur['stoppedAt'], 'stoppedBy' => $cur['stoppedBy'], 'lastCheck' => $cur['lastCheck'] ?? null];
             // Gemini turns on only after the connection check passed with this key and model.
-            if ($c['gemini'] && empty($cur['gemini']) && !ai_check_passed($c + $keep))
+            if ($c['gemini'] && empty($cur['gemini']) && !ai_check_passed($c + $keep) && !aigw_route_ready('chat'))
                 throw conflict('Run the connection check first (Gemini settings). Gemini can be turned on once it passes with the saved key and this model.', 'check_needed');
             return $c + $keep;
         case 'aiguard':
@@ -144,7 +147,7 @@ function setting_clean(string $key, $v): array
             // Only the stop buttons change the stop, and only the connection test records a pass.
             $cur = settings_all(true)['copilot'];
             $keep = ['stopped' => (bool) $cur['stopped'], 'stoppedAt' => $cur['stoppedAt'], 'stoppedBy' => $cur['stoppedBy'], 'lastTest' => $cur['lastTest'] ?? null];
-            if ($c['enabled'] && empty($cur['enabled']) && !cop_test_passed($c + $keep))
+            if ($c['enabled'] && empty($cur['enabled']) && !cop_test_passed($c + $keep) && !aigw_route_ready('copilot'))
                 throw conflict('Run Test connection first. The AI Copilot can be switched on once the test passes with the saved key and this model.', 'test_needed');
             return $c + $keep;
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
@@ -302,6 +305,8 @@ function assistant_ai_engine(?array $cfg = null): ?string
     $cfg ??= settings_all();
     if (empty($cfg['chatbot']['enabled']) || !empty($cfg['ai']['stopped'])) return null;
     if (ai_blocked($cfg['ai']) === null) return 'gemini';
+    // The AI gateway answers for the website chat when it is on for it (any provider).
+    if (aigw_active('chat') && aigw_chat_blocked($cfg['ai']) === null) return 'gemini';
     if ($cfg['chatbot']['aiEnabled'] && cfg('anthropicApiKey') && aig_budget_open()
         && (int) val("SELECT count(*) FROM chat_messages WHERE source = 'ai' AND created_at > ?", [iso_in(-86400)]) < (int) cfg('chatbotDailyLimit', 300)) return 'claude';
     return null;
