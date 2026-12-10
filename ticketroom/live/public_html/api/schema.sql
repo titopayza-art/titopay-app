@@ -271,6 +271,15 @@ CREATE TABLE events (
   service_fee_payer         TEXT NOT NULL DEFAULT 'customer' CHECK (service_fee_payer IN ('customer','organiser')),
   prohibited_items          TEXT,
   ticket_groups             TEXT,
+  -- Upgrade 69: where the event is (lib/maps.php). venue, online or hidden (a
+  -- secret venue told to ticket holders at reveal_at); the pin; notes for guests.
+  location_mode             TEXT NOT NULL DEFAULT 'venue',
+  lat                       REAL,
+  lng                       REAL,
+  place_id                  TEXT,
+  location_info             TEXT,
+  secret_location           TEXT,
+  reveal_at                 TEXT,
   -- Upgrade 52: a test event (Admin portal, Test event). Never listed, left
   -- out of reports, and the only kind of event that can be deleted.
   is_test                   INTEGER NOT NULL DEFAULT 0,
@@ -1781,3 +1790,9 @@ CREATE TABLE proposals ( id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, company 
 CREATE INDEX proposals_status_idx ON proposals (status, updated_at);
 CREATE INDEX proposals_email_idx ON proposals (email);
 CREATE TABLE proposal_optouts ( email_hash TEXT PRIMARY KEY, proposal_id TEXT, created_at TEXT NOT NULL );
+-- Google Maps (upgrade 70): an organiser's saved venues, and the calls this
+-- server made to Google per day, so spending can be capped.
+CREATE TABLE organiser_venues ( id TEXT PRIMARY KEY, organiser_id TEXT NOT NULL REFERENCES organisers(id), name TEXT NOT NULL, address TEXT, city TEXT NOT NULL, province TEXT, place_id TEXT, lat REAL, lng REAL, details_json TEXT, created_by TEXT REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL );
+CREATE INDEX organiser_venues_org_idx ON organiser_venues (organiser_id, name);
+CREATE TABLE maps_usage ( day TEXT NOT NULL, api TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, cost_mc INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, api) );
+CREATE INDEX events_location_idx ON events (location_mode, reveal_at);

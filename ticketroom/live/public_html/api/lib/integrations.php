@@ -119,6 +119,11 @@ const INTEGRATION_FIELDS = [
     ],
     // AI gateway providers (lib/aigw.php). One key per environment: a server uses
     // only the key for its own environment (config.php 'environment', normally production).
+    'maps' => [
+        'browserKey' => ['label' => 'Browser key', 'secret' => true, 'max' => 120, 'hint' => 'Google Cloud, APIs and services, Credentials. Browsers receive this key to draw maps, so restrict it there to this site\'s addresses (HTTP referrers) and to the Maps JavaScript API and Maps Embed API.'],
+        'serverKey' => ['label' => 'Server key', 'secret' => true, 'max' => 120, 'hint' => 'A second key for venue search and addresses, used only by this server. Restrict it to the Places API (New) and the Geocoding API, and to this server\'s IP address where your host allows.'],
+        'mapId' => ['label' => 'Map ID (optional)', 'max' => 64, 'hint' => 'Google Cloud, Map management. Only needed for the newer map pins; leave blank otherwise.'],
+    ],
     'openai' => [
         'apiKeyProduction' => ['label' => 'OpenAI API key (production)', 'secret' => true, 'max' => 300, 'hint' => 'From the OpenAI platform site, under API keys. Kept encrypted and only ever sent from this server to OpenAI. Turn OpenAI on under AI providers.'],
         'apiKeyStaging' => ['label' => 'OpenAI API key (staging)', 'secret' => true, 'max' => 300, 'hint' => 'Used only by a server whose environment is staging.'],

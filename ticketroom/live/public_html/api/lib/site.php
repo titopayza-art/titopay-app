@@ -52,6 +52,8 @@ function setting_defaults(): array
         // AI gateway (lib/aigw.php, Admin portal, AI providers): off, and OpenAI and
         // Claude switched off, until an admin turns them on after passed tests.
         'aigw' => aigw_defaults(),
+        // Google Maps (lib/maps.php, Admin portal, Maps): off, every part off.
+        'maps' => maps_defaults(),
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
         // not records and go sooner.

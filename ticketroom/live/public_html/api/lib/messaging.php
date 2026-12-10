@@ -385,7 +385,8 @@ function tpl_text(string $name, array $a): array
                 'subject' => ($test ? '[TEST] ' : '') . ($free ? 'Your free ' . ($n === 1 ? 'ticket' : 'tickets') . " for {$e['title']}" : "Your tickets for {$e['title']} ({$o['reference']})"),
                 'body' => $hi . ($test ? "This is a TEST order, paid while TicketRoom payments were in test mode. No real money moved and these tickets will not get you in.\n\n" : '') . ($free ? "You're booked for {$e['title']}. Your " . plural($n, 'free ticket') . " $isAre waiting in your TicketRoom account."
                                        : 'Thanks for your order. Your ' . plural($n, 'ticket') . " for {$e['title']} $isAre ready.")
-                    . "\n\n" . place($e) . "\n" . when_str($e['starts_at']) . "\nOrder {$o['reference']}" . ($free ? '' : ' · ' . format_zar((int) $o['total_cents']))
+                    . "\n\n" . place(maps_holder_event($e)) . "\n" . when_str($e['starts_at']) . "\nOrder {$o['reference']}" . ($free ? '' : ' · ' . format_zar((int) $o['total_cents']))
+                    . maps_message_lines($e)
                     . (!empty($a['seats']) ? "\n\nYour " . (count($a['seats']) === 1 ? 'seat' : 'seats') . ":\n" . implode("\n", $a['seats']) : '')
                     . (!empty($a['addons']) ? "\n\nExtras: " . implode(', ', $a['addons']) . ". Show any ticket from this order to collect them at the event." : '')
                     . (!empty($a['doorTender']) ? "\nPaid at the venue by " . str_replace('_', ' ', $a['doorTender']['method']) . "\nReceipt {$a['doorTender']['receipt_reference']}" : '')
@@ -404,7 +405,7 @@ function tpl_text(string $name, array $a): array
             return [
                 'subject' => $soon ? "{$e['title']} starts at " . time_str($e['starts_at']) : "{$e['title']} is tomorrow",
                 'body' => $hi . ($soon ? "{$e['title']} starts at " . time_str($e['starts_at']) . ' today.' : "{$e['title']} is tomorrow.") . ' You have ' . plural($n, 'ticket') . ".\n\n"
-                    . when_str($e['starts_at']) . "\n" . place($e) . "\n\nOpen my tickets: $B/account#/tickets\n\nA few things that help at the gate:\n" . implode("\n", $tips) . "\n\nEnjoy the event." . FOOTER,
+                    . when_str($e['starts_at']) . "\n" . place(maps_holder_event($e)) . maps_message_lines($e) . "\n\nOpen my tickets: $B/account#/tickets\n\nA few things that help at the gate:\n" . implode("\n", $tips) . "\n\nEnjoy the event." . FOOTER,
             ];
         case 'checkoutAbandoned':
             $e = $a['event'];
@@ -580,10 +581,11 @@ function tpl_text(string $name, array $a): array
                 'body' => $hi . ($approved ? "The requested changes to {$a['event']['title']} have been approved and applied to the live event." : "The requested changes to {$a['event']['title']} were not approved, so the live event has not been changed.")
                     . (!empty($a['note']) ? "\n\nAdmin review: {$a['note']}" : '') . "\n\nOpen the event in your organiser portal: $B/organisers#/events/{$a['event']['id']}/details" . FOOTER];
         case 'eventDetailsUpdated':
+            $a['event'] = maps_holder_event($a['event']) + ['_lines' => maps_message_lines($a['event'])];
             return ['subject' => "Updated details for {$a['event']['title']}",
                 'body' => $hi . "The organiser has changed important details for an event you have a ticket for. Your ticket is still valid.\n\n"
                     . "Event: {$a['event']['title']}\nDate and time: " . when_str($a['event']['starts_at']) . (!empty($a['event']['ends_at']) ? ' to ' . when_str($a['event']['ends_at']) : '') . "\nVenue: {$a['event']['venue_name']}, {$a['event']['city']}"
-                    . (!empty($a['event']['address']) ? "\nAddress: {$a['event']['address']}" : '')
+                    . (!empty($a['event']['address']) ? "\nAddress: {$a['event']['address']}" : '') . $a['event']['_lines']
                     . "\n\nCheck the latest information before travelling: {$a['eventUrl']}\nIf the change affects your plans, please use the TicketRoom contact form and include your order reference: $B/contact?topic=tickets" . FOOTER];
         case 'proposal':
             $p = $a['proposal']; $co = $p['company'];
@@ -605,6 +607,11 @@ function tpl_text(string $name, array $a): array
             return ['subject' => $subject,
                 'body' => $hi . "{$p['contact_name']} at $co answered your proposal ({$p['ref']}) and $line"
                     . (!empty($a['note']) ? "\n\nTheir note:\n{$a['note']}" : '') . "\n\nOpen the proposal: {$a['url']}" . FOOTER];
+        case 'venueRevealed':
+            $e = maps_holder_event($a['event']); $n = (int) ($a['ticketCount'] ?? 1);
+            return ['subject' => "The venue for {$e['title']}",
+                'body' => $hi . "Here is the venue for {$e['title']}. You have " . plural($n, 'ticket') . ".\n\n" . place($e) . "\n" . when_str($e['starts_at']) . maps_message_lines($a['event'])
+                    . "\n\nPlease keep the address to people with tickets.\n\nOpen my tickets: $B/account#/tickets" . FOOTER];
         case 'teamInvite':
             return ['subject' => "You've been added to the TicketRoom team",
                 'body' => $hi . "{$a['by']} has added you to the TicketRoom team as {$a['roles']}. " . ($a['url'] ? "Set a password to get started. The link works for 7 days.\n\nSet my password: {$a['url']}\n\n" : "Sign in with your usual TicketRoom password.\n\n") . "After signing in you land in the admin portal. Keep your password to yourself: this account can see customer details." . FOOTER];
@@ -795,6 +802,7 @@ function email_catalog(): array
         ['key' => 'eventDetailsUpdated', 'name' => 'Important event details updated', 'audience' => 'Ticket holder', 'trigger' => 'After admin approves a title, date or venue change for a live event', 'sample' => fn() => tpl('eventDetailsUpdated', ['name' => 'Naledi Dlamini', 'event' => $ev, 'eventUrl' => "$B/events/soweto-sunset-sessions"])],
         ['key' => 'proposal', 'name' => 'Proposal to a company', 'audience' => 'Company', 'trigger' => 'When staff send a proposal from Proposals', 'sample' => fn() => tpl('proposal', ['proposal' => ['company' => 'Soweto Community Arts', 'contact_name' => 'Naledi Dlamini', 'message' => null], 'url' => "$B/proposal?r=PR-SAMPLE&k=sample", 'from' => 'Thuso Tshiloane', 'again' => false])],
         ['key' => 'proposalResponse', 'name' => 'A company answered a proposal', 'audience' => 'Staff', 'trigger' => 'When a company answers a proposal on its page', 'sample' => fn() => tpl('proposalResponse', ['name' => 'Thuso Tshiloane', 'proposal' => ['company' => 'Soweto Community Arts', 'contact_name' => 'Naledi Dlamini', 'email' => 'naledi@example.co.za', 'ref' => 'PR-SAMPLE'], 'answer' => 'interested', 'note' => 'Can we talk on Thursday?', 'url' => "$B/admin#/proposals"])],
+        ['key' => 'venueRevealed', 'name' => 'Secret venue revealed', 'audience' => 'Ticket holder', 'trigger' => 'At the time the organiser chose for a secret venue (Google Maps venue details)', 'sample' => fn() => tpl('venueRevealed', ['name' => 'Lerato Mokoena', 'event' => ['location_mode' => 'hidden', 'reveal_at' => iso_at(time() - 60), 'secret_location' => json_encode(['venueName' => 'The Warehouse', 'address' => '12 Gwigwi Mrwebi St, Newtown', 'city' => 'Johannesburg']), 'location_info' => json_encode(['entrance' => 'Side door on Jeppe Street', 'parking' => 'Secure parking at Mary Fitzgerald Square'])] + $ev, 'ticketCount' => 2])],
         ['key' => 'teamInvite', 'name' => 'Added to the TicketRoom team', 'audience' => 'Staff', 'trigger' => 'When an admin adds a staff member', 'sample' => fn() => tpl('teamInvite', ['name' => 'Ayanda Khumalo', 'by' => 'Thuso Tshiloane', 'roles' => 'Support', 'url' => "$B/admin#/reset/sample"])],
         ['key' => 'staffPasswordReset', 'name' => 'Staff password reset', 'audience' => 'Staff', 'trigger' => 'When an admin sends a staff member a new-password link', 'sample' => fn() => tpl('staffPasswordReset', ['name' => 'Ayanda Khumalo', 'by' => 'Thuso Tshiloane', 'url' => "$B/admin#/reset/sample"])],
         ['key' => 'orgMemberInvite', 'name' => 'Added to an organiser team', 'audience' => 'Organiser', 'trigger' => 'When an organiser adds a new team member', 'sample' => fn() => tpl('orgMemberInvite', ['by' => 'Naledi Dlamini', 'organiser' => 'Soweto Community Arts', 'role' => 'manager', 'url' => "$B/organisers#/reset/sample"])],
@@ -853,6 +861,7 @@ function send_reminders(): int
     if ($s['reminderSoon']) $windows[] = ['soon', true, 0, 3 * 3600];
     foreach ($windows as [$kind, $soon, $from, $to]) {
         $list = rows("SELECT e.id, e.title, e.starts_at, e.venue_name, e.address, e.city, e.age_restriction, e.transfers_enabled,
+                             e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.secret_location, e.reveal_at,
                              u.id AS user_id, u.email, u.full_name, count(*) AS tickets
                         FROM tickets t JOIN events e ON e.id = t.event_id JOIN users u ON u.id = t.owner_user_id
                        WHERE t.status = 'valid' AND e.status = 'published' AND u.status = 'active' AND e.starts_at > ? AND e.starts_at <= ?

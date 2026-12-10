@@ -45,11 +45,12 @@ require TR_APP . '/lib/copilot.php';
 require TR_APP . '/lib/copilot_insights.php';
 require TR_APP . '/lib/aigw.php';
 require TR_APP . '/lib/proposals.php';
+require TR_APP . '/lib/maps.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'ops', 'organiser', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -245,7 +246,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 69;
+const SCHEMA_VERSION = 70;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -684,6 +685,33 @@ const UPGRADES = [
         ],
     ],
     // AI Copilot in the admin portal: conversations, proposed changes and files (lib/copilot.php).
+    // Google Maps (lib/maps.php, upgrade 70): where each event is, saved venues, and the
+    // calls made to Google per day. Added columns only; nothing existing changes.
+    70 => [
+        "ALTER TABLE events ADD COLUMN location_mode TEXT NOT NULL DEFAULT 'venue'",
+        'ALTER TABLE events ADD COLUMN lat REAL',
+        'ALTER TABLE events ADD COLUMN lng REAL',
+        'ALTER TABLE events ADD COLUMN place_id TEXT',
+        'ALTER TABLE events ADD COLUMN location_info TEXT',
+        'ALTER TABLE events ADD COLUMN secret_location TEXT',
+        'ALTER TABLE events ADD COLUMN reveal_at TEXT',
+        'CREATE INDEX IF NOT EXISTS events_location_idx ON events (location_mode, reveal_at)',
+        'CREATE TABLE IF NOT EXISTS organiser_venues ( id TEXT PRIMARY KEY, organiser_id TEXT NOT NULL REFERENCES organisers(id), name TEXT NOT NULL, address TEXT, city TEXT NOT NULL, province TEXT, place_id TEXT, lat REAL, lng REAL, details_json TEXT, created_by TEXT REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS organiser_venues_org_idx ON organiser_venues (organiser_id, name)',
+        'CREATE TABLE IF NOT EXISTS maps_usage ( day TEXT NOT NULL, api TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, cost_mc INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, api) )',
+        'mysql' => [
+            "ALTER TABLE events ADD COLUMN location_mode VARCHAR(16) NOT NULL DEFAULT 'venue'",
+            'ALTER TABLE events ADD COLUMN lat DOUBLE NULL',
+            'ALTER TABLE events ADD COLUMN lng DOUBLE NULL',
+            'ALTER TABLE events ADD COLUMN place_id VARCHAR(300) NULL',
+            'ALTER TABLE events ADD COLUMN location_info MEDIUMTEXT NULL',
+            'ALTER TABLE events ADD COLUMN secret_location MEDIUMTEXT NULL',
+            'ALTER TABLE events ADD COLUMN reveal_at VARCHAR(40) NULL',
+            'CREATE INDEX events_location_idx ON events (location_mode, reveal_at)',
+            'CREATE TABLE IF NOT EXISTS organiser_venues ( id VARCHAR(64) NOT NULL, organiser_id VARCHAR(64) NOT NULL, name VARCHAR(191) NOT NULL, address MEDIUMTEXT NULL, city VARCHAR(120) NOT NULL, province VARCHAR(40) NULL, place_id VARCHAR(300) NULL, lat DOUBLE NULL, lng DOUBLE NULL, details_json MEDIUMTEXT NULL, created_by VARCHAR(64) NULL, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, PRIMARY KEY (id), KEY organiser_venues_org_idx (organiser_id, name) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS maps_usage ( day VARCHAR(10) NOT NULL, api VARCHAR(20) NOT NULL, calls BIGINT NOT NULL DEFAULT 0, errors BIGINT NOT NULL DEFAULT 0, cost_mc BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (day, api) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+        ],
+    ],
     // Proposals to companies (Admin portal, Proposals; lib/proposals.php).
     69 => [
         'CREATE TABLE IF NOT EXISTS proposals ( id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, company TEXT NOT NULL, contact_name TEXT NOT NULL, email TEXT NOT NULL, segment TEXT NOT NULL, benefits_json TEXT NOT NULL, message TEXT, terms TEXT, status TEXT NOT NULL DEFAULT \'draft\' CHECK (status IN (\'draft\',\'sent\',\'viewed\',\'interested\',\'declined\',\'opted_out\',\'won\',\'closed\')), link_version INTEGER NOT NULL DEFAULT 1, send_count INTEGER NOT NULL DEFAULT 0, view_count INTEGER NOT NULL DEFAULT 0, response TEXT, response_note TEXT, responded_at TEXT, sent_by TEXT REFERENCES users(id), sent_at TEXT, first_viewed_at TEXT, last_viewed_at TEXT, created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
@@ -937,7 +965,7 @@ function jobs(): array
 {
     return [
         ['expire-orders', 60, fn() => expire_due_orders()],
-        ['event-reminders', 600, fn() => send_reminders()],
+        ['event-reminders', 600, fn() => send_reminders()], ['venue-reveals', 600, fn() => maps_send_reveals()],
         ['scanner-guides', 3600, fn() => send_scanner_guides()],
         // Every 5 days while an event sells: tickets sold and left, and how to sell faster.
         ['sales-updates', 3600, fn() => send_sales_updates()],

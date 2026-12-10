@@ -36,6 +36,7 @@ RewriteRule ^media/ /api/index.php [L,QSA]
 # TicketRoom staff the site. The admin portal and contact form stay open, and
 # so do the scanner and the till, so an event that is on keeps going.
 RewriteRule ^maintenance\.on$ - [F,L]
+RewriteRule ^maps\.on$ - [F,L]
 RewriteCond %{DOCUMENT_ROOT}/maintenance.on -f
 RewriteCond %{REQUEST_URI} !^/(admin|admin\.html|contact|contact\.html|scan|scan\.html|pos|pos\.html)$
 RewriteRule ^([^.]*|.*\.html)$ /index.php [L]
@@ -107,6 +108,12 @@ ErrorDocument 404 /404.html
   # so injected code could not run or send data anywhere else.
   <FilesMatch "\.html$">
     Header set Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za; frame-ancestors 'none'"
+    # Google Maps (Admin portal, Maps): only while a map is switched on does
+    # the app write maps.on, and only then may pages load Google's map script,
+    # map tiles and the embedded map.
+    <If "-f '%{DOCUMENT_ROOT}/maps.on'">
+      Header set Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://maps.googleapis.com https://maps.gstatic.com; frame-src https://challenges.cloudflare.com https://www.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com; font-src 'self' https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za; frame-ancestors 'none'"
+    </If>
     Header set Permissions-Policy "camera=(self), microphone=(), geolocation=(self), payment=()"
   </FilesMatch>
   # This domain only. Add includeSubDomains only once every subdomain (mail.,

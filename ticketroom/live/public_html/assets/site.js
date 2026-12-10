@@ -1,5 +1,8 @@
 import { trackVisit, printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
 import { documents, ORDER, VERSION, EFFECTIVE } from "/assets/legal.js?build=2026-10-22-phases";
+import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
+// Google Maps parts (off until an admin turns them on): see assets/maps.js.
+const M = mapsKit({ html, raw, render, $, $$, get, post, toast, fmtDateTime, siteInfo });
 
 const main = $("#main");
 const CATS = [["", "All"], ["music", "Music"], ["festival", "Festivals"], ["comedy", "Comedy"], ["sport", "Sport"], ["arts", "Arts & theatre"], ["food", "Food & drink"], ["family", "Family"], ["business", "Business"], ["nightlife", "Nightlife"]];
@@ -211,6 +214,10 @@ async function home() {
         <button type="button" class="btn btn-ghost filter-btn" data-filters><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters<span class="filter-count" data-fcount hidden></span></button></div>
       <div class="chips mt" role="group" aria-label="Quick filters">${[["today", "Today"], ["weekend", "This weekend"], ["week", "Next 7 days"]].map(([v, l]) => html`<button class="chip" data-when="${v}" aria-pressed="${state.when === v}">${l}</button>`)}<button class="chip" data-free aria-pressed="${state.free === "1"}">Free</button>${CATS.filter(([v]) => v).slice(0, 5).map(([v, l]) => html`<button class="chip" data-cat="${v}" aria-pressed="${state.categories.split(",").includes(v)}">${l}</button>`)}</div>
       <div class="active-filters mt" data-active aria-live="polite"></div>
+      <div class="row between mt loc-view" data-map-toggle hidden><div class="seg seg-btns" role="group" aria-label="Show events as"><button type="button" class="seg-btn" data-view="list" aria-pressed="true">${M.ico("list")}List</button><button type="button" class="seg-btn" data-view="map" aria-pressed="false">${M.ico("map")}Map</button></div>
+        <button type="button" class="btn btn-ghost btn-sm" data-near-me hidden>${M.ico("locate")}Near me</button></div>
+      <div class="loc-discover mt" id="ev-map" hidden aria-label="Map of upcoming events"></div>
+      <p class="small muted mt" data-map-note hidden></p>
       <div class="event-grid mt" id="grid" aria-live="polite">${spinner()}</div>
       <p class="muted small mt" data-result-count aria-live="polite"></p>
       <div class="center mt" data-more-wrap hidden><button type="button" class="btn btn-ghost" data-more>Show more events</button></div>
@@ -276,6 +283,28 @@ async function home() {
   };
   let eventOffset = 0;
   let loadSequence = 0;
+  // The map of events (Admin portal, Google Maps): the events in the list, on a map.
+  let shownEvents = [], mapView = false, disc = null, eventTotal = 0;
+  const showMap = async () => {
+    if (!disc || !mapView) return;
+    const n = await disc.show(shownEvents);
+    const note = $("[data-map-note]");
+    note.hidden = n === undefined;
+    note.textContent = n ? `${n} of the ${shownEvents.length} events in the list have a pin.${eventOffset < eventTotal ? " Show more events in the list to add them to the map." : ""}` : "None of these events have a map pin yet. Switch back to the list to see them.";
+  };
+  M.config().then((cfg) => {
+    if (!cfg.discoveryMap || !cfg.browserKey) return;
+    $("[data-map-toggle]").hidden = false;
+    disc = M.discovery($("#ev-map"), cfg);
+    $$("[data-view]").forEach((b) => b.addEventListener("click", () => {
+      mapView = b.dataset.view === "map";
+      $$("[data-view]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      $("#ev-map").hidden = !mapView; $("[data-near-me]").hidden = !mapView;
+      if (!mapView) $("[data-map-note]").hidden = true;
+      showMap();
+    }));
+    $("[data-near-me]").addEventListener("click", () => disc.nearMe());
+  });
   const load = async (append = false) => {
     if (!append) eventOffset = 0;
     const offset = append ? eventOffset : 0;
@@ -294,6 +323,8 @@ async function home() {
     const sel = $("#city");
     if (sel.options.length === 1) { cities.forEach((c) => { const o = new Option(`${c.city} (${c.n})`, c.city); sel.add(o); }); cityTiles(cities); }
     sel.value = state.city;
+    shownEvents = append ? shownEvents.concat(events) : events;
+    eventTotal = Number(total || 0);
     if (append) {
       const chunk = document.createElement("div");
       render(chunk, html`${events.map(card)}`);
@@ -311,6 +342,7 @@ async function home() {
     eventOffset = offset + events.length;
     $("[data-result-count]").textContent = total ? `Showing ${eventOffset} of ${total} events` : "";
     $("[data-more-wrap]").hidden = eventOffset >= total || events.length === 0;
+    showMap();
     moreButton.disabled = false; moreButton.textContent = "Show more events";
     $("[data-filters-again]")?.addEventListener("click", () => filtersSheet(state, load));
     if (!append && !filterChips(state).length && !state.q) {
@@ -432,8 +464,11 @@ async function eventPage(slug, opts = {}) {
   const closed = !e.salesOpen;
   const lineup = Array.isArray(e.lineup) ? e.lineup : [];
   const place = [e.venue_name, e.address, e.city, e.province].filter(Boolean).join(", ");
-  const mapDestination = encodeURIComponent(place);
-  const mapUrl = `https://www.google.com/maps/dir/?api=1&destination=${mapDestination}`;
+  // With a map pin the directions go to the exact spot; online events and secret venues have none.
+  const loc = e.location || { mode: "venue" };
+  const ways = M.directionsLinks(e);
+  const mapUrl = ways.google;
+  const placeHidden = loc.mode === "online" || loc.mode === "hidden";
   const day = (d) => fmtDate(d, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   // Phases: only ticket types whose turn it is can be bought (on_sale); others are next, scheduled or ended.
   const buyable = (t) => (t.release_state || "on_sale") === "on_sale";
@@ -485,7 +520,7 @@ async function eventPage(slug, opts = {}) {
             ${e.summary ? html`<p class="lead">${e.summary}</p>` : ""}
             <div class="event-facts"><span>${icon("calendar")}${dateLine}</span>
               <span>${icon("clock")}${fmtTime(e.starts_at)} to ${fmtTime(e.ends_at)} SAST${e.doors_open_at ? ` · doors ${fmtTime(e.doors_open_at)}` : ""}</span>
-              <a class="event-place" href="${mapUrl}" target="_blank" rel="noopener noreferrer" aria-label="Directions to ${place} in Google Maps">${icon("pin")}${place}</a></div>
+              ${placeHidden ? html`<span class="event-place">${M.ico(loc.mode === "online" ? "globe" : "lock")}${loc.mode === "online" ? "Online event" : `Secret venue, ${[e.city, e.province].filter(Boolean).join(", ")}`}</span>` : html`<a class="event-place" href="${mapUrl}" target="_blank" rel="noopener noreferrer" aria-label="Directions to ${place} in Google Maps">${icon("pin")}${place}</a>`}</div>
             <div class="ev2-cta"><a class="btn btn-primary btn-lg" href="${ticketsUrl}" data-buy>${buyLabel}</a>
               ${fromCents !== null && !e.is_free ? html`<span class="ev2-from">${fromCents === 0 ? "Free" : html`From <strong>${money(fromCents)}</strong>`}</span>` : ""}</div>
             <div class="event-actions" data-actions></div>
@@ -503,14 +538,15 @@ async function eventPage(slug, opts = {}) {
             ${e.organiser_about ? html`<p class="small muted">${e.organiser_about}</p>` : ""}
             <a class="ev-more" href="/?q=${encodeURIComponent(e.organiser_name)}">All events by this organiser</a></div>
             ${e.organiser_logo ? html`<span class="ev2-org-mark has-logo"><img src="/media/${e.organiser_logo}" alt="${e.organiser_name} logo"></span>` : html`<span class="ev2-org-mark" aria-hidden="true">${initials(e.organiser_name)}</span>`}</div></section>
-          <section class="ev2-sec card"><h2>Venue</h2><div class="ev2-main"><div class="ev2-venue">${icon("pin")}<div><h3 class="mb-0">${e.venue_name}</h3><address>${e.address ? html`${e.address}<br>` : ""}${e.city}${e.province ? `, ${e.province}` : ""}</address></div></div>
+          ${placeHidden ? M.placeNote(e) : html`<section class="ev2-sec card" data-event-location><h2>${loc.embedUrl || loc.entrance || loc.parking || loc.arrival ? "Event location" : "Venue"}</h2><div class="ev2-main"><div class="ev2-venue">${icon("pin")}<div><h3 class="mb-0">${e.venue_name}</h3><address>${e.address ? html`${e.address}<br>` : ""}${e.city}${e.province ? `, ${e.province}` : ""}</address></div></div>
             <div class="row mt"><a class="btn btn-ghost btn-sm" href="${mapUrl}" target="_blank" rel="noopener noreferrer">Google Maps</a>
-              <a class="btn btn-ghost btn-sm" href="https://maps.apple.com/?daddr=${mapDestination}" target="_blank" rel="noopener noreferrer">Apple Maps</a>
-              <a class="btn btn-ghost btn-sm" href="https://waze.com/ul?q=${mapDestination}&amp;navigate=yes" target="_blank" rel="noopener noreferrer">Waze</a>
-              <button class="btn btn-ghost btn-sm" type="button" data-copy-address>Copy address</button></div></div></section>
+              <a class="btn btn-ghost btn-sm" href="${ways.apple}" target="_blank" rel="noopener noreferrer">Apple Maps</a>
+              <a class="btn btn-ghost btn-sm" href="${ways.waze}" target="_blank" rel="noopener noreferrer">Waze</a>
+              <button class="btn btn-ghost btn-sm" type="button" data-copy-address>Copy address</button></div>${M.venueExtras(e)}</div></section>`}
         </div>
         ${e.status !== "cancelled" ? html`<div class="ev2-bar"><div class="wrap row between"><span>${fromCents !== null && !e.is_free ? html`From <strong>${money(fromCents)}</strong>` : html`<strong>${e.title}</strong>`}</span><a class="btn btn-primary" href="${ticketsUrl}">${buyLabel}</a></div></div>` : ""}
       </div>`);
+    M.wireEventLocation(main);
     $("[data-copy-address]")?.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(place);
@@ -1010,6 +1046,7 @@ async function orderPage(ref) {
         ${o.discountCents ? html`<div class="line"><span>Discount</span><span>−${moneyExact(o.discountCents)}</span></div>` : ""}
         ${free ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(o.feeCents)}</span></div><div class="line total"><span>Total</span><span>${moneyExact(o.totalCents)}</span></div>`}
         ${o.refundedCents ? html`<div class="line"><span>Refunded</span><span>−${moneyExact(o.refundedCents)}</span></div>` : ""}</div></div>
+      ${paid && !ticketsHidden ? M.holderCard(o.location) : ""}
     </div>
     ${showTickets ? html`<div class="stack-lg" data-order-tickets>${tickets.map((t) => orderTicket(t, o, f, q))}</div>
       ${guest ? html`<div class="card stack no-print"><strong>Keep your tickets in one place</strong><p class="small mb-0">Create a free account with <strong>${email}</strong> and confirm it: these tickets, and any you buy later, will be waiting there.</p><div class="row"><button class="btn btn-ghost btn-sm" data-make-account>Create my account</button></div></div>` : ""}` : ""}

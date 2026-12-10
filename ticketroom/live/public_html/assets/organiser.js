@@ -1,9 +1,12 @@
 // Organiser portal: events, tickets, promo/tracking, analytics, attendees,
 // staff, vendors & terminals, refunds, finance & payouts, marketing.
-import { rankList, funnel, svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut } from "/assets/core.js?build=2026-10-22-phases";
+import { rankList, funnel, svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut, siteInfo } from "/assets/core.js?build=2026-10-22-phases";
+import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
 import { deskApp } from "/assets/cashdesk.js";
 import { boxOfficeApp } from "/assets/boxoffice.js?build=2026-10-22-phases";
 import { teamSection, teamActivity } from "/assets/team.js";
+// Google Maps venue picker (off until an admin turns it on): see assets/maps.js.
+const MAPS = mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, toLocalInput, fromLocalInput, siteInfo });
 
 const main = $("#main");
 let ORG = null;
@@ -125,6 +128,7 @@ function eventForm(e = {}, submitLabel = "") {
         <div class="field"><label for="address">Street address <span class="muted">(if applicable)</span></label><input id="address" name="address" maxlength="300" autocomplete="street-address" value="${e.address || ""}" placeholder="Street number, road and suburb" /></div></div>
       <div class="grid-2"><div class="field"><label for="city">City or town</label><input id="city" name="city" required maxlength="120" autocomplete="address-level2" value="${e.city || ""}" placeholder="e.g. Johannesburg" /></div>
         <div class="field"><label for="province">Province <span class="muted">(optional)</span></label><select id="province" name="province" autocomplete="address-level1"><option value="">Choose province</option>${PROVINCES.map((p) => html`<option ${sel(p, e.province)}>${p}</option>`)}</select></div></div>
+      <div class="stack" data-maps-venue></div>
     </section>
     <div class="field"><label for="description">Description</label><textarea id="description" name="description" maxlength="8000">${e.description || ""}</textarea></div>
     <div class="field"><label for="lineup">Line up <span class="muted">(optional)</span></label><textarea id="lineup" name="lineup" maxlength="4000" rows="4" placeholder="${"20:00 Headline act\n21:30 Support act\nResident DJ"}">${lineupText(e.lineup)}</textarea>
@@ -224,7 +228,7 @@ function wireUpload(form) {
 
 function newEvent() {
   render(main, html`${head("Create event", "Start with the basics. You'll add ticket types next.", "", html`<a href="#/events">My events</a>`)}<div class="card">${eventForm()}</div>`);
-  const f = $("#evf"); wireUpload(f); wireAgeGroups(f); wireTicketGroups(f);
+  const f = $("#evf"); wireUpload(f); wireAgeGroups(f); wireTicketGroups(f); MAPS.wireVenuePicker(f, {}, base());
   onSubmit(f, async (v) => {
     const r = await post(`${base()}/events`, eventPayload(v));
     const next = () => { location.hash = `#/events/${r.event.id}/tickets`; };
@@ -1337,7 +1341,7 @@ async function detailsTab(el, d, reload) {
   const reviewRequired = ["published", "suspended"].includes(d.event.status);
   const pending = d.eventChangeRequests?.find((r) => r.status === "pending");
   const history = (d.eventChangeRequests || []).filter((r) => r.status !== "pending").slice(0, 5);
-  const fields = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image" };
+  const fields = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image", locationMode: "Type of location", lat: "Map pin", lng: "Map pin", placeId: "Google place", locationInfo: "Arrival details", secretLocation: "Secret venue", revealAt: "Venue told on" };
   const changeValue = (v) => typeof v === "string" ? v : JSON.stringify(v);
   const changesList = (r) => html`<ul class="small">${Object.entries(r.changes?.event || {}).map(([k, v]) => html`<li><strong>${fields[k] || k}:</strong> ${changeValue(r.before?.event?.[k]) || "none"} to ${changeValue(v) || "none"}</li>`)}${r.changes?.ticketType ? html`<li><strong>${r.changes.ticketType.id ? "Ticket type" : "New ticket type"}:</strong> ${Object.entries(r.changes.ticketType.changes || {}).map(([k, v]) => `${k}: ${changeValue(r.before?.ticketType?.fields?.[k]) || "none"} to ${changeValue(v)}`).join(" · ")}</li>` : ""}</ul>`;
   render(el, html`${reviewRequired ? posterCard(d.event) : ""}${reviewRequired && pending ? html`<section class="card stack"><div class="row between"><h3 class="mb-0">Change request awaiting review</h3>${badge("pending")}</div><p class="mb-0">${pending.request_reason}</p>${changesList(pending)}<p class="small muted mb-0">The live event remains unchanged until an admin completes the review.</p><button class="btn btn-ghost btn-sm" data-withdraw>Withdraw request</button></section>` : ""}
@@ -1347,7 +1351,7 @@ async function detailsTab(el, d, reload) {
   const f = $("#evf");
   if (reviewRequired) wirePosterCard(el, d.event, reload);
   if (f) {
-    wireUpload(f); wireAgeGroups(f); wireTicketGroups(f);
+    wireUpload(f); wireAgeGroups(f); wireTicketGroups(f); MAPS.wireVenuePicker(f, d.event, base());
     // On a live event the poster changes with the button above, straight away, not through review.
     if (reviewRequired) { const pf = $("#img", f)?.closest(".field"); pf?.parentNode.removeChild(pf); }
     onSubmit(f, async (v) => {

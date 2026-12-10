@@ -122,14 +122,15 @@ function wallet_google_ready(): bool
 
 // ---------------------------------------------------------------- tickets
 const WALLET_TICKET_SQL = "SELECT t.id, t.code, t.qr_version, t.status, t.holder_name, t.seat_label, t.owner_user_id, t.test, t.order_id, tt.name AS ticket_type, tt.admits, o.reference, o.buyer_name,
-                     e.id AS event_id, e.title, e.slug, e.venue_name, e.address, e.city, e.starts_at, e.ends_at, e.doors_open_at, e.is_test AS test_event, org.name AS organiser
+                     e.id AS event_id, e.title, e.slug, e.venue_name, e.address, e.city, e.starts_at, e.ends_at, e.doors_open_at, e.is_test AS test_event, org.name AS organiser,
+                     e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.secret_location, e.reveal_at
                 FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id
                 JOIN events e ON e.id = t.event_id JOIN organisers org ON org.id = e.organiser_id";
 
 // The ticket with everything a pass shows; only for its owner, only while valid.
 function wallet_ticket(array $u, string $ticketId): array
 {
-    $t = row(WALLET_TICKET_SQL . ' WHERE t.id = ? AND t.owner_user_id = ?', [$ticketId, $u['id']]);
+    $t = wallet_where(row(WALLET_TICKET_SQL . ' WHERE t.id = ? AND t.owner_user_id = ?', [$ticketId, $u['id']]));
     if (!$t) throw not_found('Ticket not found.');
     if ($t['status'] !== 'valid') throw conflict('Only valid tickets can be added to a wallet.', 'ticket_not_valid');
     return $t;
@@ -137,7 +138,7 @@ function wallet_ticket(array $u, string $ticketId): array
 // The same from an order's private link (the order page, also for guests).
 function wallet_order_ticket(array $o, string $ticketId): array
 {
-    $t = row(WALLET_TICKET_SQL . ' WHERE t.id = ? AND t.order_id = ? AND t.owner_user_id = ?', [$ticketId, $o['id'], $o['user_id']]);
+    $t = wallet_where(row(WALLET_TICKET_SQL . ' WHERE t.id = ? AND t.order_id = ? AND t.owner_user_id = ?', [$ticketId, $o['id'], $o['user_id']]));
     if (!$t) throw not_found('Ticket not found.');
     if ($t['status'] !== 'valid') throw conflict('Only valid tickets can be added to a wallet.', 'ticket_not_valid');
     return $t;
@@ -159,12 +160,28 @@ function wallet_test_label(array $t): ?string
     if ((int) $t['test_event'] === 1) return TEST_EVENT_LABEL . ': not a real event';
     return null;
 }
+// A secret venue shows on the pass once it is revealed (lib/maps.php).
+function wallet_where(?array $t): ?array { return $t ? maps_holder_event($t) : $t; }
+// Getting there, for the back of the pass: entrance, parking, directions, or the online link.
+function wallet_getting_there(array $t): array
+{
+    $l = maps_holder_location($t);
+    $out = [];
+    if ($l['mode'] === 'hidden' && !$l['revealed'] && $l['revealAt']) $out[] = ['where_note', 'Venue', 'Told to ticket holders on ' . wallet_sast($l['revealAt'])->format('D j M, H:i') . '. This pass updates then.'];
+    if ($l['onlineUrl']) $out[] = ['online', 'Join online', $l['onlineUrl']];
+    if ($l['entrance']) $out[] = ['entrance', 'Entrance', $l['entrance']];
+    if ($l['parking']) $out[] = ['parking', 'Parking', $l['parking']];
+    if ($l['arrival']) $out[] = ['arrival', 'Getting there', $l['arrival']];
+    if ($l['directionsUrl'] && maps_on('messages')) $out[] = ['directions', 'Directions', $l['directionsUrl']];
+    return $out;
+}
 function wallet_serial(array $t): string { return $t['id'] . '-' . (int) $t['qr_version']; }
 function wallet_hex_rgb(string $hex): string { [$r, $g, $b] = sscanf($hex, '#%02x%02x%02x'); return "rgb($r,$g,$b)"; }
 // What a pass shows changes when the ticket or event does; this tells the job when to push.
 function wallet_fingerprint(array $t, bool $void): string
 {
-    return sha1(json_encode([$void, $t['code'], $t['qr_version'], $t['holder_name'], $t['ticket_type'], $t['title'], $t['venue_name'], $t['address'], $t['city'], $t['starts_at'], $t['ends_at'], $t['test'], $t['test_event']]));
+    return sha1(json_encode([$void, $t['code'], $t['qr_version'], $t['holder_name'], $t['ticket_type'], $t['title'], $t['venue_name'], $t['address'], $t['city'], $t['starts_at'], $t['ends_at'], $t['test'], $t['test_event']]
+        + (!empty($t['location_info']) ? [13 => $t['location_info']] : [])));
 }
 // Records a pass handed out, so it can be voided or updated later.
 function wallet_record(string $kind, string $serial, array $t): void
@@ -180,7 +197,7 @@ function wallet_record(string $kind, string $serial, array $t): void
 function wallet_pass_state(array $p): array
 {
     $snap = json_decode((string) $p['snapshot'], true) ?: [];
-    $t = row(WALLET_TICKET_SQL . ' WHERE t.id = ?', [$p['ticket_id']]);
+    $t = wallet_where(row(WALLET_TICKET_SQL . ' WHERE t.id = ?', [$p['ticket_id']]));
     $void = !$t || $t['status'] === 'refunded' || $t['status'] === 'revoked' || (int) $t['qr_version'] !== (int) $p['qr_version'];
     return ['ticket' => $void ? $snap : $t, 'void' => $void];
 }
@@ -202,6 +219,7 @@ function wallet_pass_json(array $t, array $a, bool $void = false): array
         ['key' => 'order', 'label' => 'Order', 'value' => (string) $t['reference']],
         ['key' => 'code', 'label' => 'Ticket code', 'value' => (string) $t['code']],
         ['key' => 'venue', 'label' => 'Venue', 'value' => trim(implode(', ', array_filter([$t['venue_name'], $t['address'], $t['city']])))],
+        ...array_map(fn($x) => ['key' => $x[0], 'label' => $x[1], 'value' => $x[2]], wallet_getting_there($t)),
         ['key' => 'organiser', 'label' => 'Organiser', 'value' => (string) $t['organiser']],
         ['key' => 'terms', 'label' => 'Terms', 'value' => WALLET_TERMS . ' ' . base_url() . '/terms'],
         ['key' => 'support', 'label' => 'Help', 'value' => 'Email ' . WALLET_SUPPORT . ' or visit ' . base_url() . '/contact'],
@@ -235,7 +253,7 @@ function wallet_pass_json(array $t, array $a, bool $void = false): array
             'backFields' => $back,
         ],
     ];
-    // Events have no map position yet; a venue with one gets lock-screen reminders there.
+    // A venue with a map position gets lock-screen reminders there (never a secret venue before it is told).
     if (isset($t['lat'], $t['lng']) && $t['lat'] !== null && $t['lng'] !== null) $pass['locations'] = [['latitude' => (float) $t['lat'], 'longitude' => (float) $t['lng'], 'relevantText' => 'Your ticket for ' . $t['title']]];
     if ($ws = wallet_web_service_url()) { $pass['webServiceURL'] = $ws; $pass['authenticationToken'] = wallet_apple_token($serial); }
     if ($void) $pass['voided'] = true;
@@ -311,6 +329,7 @@ function wallet_google_payload(array $t, string $issuer, bool $void = false): ar
     $modules = [
         ['id' => 'order', 'header' => 'Order', 'body' => (string) $t['reference']],
         ['id' => 'when', 'header' => 'Date', 'body' => $starts->format('D j M Y, H:i') . ' (SAST)'],
+        ...array_map(fn($x) => ['id' => str_replace('_', '-', $x[0]), 'header' => $x[1], 'body' => $x[2]], wallet_getting_there($t)),
         ['id' => 'terms', 'header' => 'Terms', 'body' => WALLET_TERMS . ' ' . base_url() . '/terms'],
         ['id' => 'support', 'header' => 'Help', 'body' => 'Email ' . WALLET_SUPPORT . '. ' . WALLET_FOOTER],
     ];
