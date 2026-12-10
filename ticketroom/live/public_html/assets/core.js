@@ -787,7 +787,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
   if (!u?.mustChangePassword) $(".pw-nag")?.remove();
   maintenanceScreen(u).catch(() => {});
   // Gate, till and back-office screens stay uncluttered: no banner or assistant there.
-  if (!here && !/^\/(scan|pos|admin)(\/|$)/.test(location.pathname)) showBanner(site);
+  if (!here && !/^\/(scan|pos|admin|proposal)(\/|$)/.test(location.pathname)) showBanner(site);
   if (!/^\/(scan|pos|admin)(\/|$)/.test(location.pathname)) siteExtras().catch(() => {});
   return u;
 }

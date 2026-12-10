@@ -585,6 +585,26 @@ function tpl_text(string $name, array $a): array
                     . "Event: {$a['event']['title']}\nDate and time: " . when_str($a['event']['starts_at']) . (!empty($a['event']['ends_at']) ? ' to ' . when_str($a['event']['ends_at']) : '') . "\nVenue: {$a['event']['venue_name']}, {$a['event']['city']}"
                     . (!empty($a['event']['address']) ? "\nAddress: {$a['event']['address']}" : '')
                     . "\n\nCheck the latest information before travelling: {$a['eventUrl']}\nIf the change affects your plans, please use the TicketRoom contact form and include your order reference: $B/contact?topic=tickets" . FOOTER];
+        case 'proposal':
+            $p = $a['proposal']; $co = $p['company'];
+            $note = trim((string) ($p['message'] ?? ''));
+            return ['subject' => (!empty($a['again']) ? 'Following up: a proposal for ' : 'A proposal for ') . $co . ' from TicketRoom',
+                'body' => 'Hi ' . first_name($p['contact_name']) . ",\n\n"
+                    . ($note !== '' ? $note : "I'm writing from TicketRoom, the South African ticketing platform. We would like to help $co with its events.")
+                    . "\n\nWe put together a short proposal for $co: what TicketRoom can do for your events, how it works and how pricing works. It takes about two minutes to read.\n\nRead the proposal: {$a['url']}"
+                    . "\n\nIf it suits you, press \"I'm interested\" on the page or reply to this email, and we will help you set up your first event."
+                    . "\n\n{$a['from']}\nTicketRoom"
+                    . "\n\nNot the right person, or not interested? Tell us here and we will not email you about it again: {$a['url']}&optout=1" . FOOTER];
+        case 'proposalResponse':
+            $p = $a['proposal']; $co = $p['company'];
+            [$subject, $line] = match ($a['answer']) {
+                'interested' => ["$co is interested in TicketRoom", "said they are interested. Reply to them at {$p['email']} while it is fresh."],
+                'not_now' => ["$co said not now", 'said not now. The proposal stays on record; they can still open it.'],
+                default => ["$co asked not to be emailed again", 'asked not to be emailed about TicketRoom proposals again. TicketRoom will not send them another one.'],
+            };
+            return ['subject' => $subject,
+                'body' => $hi . "{$p['contact_name']} at $co answered your proposal ({$p['ref']}) and $line"
+                    . (!empty($a['note']) ? "\n\nTheir note:\n{$a['note']}" : '') . "\n\nOpen the proposal: {$a['url']}" . FOOTER];
         case 'teamInvite':
             return ['subject' => "You've been added to the TicketRoom team",
                 'body' => $hi . "{$a['by']} has added you to the TicketRoom team as {$a['roles']}. " . ($a['url'] ? "Set a password to get started. The link works for 7 days.\n\nSet my password: {$a['url']}\n\n" : "Sign in with your usual TicketRoom password.\n\n") . "After signing in you land in the admin portal. Keep your password to yourself: this account can see customer details." . FOOTER];
@@ -773,6 +793,8 @@ function email_catalog(): array
         ['key' => 'eventChangesRequested', 'name' => 'Event needs changes', 'audience' => 'Organiser', 'trigger' => 'When admin sends an event back', 'sample' => fn() => tpl('eventChangesRequested', ['name' => 'Naledi Dlamini', 'event' => $ev, 'reason' => 'Please add the full venue address and a poster image.'])],
         ['key' => 'eventChangeReviewed', 'name' => 'Event change request reviewed', 'audience' => 'Organiser', 'trigger' => 'When an admin approves or rejects a proposed event change', 'sample' => fn() => tpl('eventChangeReviewed', ['name' => 'Naledi Dlamini', 'event' => $ev, 'approved' => true, 'note' => 'Verified the updated venue and confirmed buyer notices.'])],
         ['key' => 'eventDetailsUpdated', 'name' => 'Important event details updated', 'audience' => 'Ticket holder', 'trigger' => 'After admin approves a title, date or venue change for a live event', 'sample' => fn() => tpl('eventDetailsUpdated', ['name' => 'Naledi Dlamini', 'event' => $ev, 'eventUrl' => "$B/events/soweto-sunset-sessions"])],
+        ['key' => 'proposal', 'name' => 'Proposal to a company', 'audience' => 'Company', 'trigger' => 'When staff send a proposal from Proposals', 'sample' => fn() => tpl('proposal', ['proposal' => ['company' => 'Soweto Community Arts', 'contact_name' => 'Naledi Dlamini', 'message' => null], 'url' => "$B/proposal?r=PR-SAMPLE&k=sample", 'from' => 'Thuso Tshiloane', 'again' => false])],
+        ['key' => 'proposalResponse', 'name' => 'A company answered a proposal', 'audience' => 'Staff', 'trigger' => 'When a company answers a proposal on its page', 'sample' => fn() => tpl('proposalResponse', ['name' => 'Thuso Tshiloane', 'proposal' => ['company' => 'Soweto Community Arts', 'contact_name' => 'Naledi Dlamini', 'email' => 'naledi@example.co.za', 'ref' => 'PR-SAMPLE'], 'answer' => 'interested', 'note' => 'Can we talk on Thursday?', 'url' => "$B/admin#/proposals"])],
         ['key' => 'teamInvite', 'name' => 'Added to the TicketRoom team', 'audience' => 'Staff', 'trigger' => 'When an admin adds a staff member', 'sample' => fn() => tpl('teamInvite', ['name' => 'Ayanda Khumalo', 'by' => 'Thuso Tshiloane', 'roles' => 'Support', 'url' => "$B/admin#/reset/sample"])],
         ['key' => 'staffPasswordReset', 'name' => 'Staff password reset', 'audience' => 'Staff', 'trigger' => 'When an admin sends a staff member a new-password link', 'sample' => fn() => tpl('staffPasswordReset', ['name' => 'Ayanda Khumalo', 'by' => 'Thuso Tshiloane', 'url' => "$B/admin#/reset/sample"])],
         ['key' => 'orgMemberInvite', 'name' => 'Added to an organiser team', 'audience' => 'Organiser', 'trigger' => 'When an organiser adds a new team member', 'sample' => fn() => tpl('orgMemberInvite', ['by' => 'Naledi Dlamini', 'organiser' => 'Soweto Community Arts', 'role' => 'manager', 'url' => "$B/organisers#/reset/sample"])],

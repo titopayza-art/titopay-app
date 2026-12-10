@@ -2419,6 +2419,48 @@ CREATE TABLE copilot_attachments (
 ;;
 CREATE INDEX copilot_attachments_user_idx ON copilot_attachments (user_id, created_at)
 ;;
+CREATE TABLE proposals (
+  id VARCHAR(191) NOT NULL,
+  ref VARCHAR(191) NOT NULL,
+  company MEDIUMTEXT NOT NULL,
+  contact_name MEDIUMTEXT NOT NULL,
+  email VARCHAR(191) NOT NULL,
+  segment MEDIUMTEXT NOT NULL,
+  benefits_json MEDIUMTEXT NOT NULL,
+  message MEDIUMTEXT,
+  terms MEDIUMTEXT,
+  status VARCHAR(191) NOT NULL DEFAULT 'draft',
+  link_version BIGINT NOT NULL DEFAULT 1,
+  send_count BIGINT NOT NULL DEFAULT 0,
+  view_count BIGINT NOT NULL DEFAULT 0,
+  response MEDIUMTEXT,
+  response_note MEDIUMTEXT,
+  responded_at MEDIUMTEXT,
+  sent_by VARCHAR(191),
+  sent_at MEDIUMTEXT,
+  first_viewed_at MEDIUMTEXT,
+  last_viewed_at MEDIUMTEXT,
+  created_by VARCHAR(191) NOT NULL,
+  created_at MEDIUMTEXT NOT NULL,
+  updated_at VARCHAR(40) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_proposals_24 (ref),
+  FOREIGN KEY (created_by) REFERENCES users (id),
+  FOREIGN KEY (sent_by) REFERENCES users (id),
+  CHECK (status IN ('draft','sent','viewed','interested','declined','opted_out','won','closed'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX proposals_status_idx ON proposals (status, updated_at)
+;;
+CREATE INDEX proposals_email_idx ON proposals (email)
+;;
+CREATE TABLE proposal_optouts (
+  email_hash VARCHAR(191) NOT NULL,
+  proposal_id MEDIUMTEXT,
+  created_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (email_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END

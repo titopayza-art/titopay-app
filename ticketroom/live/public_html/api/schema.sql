@@ -1776,3 +1776,8 @@ CREATE INDEX copilot_actions_user_idx ON copilot_actions (user_id, created_at);
 CREATE INDEX copilot_actions_status_idx ON copilot_actions (status, expires_at);
 CREATE TABLE copilot_attachments ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL, conversation_id TEXT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL );
 CREATE INDEX copilot_attachments_user_idx ON copilot_attachments (user_id, created_at);
+-- Proposals to companies (Admin portal, Proposals; lib/proposals.php).
+CREATE TABLE proposals ( id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, company TEXT NOT NULL, contact_name TEXT NOT NULL, email TEXT NOT NULL, segment TEXT NOT NULL, benefits_json TEXT NOT NULL, message TEXT, terms TEXT, status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','viewed','interested','declined','opted_out','won','closed')), link_version INTEGER NOT NULL DEFAULT 1, send_count INTEGER NOT NULL DEFAULT 0, view_count INTEGER NOT NULL DEFAULT 0, response TEXT, response_note TEXT, responded_at TEXT, sent_by TEXT REFERENCES users(id), sent_at TEXT, first_viewed_at TEXT, last_viewed_at TEXT, created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL );
+CREATE INDEX proposals_status_idx ON proposals (status, updated_at);
+CREATE INDEX proposals_email_idx ON proposals (email);
+CREATE TABLE proposal_optouts ( email_hash TEXT PRIMARY KEY, proposal_id TEXT, created_at TEXT NOT NULL );

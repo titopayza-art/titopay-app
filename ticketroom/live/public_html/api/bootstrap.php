@@ -44,11 +44,12 @@ require TR_APP . '/lib/aiguard.php';
 require TR_APP . '/lib/copilot.php';
 require TR_APP . '/lib/copilot_insights.php';
 require TR_APP . '/lib/aigw.php';
+require TR_APP . '/lib/proposals.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'ops', 'organiser', 'promote', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'ops', 'organiser', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -244,7 +245,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 68;
+const SCHEMA_VERSION = 69;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -683,6 +684,17 @@ const UPGRADES = [
         ],
     ],
     // AI Copilot in the admin portal: conversations, proposed changes and files (lib/copilot.php).
+    // Proposals to companies (Admin portal, Proposals; lib/proposals.php).
+    69 => [
+        'CREATE TABLE IF NOT EXISTS proposals ( id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, company TEXT NOT NULL, contact_name TEXT NOT NULL, email TEXT NOT NULL, segment TEXT NOT NULL, benefits_json TEXT NOT NULL, message TEXT, terms TEXT, status TEXT NOT NULL DEFAULT \'draft\' CHECK (status IN (\'draft\',\'sent\',\'viewed\',\'interested\',\'declined\',\'opted_out\',\'won\',\'closed\')), link_version INTEGER NOT NULL DEFAULT 1, send_count INTEGER NOT NULL DEFAULT 0, view_count INTEGER NOT NULL DEFAULT 0, response TEXT, response_note TEXT, responded_at TEXT, sent_by TEXT REFERENCES users(id), sent_at TEXT, first_viewed_at TEXT, last_viewed_at TEXT, created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS proposals_status_idx ON proposals (status, updated_at)',
+        'CREATE INDEX IF NOT EXISTS proposals_email_idx ON proposals (email)',
+        'CREATE TABLE IF NOT EXISTS proposal_optouts ( email_hash TEXT PRIMARY KEY, proposal_id TEXT, created_at TEXT NOT NULL )',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS proposals ( id VARCHAR(191) NOT NULL, ref VARCHAR(191) NOT NULL, company MEDIUMTEXT NOT NULL, contact_name MEDIUMTEXT NOT NULL, email VARCHAR(191) NOT NULL, segment MEDIUMTEXT NOT NULL, benefits_json MEDIUMTEXT NOT NULL, message MEDIUMTEXT, terms MEDIUMTEXT, status VARCHAR(191) NOT NULL DEFAULT \'draft\', link_version BIGINT NOT NULL DEFAULT 1, send_count BIGINT NOT NULL DEFAULT 0, view_count BIGINT NOT NULL DEFAULT 0, response MEDIUMTEXT, response_note MEDIUMTEXT, responded_at MEDIUMTEXT, sent_by VARCHAR(191), sent_at MEDIUMTEXT, first_viewed_at MEDIUMTEXT, last_viewed_at MEDIUMTEXT, created_by VARCHAR(191) NOT NULL, created_at MEDIUMTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL, PRIMARY KEY (id), UNIQUE KEY uq_proposals_24 (ref), KEY proposals_status_idx (status, updated_at), KEY proposals_email_idx (email), FOREIGN KEY (created_by) REFERENCES users (id), FOREIGN KEY (sent_by) REFERENCES users (id), CHECK (status IN (\'draft\',\'sent\',\'viewed\',\'interested\',\'declined\',\'opted_out\',\'won\',\'closed\')) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE TABLE IF NOT EXISTS proposal_optouts ( email_hash VARCHAR(191) NOT NULL, proposal_id MEDIUMTEXT, created_at MEDIUMTEXT NOT NULL, PRIMARY KEY (email_hash) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+        ],
+    ],
     68 => [
         'CREATE TABLE IF NOT EXISTS copilot_conversations ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, context_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
         'CREATE INDEX IF NOT EXISTS copilot_conversations_user_idx ON copilot_conversations (user_id, updated_at)',

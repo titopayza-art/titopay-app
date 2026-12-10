@@ -77,7 +77,7 @@ $serve = function (string $file, int $status = 200) use ($root, $types, $always)
         header('Permissions-Policy: camera=(self), microphone=(), geolocation=(self), payment=()');
     }
     if ($name === 'login-otp.html') { header('Cache-Control: no-store'); header('Referrer-Policy: no-referrer'); }
-    if (preg_match('/^(admin|login-otp|order|pay|pass|signin|organisers|pos)\.html$/', $name)) {
+    if (preg_match('/^(admin|login-otp|order|pay|pass|proposal|signin|organisers|pos)\.html$/', $name)) {
         header('Cache-Control: no-store, max-age=0');
         header('Pragma: no-cache');
         header('X-Robots-Tag: noindex, nofollow');

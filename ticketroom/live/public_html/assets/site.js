@@ -1643,6 +1643,7 @@ document.documentElement.dataset.manualReady = "1";
     else if (p === "/unsubscribe") unsubscribe();
     else if (p === "/pass") await passPage();
     else if (p === "/pay") await payPage();
+    else if (p === "/proposal") { const { proposalKit } = await import("/assets/proposal.js?build=2026-10-22-phases"); await proposalKit({ html, raw, render, $, get, post, toast, fmtDate }).page(main); }
     else if (p === "/" || p === "/browse") await home();
     else if (p === "/signin") {
       // Staff land in the admin portal, organisers in the organiser portal, everyone else in the customer portal.
@@ -1654,7 +1655,7 @@ document.documentElement.dataset.manualReady = "1";
     }
     else { render(main, html`<div class="wrap section"><div class="card pad-lg"><h1>Page not found</h1><a class="btn btn-primary" href="/">Browse events</a></div></div>`); return; }
     // Count the visit once the page has shown (previews and the sign-in page are not counted).
-    if (p !== "/signin" && !new URLSearchParams(location.search).get("preview")) trackVisit();
+    if (p !== "/signin" && p !== "/proposal" && !new URLSearchParams(location.search).get("preview")) trackVisit();
   } catch (err) {
     render(main, html`<div class="wrap section"><div class="card pad-lg"><h1>${err.status === 404 ? "Not found" : "Something went wrong"}</h1><p>${err.message}</p><a class="btn btn-primary" href="/">Browse events</a></div></div>`);
   } finally {
