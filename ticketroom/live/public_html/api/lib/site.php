@@ -76,6 +76,9 @@ function settings_all(bool $fresh = false): array
     if (($out['banner']['text'] ?? '') === "We're currently open for listing FREE events. Paid tickets are coming soon.") {
         $out['banner'] = array_merge($out['banner'], array_intersect_key(setting_defaults()['banner'], ['text' => 1, 'linkText' => 1, 'linkUrl' => 1]));
     }
+    // The stock organiser line repeated the organisers' strip lower on the home page and pushed
+    // the events down, so it stays off until an admin saves the announcement (Site settings).
+    if (empty($out['banner']['reviewed']) && ($out['banner']['text'] ?? '') === setting_defaults()['banner']['text']) $out['banner']['enabled'] = false;
     return $cache = $out;
 }
 function setting(string $key): array { return settings_all()[$key]; }
@@ -88,7 +91,7 @@ function setting_clean(string $key, $v): array
         case 'security': return check($v, ['staffTwoStep' => R::bool()]);
         case 'retail': return check($v, ['enabled' => R::bool(), 'message' => R::str(['max' => 300])]);
         case 'banner':
-            return check($v, ['enabled' => R::bool(), 'text' => R::str(['max' => 200]), 'linkText' => R::str(['optional' => true, 'max' => 40]),
+            return ['reviewed' => true] + check($v, ['enabled' => R::bool(), 'text' => R::str(['max' => 200]), 'linkText' => R::str(['optional' => true, 'max' => 40]),
                 'linkUrl' => R::str(['optional' => true, 'max' => 200, 'pattern' => '#^(/(?![/\\\\])|https://[^/\\\\\s])#', 'message' => 'Start with / or https://'])]);
         case 'fees': return check($v, ['ticketFeeFixedCents' => R::int(['min' => 0, 'max' => 10000]), 'ticketFeeBps' => R::int(['min' => 0, 'max' => 2000]), 'organiserCommissionBps' => R::int(['min' => 0, 'max' => 5000]), 'organiserCommissionFixedCents' => R::int(['min' => 0, 'max' => 5000]), 'promotionPriceCents' => R::int(['min' => 1, 'max' => 10000000]), 'advertisingDailyPriceCents' => R::int(['min' => 0, 'max' => 10000000]), 'cashlessVendorCommissionBps' => R::int(['min' => 0, 'max' => 5000]), 'retailCommissionShareBps' => R::int(['min' => 0, 'max' => 5000]), 'retailServiceFeeShareCents' => R::int(['min' => 0, 'max' => 10000])]);
         case 'hours':

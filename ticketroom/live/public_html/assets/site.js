@@ -219,6 +219,7 @@ async function home() {
       <div class="loc-discover mt" id="ev-map" hidden aria-label="Map of upcoming events"></div>
       <p class="small muted mt" data-map-note hidden></p>
       <div class="event-grid mt" id="grid" aria-live="polite">${spinner()}</div>
+      <div class="center mt see-all-wrap" data-see-all-wrap hidden><button type="button" class="btn btn-ghost" data-see-all>See all events</button></div>
       <p class="muted small mt" data-result-count aria-live="polite"></p>
       <div class="center mt" data-more-wrap hidden><button type="button" class="btn btn-ghost" data-more>Show more events</button></div>
     </div></section>
@@ -227,47 +228,33 @@ async function home() {
     <section class="section pt-0" id="your-ticket" aria-labelledby="your-ticket-h"><div class="wrap"><div class="ticket-demo">
       <div class="ticket-demo-copy">
         <span class="cat-label">Your ticket</span>
-        <h2 id="your-ticket-h">This is what you get</h2>
+        <h2 id="your-ticket-h">How your ticket works</h2>
         <p class="lead">Every ticket has its own QR code, signed so it can't be copied. It lives in your account and your email${wallets.length ? `, and in ${wallets.join(" or ")}` : ""}.</p>
-        <ul class="ticket-demo-points">
-          <li>${icon("phone", 18)}<span><strong>No printing.</strong> Show it on your phone at the gate.</span></li>
+        <ol class="ticket-demo-points">
+          <li>${icon("cart", 18)}<span><strong>Buy.</strong> Choose your tickets and pay in a minute.</span></li>
+          <li>${icon("phone", 18)}<span><strong>Keep it on your phone.</strong> No printing.</span></li>
+          <li>${icon("scan", 18)}<span><strong>Scan at the gate.</strong> One entry per ticket: a copied code is refused.</span></li>
           <li>${icon("swap", 18)}<span><strong>Can't go?</strong> Send it to a friend, or resell it for no more than you paid.</span></li>
-          <li>${icon("shield", 18)}<span><strong>One entry per ticket.</strong> A copied code is refused at the gate.</span></li>
-        </ul>
-        <a class="btn btn-primary" href="#events">Find events</a>
+        </ol>
+        <div class="row ticket-demo-actions"><a class="btn btn-primary" href="#events">Find events</a><a class="safety-link" href="/safety" data-safety-link>${icon("shield", 16)}Event safety guide ${svgIcon("arrow", 16)}</a></div>
       </div>
       <div class="ticket-demo-art">
         ${sampleTicket()}
       </div>
     </div></div></section>
-    <section class="section pt-0" id="cashless" aria-labelledby="cashless-h"><div class="wrap"><div class="cashless-home" data-cashless-state="how">
-      <div class="cashless-intro"><span class="cat-label">Cashless events</span><h2 id="cashless-h">Pay with your wristband</h2>
-        <p>At cashless events your wristband is your wallet. Top up on your phone, tap at the bar and food stalls, and get back what you don't spend.</p>
+    <section class="section pt-0" id="cashless" aria-labelledby="cashless-h"><div class="wrap"><div class="cashless-home" data-cashless-state="line">
+      <div class="cashless-intro"><span class="cl-line-ico" aria-hidden="true">${icon("tap", 20)}</span><p class="mb-0" id="cashless-h"><strong>Cashless events:</strong> your wristband is your wallet. Top up on your phone, tap to pay at the bars and food stalls, and get back what you don't spend.</p>
         <div class="row"><a class="btn btn-dark" href="/?cashless=1#grid" data-cl-all hidden>See all cashless events</a><a class="cl-org" href="/sell" data-cl-org>Organisers: run a cashless event ${svgIcon("arrow", 16)}</a></div></div>
       <div class="cashless-rail" id="cashless-rail" hidden></div>
-      <ol class="cl-how" id="cashless-how">${[["band", "Link your wristband", "Add the code on your band to your TicketRoom account."], ["topup", "Top up", "On your phone before you go, or at the top-up desk on the day."], ["tap", "Tap to pay", "Tap your band at the bars and food stalls. No cash or card needed."], ["refund", "Get back what you don't spend", "Ask for your unspent balance back after the event."]].map(([ic, t, d], i) => html`<li><span class="cl-how-ico">${icon(ic, 22)}<b>${i + 1}</b></span><strong>${t}</strong><span>${d}</span></li>`)}</ol>
     </div></div></section>
     <section class="section pt-0 hidden" id="trending"><div class="wrap"><h2>Trending artists</h2><div class="artist-rail mt" id="artist-rail"></div></div></section>
     <section class="section hidden" id="ads"><div class="wrap"><div class="row between"><h2 class="mb-0">Featured</h2><a class="small" href="/advertise">Advertise with us</a></div><div class="poster-rail mt" id="ad-rail"></div></div></section>
-    <section class="section pt-0"><div class="wrap home-pair" data-home-pair>
-      <article class="card how-card" aria-labelledby="how-h"><span class="cat-label">How tickets work</span><h2 id="how-h">From checkout to the gate</h2>
-        <ol class="how-steps">${[["cart", "Buy", "Choose your tickets and pay."], ["phone", "Get it on your phone", "Your ticket is in your account and your email."], ["scan", "Scan at the gate", "Show the QR code at the entrance and walk in."], ["swap", "Transfer or resell", "Send it to a friend, or resell it at face value."]].map(([ic, t, d]) => html`<li><span class="how-ico">${icon(ic, 20)}</span><strong>${t}</strong><span>${d}</span></li>`)}</ol></article>
-      <a class="safety-teaser" href="/safety">
-        <span class="safety-teaser-mark" aria-hidden="true">${icon("shield", 20)}</span>
-        <span class="safety-teaser-copy"><span class="cat-label">Before you head out</span><strong>Event safety</strong><span>Simple ways to look after yourself and your friends: save the emergency numbers, plan your way home and keep an eye on your drink.</span></span>
-        <span class="safety-teaser-link">Read the guide ${svgIcon("arrow", 16)}</span>
-      </a>
-    </div></section>
-    <section class="section pt-0"><div class="wrap"><div class="promo-band">
-      <div><span class="cat-label">For organisers</span><h2>Putting on an event? List it with us.</h2>
-        <ul><li>QR tickets and a live view of who has booked</li><li>Your staff scan tickets at the gate on their own phones</li><li>Email the people who asked to hear from you</li><li>Cashless wristbands, vendor POS and transparent payouts</li><li>Free events cost nothing to list</li></ul></div>
+    <section class="section pt-0" id="for-business"><div class="wrap"><div class="promo-band">
+      <div><span class="cat-label">For organisers and businesses</span><h2>Putting on an event? List it with us.</h2>
+        <p class="mb-0">QR tickets, gate scanning on your team's own phones, cashless wristbands and clear payouts. Free events cost nothing to list.</p></div>
       <div class="promo-actions"><div class="row"><a class="btn btn-primary" href="/sell">Start selling</a><a class="btn btn-outline-light" href="/organisers">Organiser login</a></div>
-        <a class="promo-partner" href="/partners">Planning an event or representing a venue or brand? <span>Partner with us ${svgIcon("arrow", 16)}</span></a></div>
-    </div></div></section>
-    <section class="section pt-0"><div class="wrap"><div class="ad-band">
-      <div><span class="cat-label">Advertising</span><h2>Advertise your business on TicketRoom</h2>
-        <p class="mb-0">Get a spot from <strong data-advert-price>R50</strong> per day. Your poster sits in front of people planning their next night out.</p></div>
-      <a class="btn btn-primary" href="/advertise">Get a spot</a>
+        <a class="promo-partner" href="/advertise" data-advertise>Advertise your business from <strong data-advert-price>R50</strong> a day <span>${svgIcon("arrow", 16)}</span></a>
+        <a class="promo-partner" href="/partners">Venue or brand? <span>Partner with us ${svgIcon("arrow", 16)}</span></a></div>
     </div></div></section>`);
 
   const syncQuick = () => {
@@ -284,7 +271,8 @@ async function home() {
   let eventOffset = 0;
   let loadSequence = 0;
   // The map of events (Admin portal, Google Maps): the events in the list, on a map.
-  let shownEvents = [], mapView = false, disc = null, eventTotal = 0;
+  let shownEvents = [], mapView = false, disc = null, eventTotal = 0, seeAll = false;
+  const PHONE_TRIM = "(max-width: 640px)", TRIM_TO = 4;
   const showMap = async () => {
     if (!disc || !mapView) return;
     const n = await disc.show(shownEvents);
@@ -342,6 +330,11 @@ async function home() {
     eventOffset = offset + events.length;
     $("[data-result-count]").textContent = total ? `Showing ${eventOffset} of ${total} events` : "";
     $("[data-more-wrap]").hidden = eventOffset >= total || events.length === 0;
+    // A phone shows the first few events of the plain list, so the page stays short; a search or filter shows them all.
+    const trim = !append && !seeAll && !filterChips(state).length && !state.q && matchMedia(PHONE_TRIM).matches && events.length > TRIM_TO;
+    $("#grid").classList.toggle("is-trimmed", trim);
+    $("[data-see-all-wrap]").hidden = !trim;
+    if (trim) { $("[data-see-all]").textContent = `See all ${total} events`; $("[data-more-wrap]").hidden = true; $("[data-result-count]").hidden = true; } else $("[data-result-count]").hidden = false;
     showMap();
     moreButton.disabled = false; moreButton.textContent = "Show more events";
     $("[data-filters-again]")?.addEventListener("click", () => filtersSheet(state, load));
@@ -364,6 +357,14 @@ async function home() {
     }
   };
   $("[data-more]").addEventListener("click", () => load(true));
+  $("[data-see-all]").addEventListener("click", () => {
+    seeAll = true;
+    $("#grid").classList.remove("is-trimmed");
+    $("[data-see-all-wrap]").hidden = true; $("[data-result-count]").hidden = false;
+    $("[data-more-wrap]").hidden = eventOffset >= eventTotal;
+    const next = $(`#grid > :nth-child(${TRIM_TO + 1})`);
+    (next?.matches("a") ? next : next?.querySelector("a"))?.focus({ preventScroll: true });
+  });
   $("#search").addEventListener("submit", (e) => { e.preventDefault(); state.q = $("#q").value.trim(); state.city = $("#city").value; load(); });
   $("[data-filters]").addEventListener("click", () => filtersSheet(state, load));
   $$("[data-cat]").forEach((b) => b.addEventListener("click", () => {
@@ -396,11 +397,10 @@ async function home() {
       $("#events").scrollIntoView({ behavior: "smooth", block: "start" });
     }));
   };
-  // Cashless is always on the home page: events on sale as a rail, otherwise how it works.
+  // Cashless is always on the home page: events on sale as a rail, otherwise one line about it.
   get("/api/public/events?cashless=1").then(({ events }) => {
     if (!events.length) return;
     $(".cashless-home").dataset.cashlessState = "events";
-    $("#cashless-how").hidden = true;
     $("#cashless-rail").hidden = false;
     $("[data-cl-all]").hidden = false;
     render($("#cashless-rail"), html`${events.slice(0, 8).map(card)}`);

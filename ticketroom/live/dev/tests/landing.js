@@ -1,17 +1,21 @@
-// The public home page (landing page), L1-L8:
+// The public home page (landing page), L1-L10:
 //   L1 the announcement is a slim, dismissible bar above the site header (still
 //      set in Admin > Site settings), and the events follow the hero directly
 //   L2 the sample ticket: in the opening section on a phone (realistic size),
-//      in "This is what you get" on a computer, wallets named only when on
+//      in "How your ticket works" on a computer, wallets named only when on
 //   L3 the "Cashless events" band is always there: a rail when cashless events
-//      are on sale, otherwise four "how it works" steps and a link for organisers
+//      are on sale, otherwise one line and a link for organisers
 //   L4 "Browse by city" tiles from the API's city list (hidden under 2 cities)
 //   L5 fewer than 4 events: wider cards and a "More events are on the way" card
-//   L6 "How tickets work" and "Event safety" side by side in one balanced row
+//   L6 one "How your ticket works" section (four steps, a small safety link) and
+//      one strip for organisers and businesses (selling, advertising, partners)
 //   L7 the hero's featured event card on a computer (hidden on a phone)
 //   L8 the whole page at 390x844 and 1366x900: no sideways scroll, no console
 //      errors, text contrast of the new parts, tap targets, Help button clear of
 //      the footer
+//   L9 on a phone the plain list shows the first 4 events and "See all N events";
+//      a search shows them all
+//   L10 the stock announcement ("Start selling") is off until an admin saves one
 //
 //   node ticketroom/live/dev/tests/landing.js <dir from serve.sh> [port]
 //   TR_ONLY=L3 runs one item.
@@ -117,7 +121,7 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
     await admin.call("PUT", "/api/admin/settings/banner", bannerBefore);
   });
 
-  await test("L2 sample ticket: in the opening section on a phone at a realistic size, \"This is what you get\" on a computer, wallets named only when on", async () => {
+  await test("L2 sample ticket: in the opening section on a phone at a realistic size, \"How your ticket works\" on a computer, wallets named only when on", async () => {
     const p = await open(PHONE, { config: (c) => ({ ...c, features: { ...(c.features || {}), walletApple: false, walletGoogle: false } }) });
     const r = await p.evaluate(() => {
       const t = document.querySelector(".hero .hero-ticket .ticket");
@@ -132,23 +136,24 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
     await p.ctx.close();
     const d = await open(DESKTOP, { config: (c) => ({ ...c, features: { ...(c.features || {}), walletApple: true, walletGoogle: true } }) });
     const r2 = await d.evaluate(() => ({ art: !!document.querySelector("#your-ticket .ticket-demo-art .ticket")?.getBoundingClientRect().width, lead: document.querySelector("#your-ticket .lead")?.textContent || "" }));
-    assert(r2.art, "desktop: no sample ticket in \"This is what you get\"");
+    assert(r2.art, "desktop: no sample ticket in \"How your ticket works\"");
     assert(/Apple Wallet/.test(r2.lead) && /Google Wallet/.test(r2.lead), `wallets on but not named: ${r2.lead}`);
     await d.ctx.close();
   });
 
-  await test("L3 cashless band is always there: steps when nothing is on sale, a rail when it is", async () => {
+  await test("L3 cashless band is always there: one line when nothing is on sale, a rail when it is", async () => {
     sql(DATA, "UPDATE events SET cashless_enabled = 0");
     for (const size of [DESKTOP, PHONE]) {
       const p = await open(size);
       const r = await p.evaluate(() => {
         const band = document.querySelector("#cashless");
         const vis = (el) => !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0;
-        return { shown: vis(band), steps: [...document.querySelectorAll("#cashless-how li")].filter(vis).map((li) => li.innerText.replace(/\s+/g, " ")), rail: vis(document.querySelector("#cashless-rail")), org: document.querySelector("[data-cl-org]")?.getAttribute("href"), all: vis(document.querySelector("[data-cl-all]")), state: band?.querySelector(".cashless-home")?.dataset.cashlessState };
+        return { shown: vis(band), h: Math.round(band.getBoundingClientRect().height), line: document.querySelector("#cashless-h")?.innerText.replace(/\s+/g, " ") || "", lists: band.querySelectorAll("ol, ul").length, rail: vis(document.querySelector("#cashless-rail")), org: document.querySelector("[data-cl-org]")?.getAttribute("href"), all: vis(document.querySelector("[data-cl-all]")), state: band?.querySelector(".cashless-home")?.dataset.cashlessState };
       });
       assert(r.shown, `${size[0]}: no cashless band without cashless events`);
-      assert(r.steps.length === 4 && /wristband/i.test(r.steps[0]) && /top up/i.test(r.steps[1]) && /tap/i.test(r.steps[2]) && /don.t spend/i.test(r.steps[3]), `${size[0]}: steps ${JSON.stringify(r.steps)}`);
-      assert(r.org === "/sell" && !r.rail && !r.all && r.state === "how", `${size[0]}: ${JSON.stringify(r)}`);
+      assert(/wristband/i.test(r.line) && /top up/i.test(r.line) && /tap/i.test(r.line) && /don.t spend/i.test(r.line) && !r.lists, `${size[0]}: not one line ${JSON.stringify(r)}`);
+      assert(r.h <= (size === PHONE ? 300 : 140), `${size[0]}: the cashless band is ${r.h}px tall`);
+      assert(r.org === "/sell" && !r.rail && !r.all && r.state === "line", `${size[0]}: ${JSON.stringify(r)}`);
       assert(!p.problems.length, p.problems.join("; "));
       await p.ctx.close();
     }
@@ -156,9 +161,9 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
     const p = await open(DESKTOP);
     const r = await p.evaluate(() => {
       const vis = (el) => !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0;
-      return { cards: [...document.querySelectorAll("#cashless-rail .event-card")].map((a) => a.getAttribute("href")), steps: vis(document.querySelector("#cashless-how")), all: vis(document.querySelector("[data-cl-all]")), state: document.querySelector(".cashless-home").dataset.cashlessState };
+      return { cards: [...document.querySelectorAll("#cashless-rail .event-card")].map((a) => a.getAttribute("href")), all: vis(document.querySelector("[data-cl-all]")), state: document.querySelector(".cashless-home").dataset.cashlessState };
     });
-    assert(r.cards.length === 1 && r.cards[0] === `/events/${SEED.events.paid.slug}` && !r.steps && r.all && r.state === "events", JSON.stringify(r));
+    assert(r.cards.length === 1 && r.cards[0] === `/events/${SEED.events.paid.slug}` && r.all && r.state === "events", JSON.stringify(r));
     await p.click("[data-cl-all]");
     await p.waitForFunction(() => /cashless=1/.test(location.search));
     assert(!p.problems.length, p.problems.join("; "));
@@ -213,25 +218,27 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
     await q.ctx.close();
   });
 
-  await test("L6 'How tickets work' and 'Event safety' sit in one balanced row", async () => {
-    let p = await open(DESKTOP);
-    const r = await p.evaluate(() => {
-      const row = document.querySelector("[data-home-pair]"), wrap = row.getBoundingClientRect();
-      const [a, b] = [...row.children].map((c) => { const x = c.getBoundingClientRect(); return { cls: c.className, l: x.left, r: x.right, t: Math.round(x.top), h: Math.round(x.height), text: c.innerText.replace(/\s+/g, " ") }; });
-      const cs = getComputedStyle(row);
-      return { a, b, wl: wrap.left + parseFloat(cs.paddingLeft), wr: wrap.right - parseFloat(cs.paddingRight), steps: document.querySelectorAll(".how-steps li").length };
-    });
-    assert(/how-card/.test(r.a.cls) && /safety-teaser/.test(r.b.cls), JSON.stringify(r));
-    assert(r.a.t === r.b.t && Math.abs(r.a.h - r.b.h) <= 2, `not one balanced row: ${JSON.stringify(r)}`);
-    assert(Math.abs(r.a.l - r.wl) < 2 && Math.abs(r.b.r - r.wr) < 2 && r.b.l > r.a.r, `row does not span the page: ${JSON.stringify(r)}`);
-    assert(r.steps === 4 && /Buy/.test(r.a.text) && /phone/.test(r.a.text) && /gate/.test(r.a.text) && /resell/i.test(r.a.text), r.a.text);
-    assert(/Event safety/.test(r.b.text) && /Read the guide/.test(r.b.text), r.b.text);
-    assert(!p.problems.length, p.problems.join("; "));
-    await p.ctx.close();
-    p = await open(PHONE);
-    const s = await p.evaluate(() => { const row = document.querySelector("[data-home-pair]"); const cs = getComputedStyle(row); const w = row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); return [...row.children].map((c) => Math.round(c.getBoundingClientRect().width - w)); });
-    assert(s.every((d) => Math.abs(d) <= 1), `phone: cards are not full width ${JSON.stringify(s)}`);
-    await p.ctx.close();
+  await test("L6 one 'How your ticket works' section with a safety link, one strip for organisers and businesses", async () => {
+    for (const size of [DESKTOP, PHONE]) {
+      const p = await open(size);
+      const r = await p.evaluate(() => {
+        const t = (sel) => document.querySelector(sel)?.innerText.replace(/\s+/g, " ") || "";
+        const h2 = [...document.querySelectorAll("main h2")].map((h) => h.textContent.trim());
+        return {
+          h2, steps: [...document.querySelectorAll("#your-ticket .ticket-demo-points li")].map((li) => li.innerText.replace(/\s+/g, " ")),
+          safety: document.querySelector("#your-ticket [data-safety-link]")?.getAttribute("href"),
+          old: !!document.querySelector("[data-home-pair], .how-card, .ad-band, .safety-teaser"),
+          biz: t("#for-business"), links: [...document.querySelectorAll("#for-business a")].map((a) => a.getAttribute("href")),
+          bands: document.querySelectorAll("main .promo-band").length,
+        };
+      });
+      assert(r.h2.includes("How your ticket works") && !r.h2.some((h) => /This is what you get|From checkout to the gate/.test(h)), `${size[0]}: headings ${JSON.stringify(r.h2)}`);
+      assert(r.steps.length === 4 && /Buy/.test(r.steps[0]) && /phone/.test(r.steps[1]) && /gate/.test(r.steps[2]) && /resell/i.test(r.steps[3]), `${size[0]}: steps ${JSON.stringify(r.steps)}`);
+      assert(r.safety === "/safety" && !r.old, `${size[0]}: safety link or old sections ${JSON.stringify(r)}`);
+      assert(r.bands === 1 && /For organisers and businesses/i.test(r.biz) && ["/sell", "/organisers", "/advertise", "/partners"].every((h) => r.links.includes(h)), `${size[0]}: business strip ${JSON.stringify(r)}`);
+      assert(!p.problems.length, p.problems.join("; "));
+      await p.ctx.close();
+    }
   });
 
   await test("L7 hero card: featured (or next big) event on a computer, hidden on a phone", async () => {
@@ -264,14 +271,14 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
         const lum = (c) => { const m = c.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return [0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]), m[3] ?? 1]; };
         const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const s = getComputedStyle(e); const bg = s.backgroundColor; if (s.backgroundImage !== "none" && !/^url/.test(s.backgroundImage)) { const cs = s.backgroundImage.match(/rgba?\([^)]+\)|#[0-9a-f]{3,6}/gi); if (cs) return cs; } if (bg && lum(bg)[1] > 0.5) return [bg]; } return ["rgb(255,255,255)"]; };
         const low = [];
-        for (const el of document.querySelectorAll(".site-banner *, #your-ticket *, #cities *, #cashless *, #grid .more-soon *, [data-home-pair] *, .hero-pick *")) {
+        for (const el of document.querySelectorAll(".site-banner *, #your-ticket *, #cities *, #cashless *, #grid .more-soon *, #for-business *, .hero-pick *")) {
           if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
           const r = el.getBoundingClientRect(); if (!r.width || getComputedStyle(el).visibility === "hidden") continue;
           const fg = lum(getComputedStyle(el).color)[0];
           for (const bg of bgOf(el)) { const b = /^#/.test(bg) ? null : lum(bg)[0]; if (b === null) continue; const ratio = (Math.max(fg, b) + 0.05) / (Math.min(fg, b) + 0.05); if (ratio < 4.5) low.push(`${ratio.toFixed(2)} "${el.textContent.trim().slice(0, 30)}"`); }
         }
         const tap = [];
-        if (phone) for (const el of document.querySelectorAll("main .btn, main button, main .chip, .site-banner button, main select, main input, .city-tile, .cl-org, .more-soon-link, .safety-teaser-link")) {
+        if (phone) for (const el of document.querySelectorAll("main .btn, main button, main .chip, .site-banner button, main select, main input, .city-tile, .cl-org, .more-soon-link, .safety-link, .promo-partner")) {
           const r = el.getBoundingClientRect(); if (!r.width || getComputedStyle(el).display === "none" || el.closest(".sr-only, [hidden]")) continue;
           if (r.height < 40 - 0.5) tap.push(`${Math.round(r.height)} "${el.innerText.trim().slice(0, 20)}"`);
         }
@@ -289,6 +296,55 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
       assert(!p.problems.length, `${size[0]}: ${p.problems.join("; ")}`);
       await shot(p, `L8-${size[0]}`);
       await p.ctx.close();
+    }
+  });
+
+  await test("L9 phone: the plain list shows 4 events and 'See all N events'; a search shows them all", async () => {
+    let p = await open(PHONE, { events: (b) => manyEvents(b, 9) });
+    const vis = () => p.evaluate(() => [...document.querySelectorAll("#grid > *")].filter((c) => getComputedStyle(c).display !== "none").length);
+    const btn = p.locator("[data-see-all]");
+    assert((await vis()) === 4, `phone: ${await vis()} events shown before See all`);
+    assert(await btn.isVisible() && /See all 9 events/.test(await btn.innerText()), `phone: button ${await btn.innerText().catch(() => "missing")}`);
+    assert(!(await p.locator("[data-result-count]").isVisible()), "the 'Showing' line shows while the list is cut short");
+    await shot(p, "L9-phone");
+    await btn.click();
+    assert((await vis()) === 9 && !(await btn.isVisible()), `after See all: ${await vis()} shown`);
+    assert(await p.evaluate(() => document.activeElement?.closest("#grid > :nth-child(5)") !== null), "focus did not move to the 5th event");
+    assert(!p.problems.length, p.problems.join("; "));
+    await p.ctx.close();
+    p = await open(PHONE, { events: (b) => manyEvents(b, 9) });
+    await p.fill("#q", "a");
+    await p.click("#search button");
+    await p.waitForFunction(() => !document.querySelector("#grid .spinner"));
+    await p.waitForTimeout(300);
+    assert(!(await p.locator("[data-see-all]").isVisible()) && !(await p.evaluate(() => document.querySelector("#grid").classList.contains("is-trimmed"))), "a search still cuts the list short");
+    await p.ctx.close();
+    const d = await open(DESKTOP, { events: (b) => manyEvents(b, 9) });
+    assert((await d.evaluate(() => document.querySelectorAll("#grid .event-card").length)) === 9 && !(await d.locator("[data-see-all]").isVisible()), "a computer cuts the list short");
+    await d.ctx.close();
+  });
+
+  await test("L10 the stock 'Start selling' announcement is off until an admin saves one; a saved one stays as saved", async () => {
+    const stock = sql(DATA, "SELECT value FROM site_settings WHERE \"key\" = 'banner'");
+    sql(DATA, "DELETE FROM site_settings WHERE \"key\" = 'banner'");
+    try {
+      const pub = await (await fetch(`${BASE}/api/site`)).json();
+      assert(pub.banner === null, `stock announcement switched on: ${JSON.stringify(pub.banner)}`);
+      let p = await open(PHONE);
+      assert(!(await p.$(".site-banner")), "the stock announcement shows on the home page");
+      await p.ctx.close();
+      const mine = { enabled: true, text: `Gates open at 5pm ${Date.now().toString(36)}.`, linkText: "", linkUrl: "" };
+      await admin.call("PUT", "/api/admin/settings/banner", mine);
+      const read = async () => { const x = await admin.call("GET", "/api/admin/settings"); return (x.settings || x).banner || {}; };
+      const saved = await read();
+      assert(saved.enabled === true && saved.text === mine.text, `admin save lost: ${JSON.stringify(saved)}`);
+      // Saving it again with what the admin page read back (extra keys included) still works.
+      await admin.call("PUT", "/api/admin/settings/banner", { ...saved, enabled: false });
+      const again = await read();
+      assert(again.enabled === false && again.text === mine.text, `second save: ${JSON.stringify(again)}`);
+    } finally {
+      sql(DATA, "DELETE FROM site_settings WHERE \"key\" = 'banner'");
+      for (const row of stock) sql(DATA, "INSERT INTO site_settings (\"key\", value, updated_at) VALUES ('banner', ?, ?)", [row.value, new Date().toISOString()]);
     }
   });
 
