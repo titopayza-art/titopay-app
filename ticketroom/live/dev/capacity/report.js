@@ -6,7 +6,7 @@
 //   capacity-<label>.json   page timings and the door test (measure.js)
 //   <label>.loadtest.json   crowds: browsing, booking rush, oversell (loadtest.js)
 //   <label>.gen.json        the data made (gen.php)
-//   <label>.extra.json      optional further crowd runs (same format as loadtest)
+//   <label>.extra*.json     optional further crowd runs (same format as loadtest)
 //   driver*.log             optional: "=== <label>" then "database file: 45M" or
 //                           "database size: 45M" (the size on disk after loading)
 // Only what is in the files is reported: nothing is estimated here.
@@ -64,7 +64,8 @@ for (const db of ["sqlite", "mysql"]) {
       return [l, n(d.scans), n(d.scansPerSecond), ms(d.p95), ms(d.p99), n(d.outcomes?.admitted), n(d.rescans?.already_used), ok ? "yes" : "no"];
     }));
   }
-  const crowds = mine.flatMap((l) => [...(read(`${l}.loadtest.json`) || []), ...(read(`${l}.extra.json`) || [])].map((r) => [l, r]));
+  const extras = (l) => fs.readdirSync(DIR).filter((f) => f.startsWith(`${l}.extra`) && f.endsWith(".json")).sort().flatMap((f) => read(f) || []);
+  const crowds = mine.flatMap((l) => [...(read(`${l}.loadtest.json`) || []), ...extras(l)].map((r) => [l, r]));
   if (crowds.length) {
     line("### Crowds (each visitor has its own address; production limits on)");
     line("Without pauses each visitor asks again the moment it has an answer, far harder than real people. Rows with pauses are closer to real browsing.");
