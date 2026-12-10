@@ -1,6 +1,6 @@
 // TicketRoom back office. The server enforces every permission; the UI only
 // hides what a role cannot do.
-import { barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime } from "/assets/core.js";
+import { categoryLabel, barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime } from "/assets/core.js";
 import { teamSection, teamActivity } from "/assets/team.js";
 import { deskPicker } from "/assets/cashdesk.js";
 import { socialStudio } from "/assets/social.js";
@@ -8,6 +8,7 @@ import { copilotPage } from "/assets/copilot.js";
 import { aiProvidersPage } from "/assets/aigw.js";
 import { proposalsPage } from "/assets/proposals-admin.js";
 import { mapsKit } from "/assets/maps.js";
+import { wrappedKit, WRAPPED_THEMES } from "/assets/wrapped.js";
 
 const main = $("#main");
 let R = new Set();
@@ -37,6 +38,100 @@ async function posterChanges() {
       if (!(await confirmDialog("Put the earlier poster back?", "The event page shows the earlier poster again, and the organiser is emailed that the new one did not meet the listing rules.", { confirm: "Put it back" }))) return;
       go("revert", "The earlier poster is back. The organiser has been emailed.");
     });
+  });
+}
+
+// Approved organisers' changes to their own details (name, contact email and
+// number, about text, logo) wait here. Nothing changes until one is approved.
+const ORG_DETAIL_WORDS = { name: "Name", contactEmail: "Contact email", contactPhone: "Contact number", description: "About", logoUploadId: "Logo" };
+// Year in review: switch it on at year end, pick the year's theme, preview it
+// (sample numbers or one customer's real year) and start the emails.
+async function wrappedAdmin() {
+  const d = await get("/api/admin/wrapped");
+  const s = d.settings, k = d.counts, n = (v) => Number(v || 0).toLocaleString("en-ZA");
+  const kit = wrappedKit({ html, raw, render, post, toast, categoryLabel });
+  const canEdit = R.has("admin");
+  render(main, html`${head("Year in review", "Each customer's year on TicketRoom as a story in that year's theme. They see it when they sign in, and get it by email if they agreed to emails from us.")}
+    <div class="kpis kpis-4">
+      <div class="kpi"><div class="k">Customers with a ${d.year} story</div><div class="v">${n(k.customers)}</div></div>
+      <div class="kpi"><div class="k">Can be emailed</div><div class="v">${n(k.canEmail)}</div></div>
+      <div class="kpi"><div class="k">Emailed</div><div class="v">${n(k.emailed)}</div></div>
+      <div class="kpi"><div class="k">Watched</div><div class="v">${n(k.seen)}</div>${k.customers ? html`<div class="s">${Math.round((k.seen / k.customers) * 100)}% of customers</div>` : ""}</div>
+    </div>
+    <form class="card stack" id="wr-form">
+      <h2 class="mb-0">Release</h2>
+      <p class="small muted mb-0">${s.enabled ? `Out since ${fmtDateTime(s.releasedAt)}${s.releasedBy ? ` (${s.releasedBy})` : ""}.` : "Not out yet. Nobody sees it until you switch it on."}
+        ${s.emailOn ? ` Emails started ${fmtDateTime(s.emailStartedAt)}; they go out in batches of 300 every few minutes, once per customer.` : ""}</p>
+      <label class="check"><input type="checkbox" name="enabled" ${raw(s.enabled ? "checked" : "")} ${raw(canEdit ? "" : "disabled")}> Show it to customers when they sign in</label>
+      <label class="check"><input type="checkbox" name="emailOn" ${raw(s.emailOn ? "checked" : "")} ${raw(canEdit ? "" : "disabled")}> Email it to customers who agreed to emails from TicketRoom</label>
+      <div class="field" style="max-width:220px"><label for="wr-year">Year</label><select id="wr-year" name="year" ${raw(canEdit ? "" : "disabled")}>
+        <option value="">Automatic (${d.year})</option>${[0, 1, 2].map((i) => new Date().getFullYear() - i).map((y) => html`<option value="${y}" ${raw(s.year === y ? "selected" : "")}>${y}</option>`)}</select></div>
+      <fieldset class="stack"><legend>Theme</legend><p class="small muted mb-0">A new look each year. Leave it on automatic to take the next one in turn.</p>
+        <div class="wr-themes">
+          <label><input type="radio" name="theme" value="" ${raw(!s.theme ? "checked" : "")} ${raw(canEdit ? "" : "disabled")}><span class="wr-swatch wr-t-${d.theme}"><b>${String(d.year)}</b></span><span class="small"><strong>Automatic</strong> (${d.themes[d.theme]})</span></label>
+          ${Object.entries(d.themes).map(([key, name]) => html`<label><input type="radio" name="theme" value="${key}" ${raw(s.theme === key ? "checked" : "")} ${raw(canEdit ? "" : "disabled")}><span class="wr-swatch wr-t-${key}"><b>${String(d.year)}</b></span><span class="small"><strong>${name}</strong></span></label>`)}
+        </div></fieldset>
+      ${canEdit ? html`<div class="row end"><button class="btn btn-primary">Save</button></div>` : ""}
+    </form>
+    <section class="card stack" id="wr-preview">
+      <h2 class="mb-0">Preview</h2>
+      <p class="small muted mb-0">See the story as a customer will. Leave the email empty for sample numbers, or enter a customer's email to see their real year (this is logged).</p>
+      <div class="row wrap"><div class="field grow"><label for="wr-email">Customer email (optional)</label><input id="wr-email" type="email" autocomplete="off"></div>
+        <div class="field"><label for="wr-ptheme">Theme</label><select id="wr-ptheme"><option value="">As saved</option>${Object.entries(d.themes).map(([key, name]) => html`<option value="${key}">${name}</option>`)}</select></div></div>
+      <div class="row end"><button class="btn btn-primary" type="button" data-wr-preview>Play the preview</button></div>
+    </section>`);
+  const pv = $("#wr-preview [data-wr-preview]");
+  pv.addEventListener("click", async () => {
+    pv.disabled = true;
+    try {
+      const p = await post("/api/admin/wrapped/preview", { email: $("#wr-email").value.trim() || undefined, theme: $("#wr-ptheme").value || undefined });
+      if (!p.stats.events) { toast("That customer has no events in that year, so there is no story for them.", "bad"); return; }
+      p.themeName = d.themes[p.theme];
+      kit.story(p, { preview: true });
+    } catch (err) { toast(err.message, "bad"); } finally { pv.disabled = false; }
+  });
+  if (!canEdit) return;
+  onSubmit($("#wr-form"), async (v, f) => {
+    const body = { enabled: !!f.enabled.checked, emailOn: !!f.emailOn.checked, year: v.year ? Number(v.year) : undefined, theme: v.theme || undefined };
+    if (body.emailOn && !s.emailOn && !(await confirmDialog("Start the emails?", `About ${n(k.canEmail)} customers who agreed to emails from TicketRoom will get their year by email, once each.`, { confirm: "Start the emails" }))) return;
+    await put("/api/admin/wrapped", body);
+    toast("Saved.", "good");
+    wrappedAdmin();
+  });
+}
+void WRAPPED_THEMES;
+async function organiserChanges(view = "pending") {
+  const { requests } = await get(`/api/admin/organiser-changes?status=${view}`);
+  const shown = (k, v) => (k === "logoUploadId" ? (v ? html`<img class="org-logo-mini" src="/media/${v}" alt="Logo" loading="lazy">` : html`<span class="muted">No logo</span>`) : v ? html`<span class="prose">${String(v)}</span>` : html`<span class="muted">Empty</span>`);
+  const card = (r) => html`<article class="card stack oc-item" data-oc="${r.id}" data-seen="${r.updated_at}">
+    <div class="row between"><div><h3 class="mb-0">${r.organiser_name}${r.organiser_ref ? html` <span class="mono small muted">${r.organiser_ref}</span>` : ""}</h3>
+      <p class="small muted mb-0">Asked by ${r.requester_name} (${r.requester_email}) · ${fmtDateTime(r.updated_at)}</p></div>
+      ${r.status === "pending" ? html`<span class="badge warn">Waiting</span>` : html`<span class="badge ${r.status === "approved" ? "good" : "bad"}">${r.status === "approved" ? "Approved" : "Not approved"}${r.reviewer_name ? ` · ${r.reviewer_name}` : ""}</span>`}</div>
+    <div class="table-wrap"><table><thead><tr><th>Detail</th><th>Now</th><th>Asked for</th></tr></thead><tbody>
+      ${Object.keys(r.changes).map((k) => html`<tr><td>${ORG_DETAIL_WORDS[k] || k}</td><td>${shown(k, r.before[k])}</td><td><strong>${shown(k, r.changes[k])}</strong></td></tr>`)}</tbody></table></div>
+    ${r.changes.contactEmail && r.status === "pending" ? html`<p class="callout warn small mb-0">The contact email changes. Check the request is genuine before approving: we email both the old and the new address with the decision.</p>` : ""}
+    ${r.status === "pending" ? html`<div class="field"><label for="oc-note-${r.id}">Note to the organiser <span class="muted">(needed to turn it down)</span></label><textarea id="oc-note-${r.id}" rows="2" maxlength="1000" data-note></textarea></div>
+      <div class="row end"><button class="btn btn-ghost btn-sm" data-reject>Don't approve</button><button class="btn btn-primary btn-sm" data-approve>Approve and apply</button></div>`
+      : r.review_note ? html`<p class="small mb-0">Note sent: ${r.review_note}</p>` : ""}
+  </article>`;
+  render(main, html`${head("Organiser detail changes", "Approved organisers change their name, contact details, about text and logo only with your approval. Their current details stay on their event pages until you approve.")}
+    <div class="chips" role="tablist">${[["pending", "Waiting"], ["reviewed", "Decided"]].map(([k, l]) => html`<button class="chip" data-view="${k}" aria-pressed="${k === view}">${l}</button>`)}</div>
+    ${requests.length ? html`<div class="stack mt">${requests.map(card)}</div>` : empty(view === "pending" ? "No organiser detail changes are waiting." : "No decided changes yet.")}`);
+  main.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => organiserChanges(b.dataset.view)));
+  main.querySelectorAll("[data-oc]").forEach((el) => {
+    const go = async (decision) => {
+      const noteEl = el.querySelector("[data-note]");
+      const note = noteEl.value.trim();
+      if (decision === "reject" && note.length < 5) { toast("Write a short note so the organiser knows why.", "bad"); noteEl.focus(); return; }
+      el.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      try {
+        await post(`/api/admin/organiser-changes/${el.dataset.oc}/review`, { decision, note, seen: el.dataset.seen });
+        toast(decision === "approve" ? "Approved. The new details are live and the organiser has been emailed." : "Not approved. The organiser has been emailed.", "good");
+      } catch (err) { toast(err.message, "bad"); }
+      organiserChanges(view);
+    };
+    el.querySelector("[data-approve]")?.addEventListener("click", () => go("approve"));
+    el.querySelector("[data-reject]")?.addEventListener("click", () => go("reject"));
   });
 }
 
@@ -262,14 +357,41 @@ const reason = (title, msg, label = "Reason") => confirmDialog(title, msg, { con
 
 function nav(counts = {}) {
   const c = (n) => (n ? html`<span class="count">${n}</span>` : "");
-  render($("#sidenav"), html`<a href="#/">Overview</a><a href="#/copilot">AI Copilot</a>
-    <div class="sect">Operations</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/proposals" data-role-need="admin support">Proposals</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a><a href="#/events">All events${c(counts.events)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/tags" data-feature="tags">Tags</a><a href="#/terminals" data-feature="pos">Terminals</a><a href="#/wallets" data-feature="cashDesk">Wristbands & wallets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a>
+  // Grouped by the job at hand: what waits for a decision first, then the
+  // day-to-day areas, money, marketing, the website and the system.
+  render($("#sidenav"), html`<div class="nav-find"><input type="search" placeholder="Find a page" aria-label="Find a page in the admin menu" data-nav-find autocomplete="off"></div>
+    <a href="#/">Overview</a><a href="#/copilot">AI Copilot</a>
+    <div class="sect">Needs a decision</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/organiser-changes" data-role-need="admin support">Organiser detail changes${c(counts.orgChanges)}</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a>
+    <div class="sect">Events & sales</div><a href="#/events">All events${c(counts.events)}</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a><a href="#/test-event" data-role-need="admin">Test event</a>
+    <div class="sect">Customers & support</div><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a>
+    <div class="sect">At the event</div><a href="#/tags" data-feature="tags">Tags</a><a href="#/terminals" data-feature="pos">Terminals</a><a href="#/wallets" data-feature="cashDesk">Wristbands & wallets</a>
     <div class="sect" data-feature="finance" data-role-need="admin finance">Finance</div><a href="#/refunds" data-feature="finance" data-role-need="admin finance">Refunds${c(counts.refunds)}</a><a href="#/payouts" data-feature="finance" data-role-need="admin finance">Payouts${c(counts.payouts)}</a><a href="#/payments" data-feature="finance" data-role-need="admin finance">Payments & webhooks</a><a href="#/reconciliation" data-feature="finance" data-role-need="admin finance">Reconciliation${c(counts.recon)}</a><a href="#/ledger" data-feature="finance" data-role-need="admin finance">Ledger</a>
-    <div class="sect">Website</div><a href="#/visitors">Website visitors</a><a href="#/social">Social posts</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a><a href="#/site">Site settings</a><a href="#/posters">Advertising posters</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/test-event" data-role-need="admin">Test event</a><a href="#/assistant">AI Chatbot</a><a href="#/ai-providers" data-role-need="admin">AI providers</a><a href="#/maps" data-role-need="admin">Google Maps</a><a href="#/emails">Email templates</a>
-    <div class="sect">Governance</div><a href="#/integrations" data-role-need="admin">Integrations</a><a href="#/backups" data-role-need="admin">Backups</a><a href="#/audit">Audit log</a><a href="#/outbox">Messages</a>
+    <div class="sect">Marketing</div><a href="#/social">Social posts</a><a href="#/wrapped" data-role-need="admin support">Year in review</a><a href="#/posters">Advertising posters</a><a href="#/proposals" data-role-need="admin support">Proposals</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/visitors">Website visitors</a>
+    <div class="sect">Website & AI</div><a href="#/site">Site settings</a><a href="#/emails">Email templates</a><a href="#/careers" data-role-need="admin">Careers</a><a href="#/assistant">AI Chatbot</a><a href="#/ai-providers" data-role-need="admin">AI providers</a><a href="#/maps" data-role-need="admin">Google Maps</a>
+    <div class="sect">System</div><a href="#/integrations" data-role-need="admin">Integrations</a><a href="#/backups" data-role-need="admin">Backups</a><a href="#/audit">Audit log</a><a href="#/outbox">Messages</a>
     <div class="sect">You</div><a href="#/staff">Staff & roles</a><a href="#/password">My password</a>`);
   // Each person sees only the sections their roles can open.
   $$("#sidenav [data-role-need]").forEach((a) => { if (!a.dataset.roleNeed.split(" ").some((r) => R.has(r))) a.remove(); });
+  // A heading with nothing under it (roles or switched-off features) goes too.
+  features().then((f) => {
+    const on = (el) => !el.dataset.feature || f[el.dataset.feature] !== false;
+    $$("#sidenav .sect").forEach((h) => {
+      let el = h.nextElementSibling, any = false;
+      while (el && !el.classList.contains("sect")) { if (el.tagName === "A" && on(el)) any = true; el = el.nextElementSibling; }
+      h.hidden = !any;
+    });
+  }).catch(() => {});
+  // Find a page: narrows the menu as you type; Enter opens the first match.
+  const find = $("#sidenav [data-nav-find]");
+  find?.addEventListener("input", () => {
+    const q = find.value.trim().toLowerCase();
+    $$("#sidenav a").forEach((a) => a.classList.toggle("nav-miss", !!q && !a.textContent.toLowerCase().includes(q)));
+    $$("#sidenav .sect").forEach((h) => h.classList.toggle("nav-miss", !!q));
+  });
+  find?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { const a = $$("#sidenav a").find((x) => !x.classList.contains("nav-miss") && x.offsetParent); if (a) { e.preventDefault(); location.hash = a.getAttribute("href"); find.value = ""; find.dispatchEvent(new Event("input")); } }
+    if (e.key === "Escape") { find.value = ""; find.dispatchEvent(new Event("input")); }
+  });
   $("#sidenav [data-featured-nav]")?.addEventListener("click", () => {
     sessionStorage.setItem("adm_ev", "featured");
     if (location.hash.startsWith("#/events")) events();
@@ -293,9 +415,115 @@ function ovBuckets(daily, days) {
   });
   return [...out.values()];
 }
+// ---- Overview charts (plain SVG and HTML; the chart colours are tokens in tr.css) ----
+const niceMax = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v) || v; };
+// A curve through the points that never overshoots (monotone cubic), so a
+// quiet day never dips below zero.
+function smoothPath(pts) {
+  if (pts.length < 2) return pts.length ? `M${pts[0][0]},${pts[0][1]}` : "";
+  const n = pts.length, dx = [], m = [], t = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / m[i - 1] + (dx[i] + 2 * dx[i - 1]) / m[i]);
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += ` C${(pts[i][0] + h).toFixed(1)},${(pts[i][1] + h * t[i]).toFixed(1)} ${(pts[i + 1][0] - h).toFixed(1)},${(pts[i + 1][1] - h * t[i + 1]).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
+  }
+  return d;
+}
+// One series over time: a line with a soft fill, four gridlines, and a
+// crosshair with a tooltip on hover or touch. A table of the same numbers sits
+// under it for screen readers.
+function areaChart(data, { label, value, fmt, title, tickEvery = 1 }) {
+  const W = 760, H = 250, L = 58, RR = 14, T = 16, B = 30;
+  const vals = data.map(value), max = niceMax(Math.max(1, ...vals));
+  const x = (i) => L + (data.length === 1 ? (W - L - RR) / 2 : (i * (W - L - RR)) / (data.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const pts = vals.map((v, i) => [x(i), y(v)]), line = smoothPath(pts);
+  const area = pts.length ? `${line} L${x(data.length - 1).toFixed(1)},${H - B} L${x(0).toFixed(1)},${H - B} Z` : "";
+  const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => html`<line class="grid${f ? "" : " base"}" x1="${L}" x2="${W - RR}" y1="${y(max * f)}" y2="${y(max * f)}"/><text class="axis" x="${L - 8}" y="${y(max * f) + 4}" text-anchor="end">${fmt(max * f)}</text>`);
+  const xl = data.map((d, i) => (i % tickEvery === 0 || i === data.length - 1) && !(i === data.length - 1 && i % tickEvery && i % tickEvery < tickEvery / 2) ? html`<text class="axis" x="${x(i)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"}">${label(d)}</text>` : "");
+  return html`<svg class="chart area-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}" data-area>
+      <defs><linearGradient id="ov-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--viz-line)" stop-opacity=".30"/><stop offset="1" stop-color="var(--viz-line)" stop-opacity="0"/></linearGradient></defs>
+      ${grid}${xl}<path class="area" d="${area}" fill="url(#ov-fill)"/><path class="line" d="${line}"/>
+      <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/><circle class="dot" r="5" cx="0" cy="0" visibility="hidden"/>
+      <rect class="hit" x="${L}" y="${T}" width="${W - L - RR}" height="${H - T - B}"/></svg>
+    <div class="chart-tip" role="status" hidden></div>
+    <details class="chart-table"><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th>Period</th><th class="num">${title}</th></tr></thead><tbody>${data.map((d) => html`<tr><td>${label(d)}</td><td class="num">${fmt(value(d))}</td></tr>`)}</tbody></table></div></details>`;
+}
+function wireArea(wrap, data, { label, value, fmt }) {
+  const svg = $("svg[data-area]", wrap), tip = $(".chart-tip", wrap);
+  if (!svg || !data.length) return;
+  const W = 760, H = 250, L = 58, RR = 14, T = 16, B = 30;
+  const max = niceMax(Math.max(1, ...data.map(value)));
+  const x = (i) => L + (data.length === 1 ? (W - L - RR) / 2 : (i * (W - L - RR)) / (data.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const cross = $(".cross", svg), dot = $(".dot", svg);
+  const show = (cx) => {
+    const box = svg.getBoundingClientRect(), vx = ((cx - box.left) / box.width) * W;
+    const i = Math.max(0, Math.min(data.length - 1, Math.round(((vx - L) / (W - L - RR)) * (data.length - 1))));
+    const px = x(i), py = y(value(data[i]));
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("visibility", "visible");
+    tip.hidden = false;
+    render(tip, html`<span>${label(data[i])}</span><strong>${fmt(value(data[i]))}</strong>`);
+    const left = (px / W) * box.width, top = (py / H) * box.height;
+    tip.style.left = `${Math.max(8, Math.min(box.width - tip.offsetWidth - 8, left - tip.offsetWidth / 2))}px`;
+    tip.style.top = `${Math.max(0, top - tip.offsetHeight - 12)}px`;
+  };
+  const hide = () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.hidden = true; };
+  svg.addEventListener("pointermove", (e) => show(e.clientX));
+  svg.addEventListener("pointerdown", (e) => show(e.clientX));
+  svg.addEventListener("pointerleave", hide);
+}
+// A small trend line for a KPI tile.
+function sparkline(vals) {
+  if (vals.length < 2 || !vals.some((v) => v)) return "";
+  const W = 120, H = 34, max = Math.max(...vals) || 1;
+  const pts = vals.map((v, i) => [(i * W) / (vals.length - 1), H - 3 - ((H - 6) * v) / max]);
+  const d = smoothPath(pts);
+  return html`<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="spark-fill" d="${d} L${W},${H} L0,${H} Z"/><path class="spark-line" d="${d}"/></svg>`;
+}
+// Orders by weekday and hour (South African time): darker means more.
+const DAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+function heatmap(heat) {
+  const max = Math.max(0, ...heat.flat());
+  if (!max) return empty("No orders in this period yet.");
+  const step = (v) => (v ? Math.min(5, Math.ceil((v / max) * 5)) : 0);
+  const hourName = (h) => `${String(h).padStart(2, "0")}:00`;
+  let best = [0, 0]; heat.forEach((r, d) => r.forEach((v, h) => { if (v > heat[best[0]][best[1]]) best = [d, h]; }));
+  return html`<p class="small muted mb-0">Busiest: <strong>${["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"][best[0]]} around ${hourName(best[1])}</strong>.</p>
+    <div class="heat" role="table" aria-label="Orders by weekday and hour">
+      <div class="heat-row heat-head" role="row"><span role="columnheader"></span>${Array.from({ length: 24 }, (_, h) => html`<span role="columnheader" class="heat-h">${h % 3 === 0 ? String(h).padStart(2, "0") : ""}</span>`)}</div>
+      ${heat.map((r, d) => html`<div class="heat-row" role="row"><span role="rowheader" class="heat-d">${DAYS_SHORT[d]}</span>${r.map((v, h) => html`<span role="cell" class="heat-c s${step(v)}" data-tip="${DAYS_SHORT[d]} ${hourName(h)}: ${plural(v, "order")}" aria-label="${DAYS_SHORT[d]} ${hourName(h)}, ${plural(v, "order")}"></span>`)}</div>`)}
+    </div>
+    <div class="heat-key" aria-hidden="true"><span>Fewer</span>${[1, 2, 3, 4, 5].map((i) => html`<i class="heat-c s${i}"></i>`)}<span>More</span></div>`;
+}
+// Parts of a whole as one bar, with a legend that carries the numbers.
+function splitBar(items, fmt) {
+  const total = items.reduce((a, x) => a + x.v, 0);
+  if (!total) return empty("No sales in this period yet.");
+  return html`<div class="split" role="img" aria-label="${items.map((x) => `${x.label} ${Math.round((x.v / total) * 100)}%`).join(", ")}">${items.filter((x) => x.v).map((x) => html`<i class="viz-${x.slot}" style="flex:${x.v}" data-tip="${x.label}: ${fmt(x.v)}"></i>`)}</div>
+    <ul class="split-key">${items.map((x) => html`<li><i class="viz-${x.slot}"></i><span>${x.label}</span><strong>${fmt(x.v)}</strong><span class="muted small">${Math.round((x.v / total) * 1000) / 10}%</span></li>`)}</ul>`;
+}
+// One tooltip for every [data-tip] inside a chart card.
+function wireTips(root) {
+  $$("[data-tips]", root).forEach((card) => {
+    const tip = document.createElement("div"); tip.className = "chart-tip"; tip.hidden = true; card.append(tip);
+    card.addEventListener("pointerover", (e) => {
+      const t = e.target.closest("[data-tip]"); if (!t) { tip.hidden = true; return; }
+      tip.textContent = t.dataset.tip; tip.hidden = false;
+      const c = card.getBoundingClientRect(), r = t.getBoundingClientRect();
+      tip.style.left = `${Math.max(4, Math.min(c.width - tip.offsetWidth - 4, r.left - c.left + r.width / 2 - tip.offsetWidth / 2))}px`;
+      tip.style.top = `${r.top - c.top - tip.offsetHeight - 8}px`;
+    });
+    card.addEventListener("pointerleave", () => { tip.hidden = true; });
+  });
+}
 async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays")) || 30) {
   const [d, o] = await Promise.all([get("/api/admin/dashboard"), get(`/api/admin/overview?days=${days}`)]);
-  nav({ orgs: d.organisers.pending, verif: d.ops.verification_pending, events: d.events.pending + d.events.cancel_requests, eventChanges: d.events.change_requests, refunds: d.ops.refunds_pending, payouts: d.ops.payouts_open, recon: d.ops.recon_exceptions, support: d.ops.support_open, promotions: d.ops.promotions_social });
+  nav({ orgs: d.organisers.pending, orgChanges: d.ops.organiser_changes, verif: d.ops.verification_pending, events: d.events.pending + d.events.cancel_requests, eventChanges: d.events.change_requests, refunds: d.ops.refunds_pending, payouts: d.ops.payouts_open, recon: d.ops.recon_exceptions, support: d.ops.support_open, promotions: d.ops.promotions_social });
   // text is [one, many]: "1 refund awaiting…", "3 refunds awaiting…".
   const alert = (n, text, href, kind = "warn") => n ? html`<a class="attn ${kind}" href="${href}"><span class="n">${n}</span><span class="t">${n === 1 ? text[0] : text[1]}</span><span class="go" aria-hidden="true">›</span></a>` : "";
   // Which build is running, so an upload can be checked at a glance.
@@ -306,32 +534,39 @@ async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays
     const pct = Math.round(((now - was) / was) * 100);
     return pct ? html`<span class="trend ${pct > 0 ? "up" : "down"}">${Math.abs(pct)}%</span> on the ${period} before` : `Same as the ${period} before`;
   };
-  const kpi = (label, value, sub, extra = "") => html`<div class="kpi"><div class="k">${label}</div><div class="v">${value}</div><div class="s">${sub}</div>${extra ? html`<div class="s">${extra}</div>` : ""}</div>`;
+  const kpi = (label, value, sub, extra = "", spark = "") => html`<div class="kpi${spark ? " has-spark" : ""}"><div class="k">${label}</div><div class="v">${value}</div><div class="s">${sub}</div>${extra ? html`<div class="s">${extra}</div>` : ""}${spark}</div>`;
+  const sp = (f) => sparkline(ovBuckets(o.daily, o.days).map(f));
   const conv = o.funnel.eventPage ? Math.round((Math.min(o.funnel.orders, o.funnel.eventPage) / o.funnel.eventPage) * 1000) / 10 : 0;
   const avg = k.paidOrders.now ? Math.round(k.gmv.now / k.paidOrders.now) : 0;
   const refundPct = k.gmv.now ? Math.round((k.refunded.now / k.gmv.now) * 1000) / 10 : 0;
   const buckets = ovBuckets(o.daily, o.days), per = o.days <= 31 ? "day" : o.days > 120 ? "month" : "week";
   const SERIES = { gmv: ["Ticket sales", randShort], orders: ["Orders", (v) => n(Math.round(v))], visitors: ["Website visitors", (v) => n(Math.round(v))] };
-  const chart = (s) => barChart(buckets, { label: (x) => x.label, value: (x) => (s === "gmv" ? x.gmv / 100 : x[s]), fmt: SERIES[s][1], title: `${SERIES[s][0]} per ${per}`, tickEvery: Math.max(1, Math.ceil(buckets.length / 10)) });
+  const seriesOpts = (s) => ({ label: (x) => x.label, value: (x) => (s === "gmv" ? x.gmv / 100 : x[s]), fmt: SERIES[s][1], title: `${SERIES[s][0]} per ${per}`, tickEvery: Math.max(1, Math.ceil(buckets.length / 8)) });
+  const chart = (s) => areaChart(buckets, seriesOpts(s));
+  const u = await me().catch(() => null);
+  const saHour = Number(new Date().toLocaleString("en-ZA", { hour: "numeric", hour12: false, timeZone: "Africa/Johannesburg" }));
+  const hello = `${saHour < 12 ? "Good morning" : saHour < 18 ? "Good afternoon" : "Good evening"}${u?.fullName ? `, ${String(u.fullName).split(" ")[0]}` : ""}`;
+  const ch = o.channels;
+  const chSlot = { Online: 1, "Box office at the door": 2, "Retail partners": 3, Resale: 4 };
   const strip = (label, v, extra = "") => html`<div class="ov-stat"><div class="k">${label}</div><div class="v">${extra}${v}</div></div>`;
   const ev = (x) => html`<a href="#/events/${x.id}">${x.title}</a> <span class="muted small">${x.organiser}</span>`;
   const sell = (x) => x.capacity ? html`<div class="ov-sell"><div class="meter amber"><i data-pct="${Math.min(100, (x.sold / x.capacity) * 100)}"></i></div><span class="small">${Math.round((x.sold / x.capacity) * 100)}%</span></div>` : html`<span class="small muted">No limit set</span>`;
   const m = o.money;
   render(main, html`${head("Overview", `Signed in as ${[...R].join(", ")}.${build ? ` Running build ${build}.` : ""} Test orders and test events are left out.`,
       html`<div class="range-pick" role="group" aria-label="Period">${Object.entries(OV_RANGE).map(([v, l]) => html`<button type="button" data-days="${v}" aria-pressed="${String(+v === o.days)}">${l}</button>`)}</div>`)}
-    <section class="card ov-strips"><div><h3 class="small muted">Today so far</h3><div class="ov-strip">
+    <section class="ov-strips ov-hero"><div class="ov-hello"><p class="ov-hi">${hello}</p><p class="ov-date">${new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Johannesburg" })}</p>${sparkline(o.daily.slice(-30).map((x) => x.gmv))}</div><div><h3 class="small muted">Today so far</h3><div class="ov-strip">
         ${strip("Ticket sales", moneyExact(o.today.gmv))}${strip("Orders", n(o.today.orders))}${strip("Visitors", n(o.today.visitors))}${strip("On the site now", n(o.today.liveNow), html`<span class="live-dot" aria-hidden="true"></span>`)}</div></div>
       <div><h3 class="small muted">All time</h3><div class="ov-strip">
         ${strip("Ticket sales", moneyExact(d.sales.gmv_all))}${strip("Accounts", n(d.users.total))}${strip("Live events", n(d.events.live))}${strip("Approved organisers", n(d.organisers.approved))}</div></div></section>
     <h2 class="ov-h">Last ${period}</h2>
     <div class="kpis kpis-5">
-      ${kpi("Ticket sales", moneyExact(k.gmv.now), trend(k.gmv))}
+      ${kpi("Ticket sales", moneyExact(k.gmv.now), trend(k.gmv), "", sp((x) => x.gmv))}
       ${kpi("TicketRoom earnings", moneyExact(k.earned.now), trend(k.earned), "Fees after refunds")}
       ${kpi("Tickets issued", n(k.tickets.now), trend(k.tickets))}
-      ${kpi("Orders", n(k.orders.now), trend(k.orders), avg ? `${moneyExact(avg)} average paid order` : "")}
+      ${kpi("Orders", n(k.orders.now), trend(k.orders), avg ? `${moneyExact(avg)} average paid order` : "", sp((x) => x.orders))}
       ${kpi("Refunded", moneyExact(k.refunded.now), `${refundPct}% of ticket sales`)}</div>
     <div class="kpis kpis-5 mt">
-      ${kpi("Website visitors", n(k.visitors.now), trend(k.visitors))}
+      ${kpi("Website visitors", n(k.visitors.now), trend(k.visitors), "", sp((x) => x.visitors))}
       ${kpi("Visitors who bought", `${conv}%`, o.funnel.eventPage ? `${plural(o.funnel.orders, "order")} from ${n(o.funnel.eventPage)} event visitors` : "No event page visits counted yet")}
       ${kpi("New customers", n(k.customers.now), trend(k.customers))}
       ${kpi("New organisers", n(k.organisers.now), trend(k.organisers))}
@@ -339,6 +574,10 @@ async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays
     <section class="card mt"><div class="card-title"><h3 data-chart-title>Ticket sales per ${per}</h3>
         <div class="range-pick" role="group" aria-label="Show">${Object.entries(SERIES).map(([s, [l]]) => html`<button type="button" data-series="${s}" aria-pressed="${String(s === "gmv")}">${l}</button>`)}</div></div>
       <div class="chart-wrap" data-chart>${chart("gmv")}</div></section>
+    <div class="ov-row mt">
+      <section class="card" data-tips><div class="card-title"><h3>When people buy</h3><span class="small muted">Orders by day and hour, South African time</span></div>${heatmap(o.heat || [])}</section>
+      <section class="card"><h3>From visit to ticket</h3>${funnel([{ label: "Opened an event", n: o.funnel.eventPage }, { label: "Went to tickets", n: o.funnel.ticketPage }, { label: "Bought (paid orders)", n: o.funnel.orders }])}</section>
+    </div>
     <section class="card mt"><h2>Needs attention</h2><div class="attn-list">
       ${d.ops.payments_test ? html`<a class="attn warn" href="#/integrations"><span class="n">TEST</span><span class="t">Payments are in test mode<small>Buyers pay with practice payments and get TEST tickets the gate refuses${d.ops.test_orders ? ` (${d.ops.test_orders} so far)` : ""}. Switch to Live in Integrations before tickets go on sale.</small></span><span class="go" aria-hidden="true">›</span></a>` : ""}
       ${alert(d.organisers.pending, ["organiser awaiting approval", "organisers awaiting approval"], "#/organisers")}
@@ -346,6 +585,7 @@ async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays
       ${alert(d.events.pending, ["event awaiting approval", "events awaiting approval"], "#/events")}
       ${alert(d.events.cancel_requests, ["event cancellation request", "event cancellation requests"], "#/events")}
       ${alert(d.events.change_requests, ["event change request", "event change requests"], "#/event-changes")}
+      ${alert(d.ops.organiser_changes, ["organiser detail change to approve", "organiser detail changes to approve"], "#/organiser-changes")}
       ${alert(d.ops.refunds_pending, ["refund awaiting finance approval", "refunds awaiting finance approval"], "#/refunds")}
       ${alert(d.ops.refunds_failed, ["refund failed at the provider", "refunds failed at the provider"], "#/refunds", "bad")}
       ${alert(d.ops.payouts_open, ["payout open", "payouts open"], "#/payouts")}
@@ -360,7 +600,8 @@ async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays
     <div class="grid-2 mt">
       <section class="card"><h3>Top events</h3>${rankList(o.topEvents, { label: ev, value: (x) => x.gmv, fmt: moneyExact, none: "No sales in this period yet." })}</section>
       <section class="card"><h3>Top organisers</h3>${rankList(o.topOrganisers, { label: (x) => html`<a href="#/organisers/${x.id}">${x.name}</a> <span class="muted small">${plural(x.events, "event")}</span>`, value: (x) => x.gmv, fmt: moneyExact, none: "No sales in this period yet." })}</section>
-      <section class="card"><h3>How tickets were sold</h3>${rankList(o.channels.filter((c) => c.gmv > 0), { label: (x) => x.label, value: (x) => x.gmv, fmt: moneyExact, none: "No sales in this period yet." })}</section>
+      <section class="card" data-tips><h3>How tickets were sold</h3>${splitBar(ch.map((c) => ({ label: c.label, v: c.gmv, slot: chSlot[c.label] || 1 })), moneyExact)}</section>
+      <section class="card"><h3>Tickets by category</h3>${rankList(o.categories || [], { label: (x) => categoryLabel(x.category), value: (x) => x.tickets, none: "No tickets in this period yet." })}</section>
       <section class="card"><h3>Tickets by city</h3>${rankList(o.cities, { label: (x) => x.city, value: (x) => x.tickets, none: "No tickets in this period yet." })}</section>
     </div>
     <section class="card mt"><div class="card-title"><h3>Coming up in the next 14 days</h3><a class="btn btn-ghost btn-sm" href="#/events">All events</a></div>
@@ -379,11 +620,14 @@ async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays
       ${tbl(["Provider clearing", "#Ledger", "#Expected", "Check"], d.ledger.clearing.map((c) => html`<tr><td title="${c.account}">${accountName(c.account)}</td><td class="num">${moneyExact(c.ledgerCents)}</td><td class="num">${moneyExact(c.expectedCents)}</td><td>${badge(c.ok ? "matched" : "failed")}</td></tr>`))}
       ${moneyFindings(d.ledger.exceptions)}</section>`);
   paintMeters(main);
+  wireTips(main);
+  wireArea($("[data-chart]", main), buckets, seriesOpts("gmv"));
   $$("[data-days]", main).forEach((b) => b.addEventListener("click", () => { sessionStorage.setItem("adm_ovdays", b.dataset.days); overview(params, +b.dataset.days); }));
   $$("[data-series]", main).forEach((b) => b.addEventListener("click", () => {
     $$("[data-series]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     $("[data-chart-title]", main).textContent = `${SERIES[b.dataset.series][0]} per ${per}`;
     render($("[data-chart]", main), chart(b.dataset.series));
+    wireArea($("[data-chart]", main), buckets, seriesOpts(b.dataset.series));
   }));
 }
 
@@ -958,10 +1202,13 @@ async function supportCase(id) {
   }
 }
 
+// Record IDs show their first 8 characters; setting names (aigw.openai) show in words.
+const ENTITY_WORDS = { aigw: "AI gateway", openai: "OpenAI", anthropic: "Claude", gemini: "Gemini", maps: "Maps", copilot: "Copilot", assistant: "Assistant" };
+const auditEntity = (id) => !id ? "" : ENTITY_WORDS[id] ? ENTITY_WORDS[id] : /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/.test(id) ? id.split(".").map((w) => ENTITY_WORDS[w] || sentence(w.replace(/_/g, " "))).join(" · ") : html`<span class="mono">${id.slice(0, 8)}</span>`;
 async function audit() {
   const { entries } = await get("/api/admin/audit");
   render(main, html`${head("Audit log", "Append-only and hash-chained. The database refuses edits and deletions; the chain check detects tampering done around it.", html`<button class="btn btn-dark" data-verify>Verify chain</button>`)}
-    ${tbl(["When", "Actor", "Action", "Entity", "Details"], entries.map((e) => html`<tr><td class="small">${fmtDateTime(e.occurred_at)}</td><td class="small">${e.actor_name || e.actor_role}</td><td title="${e.action}">${sentence(String(e.action || "").replace(/\./g, " "))}</td><td class="small">${sentence(e.entity_type || "")} <span class="mono">${e.entity_id ? e.entity_id.slice(0, 8) : ""}</span></td><td class="tiny">${detailsText(e.details).slice(0, 200)}</td></tr>`))}`);
+    ${tbl(["When", "Actor", "Action", "Entity", "Details"], entries.map((e) => html`<tr><td class="small">${fmtDateTime(e.occurred_at)}</td><td class="small">${e.actor_name || e.actor_role}</td><td title="${e.action}">${sentence(String(e.action || "").replace(/\./g, " "))}</td><td class="small">${sentence(e.entity_type || "")} ${auditEntity(e.entity_id)}</td><td class="tiny">${detailsText(e.details).slice(0, 200)}</td></tr>`))}`);
   $("[data-verify]").addEventListener("click", async () => { const r = await get("/api/admin/audit/verify"); toast(r.ok ? `Chain intact (${r.checked} entries).` : `Chain BROKEN at entry ${r.brokenAt}.`, r.ok ? "good" : "bad"); });
 }
 
@@ -1812,7 +2059,7 @@ function practiceTickets(e, tickets) {
   }
   nav();
   router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/promotions", promotions],
-    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/copilot", () => copilotPage(main, { head })], ["/ai-providers", () => aiProvidersPage(main, { head })], ["/maps", () => mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, confirmDialog }).adminPage(main, { head })], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; });
+    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/organiser-changes", () => organiserChanges()], ["/wrapped", wrappedAdmin], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/copilot", () => copilotPage(main, { head })], ["/ai-providers", () => aiProvidersPage(main, { head })], ["/maps", () => mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, confirmDialog }).adminPage(main, { head })], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; });
 })();
 
 // Gemini settings (AI Chatbot page). Admins edit; everyone else reads.

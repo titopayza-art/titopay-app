@@ -35,7 +35,7 @@ route('GET', '/api/admin/proposals', function () {
     $term = trim((string) qs('q', ''));
     $where = []; $args = [];
     if ($status && in_array($status, PROPOSAL_STATUSES, true)) { $where[] = 'status = ?'; $args[] = $status; }
-    if ($term !== '') { $where[] = '(lower(company) LIKE ? OR lower(email) LIKE ? OR lower(contact_name) LIKE ? OR ref = ?)'; $l = '%' . mb_strtolower($term) . '%'; array_push($args, $l, $l, $l, strtoupper($term)); }
+    if ($term !== '') { $where[] = '(lower(company) LIKE ? OR email LIKE ? OR lower(contact_name) LIKE ? OR ref = ?)'; $l = '%' . mb_strtolower($term) . '%'; array_push($args, $l, $l, $l, strtoupper($term)); }
     // The editor only needs the choices below, so it asks with status=none.
     $list = $status === 'none' ? [] : rows('SELECT * FROM proposals' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY updated_at DESC LIMIT 200', $args);
     $counts = [];

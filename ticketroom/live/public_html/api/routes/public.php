@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 const PUBLIC_EVENT = "e.id, e.slug, e.title, e.is_free, e.summary, e.category, e.venue_name, e.address, e.city, e.province, e.starts_at, e.ends_at,
-  e.doors_open_at, e.image_upload_id, e.featured, e.age_restriction, e.age_groups, e.ref, e.status, e.sales_start_at, e.sales_end_at, e.presale_queue_enabled, e.cashless_enabled, e.service_fee_payer, o.name AS organiser_name, o.ref AS organiser_ref,
+  e.doors_open_at, e.image_upload_id, e.featured, e.age_restriction, e.age_groups, e.ref, e.status, e.sales_start_at, e.sales_end_at, e.presale_queue_enabled, e.waitlist_enabled, e.prereg_enabled, e.cashless_enabled, e.service_fee_payer, o.name AS organiser_name, o.ref AS organiser_ref,
   (SELECT MIN(price_cents) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale') AS from_price_cents,
   (SELECT COALESCE(SUM(quantity_total - quantity_sold - quantity_held),0) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale') AS remaining,
   (SELECT count(*) FROM event_likes l WHERE l.event_id = e.id) AS likes";
@@ -128,6 +128,7 @@ route('GET', '/api/public/events/:slug', function ($a) {
     }
     unset($t);
     $ev['salesOpen'] = $ev['status'] === 'published' && sales_open($ev);
+    $ev['preregOpen'] = prereg_open($ev);
     // TicketRoom Exchange: resale tickets for sold-out types (after the waitlist has had its turn).
     $ev['resaleOpen'] = resale_open($ev + ['doors_open_at' => $ev['doors_open_at']]);
     $ev['resale'] = $ev['salesOpen'] ? resale_public_listings($ev, $types) : [];

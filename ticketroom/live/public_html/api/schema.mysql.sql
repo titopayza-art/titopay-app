@@ -324,9 +324,11 @@ CREATE TABLE events (
   location_info MEDIUMTEXT,
   secret_location MEDIUMTEXT,
   reveal_at VARCHAR(40),
+  waitlist_enabled BIGINT NOT NULL DEFAULT 1,
+  prereg_enabled BIGINT NOT NULL DEFAULT 0,
   is_test BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_events_53 (slug),
+  UNIQUE KEY uq_events_55 (slug),
   FOREIGN KEY (created_by) REFERENCES users (id),
   FOREIGN KEY (image_upload_id) REFERENCES uploads (id),
   FOREIGN KEY (organiser_id) REFERENCES organisers (id),
@@ -408,6 +410,32 @@ CREATE UNIQUE INDEX event_change_requests_pending_uq ON event_change_requests (g
 CREATE INDEX event_change_requests_status_idx ON event_change_requests (status, created_at)
 ;;
 CREATE INDEX event_change_requests_organiser_idx ON event_change_requests (organiser_id, created_at)
+;;
+CREATE TABLE organiser_change_requests (
+  id VARCHAR(191) NOT NULL,
+  organiser_id VARCHAR(191) NOT NULL,
+  requested_by VARCHAR(191) NOT NULL,
+  changes_json MEDIUMTEXT NOT NULL,
+  before_json MEDIUMTEXT NOT NULL,
+  status VARCHAR(191) NOT NULL DEFAULT 'pending',
+  pending_key VARCHAR(191),
+  review_note MEDIUMTEXT,
+  reviewed_by VARCHAR(191),
+  reviewed_at MEDIUMTEXT,
+  created_at VARCHAR(40) NOT NULL,
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (reviewed_by) REFERENCES users (id),
+  FOREIGN KEY (requested_by) REFERENCES users (id),
+  FOREIGN KEY (organiser_id) REFERENCES organisers (id),
+  CHECK (status IN ('pending','approved','rejected','withdrawn'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE UNIQUE INDEX organiser_change_requests_pending_uq ON organiser_change_requests (pending_key)
+;;
+CREATE INDEX organiser_change_requests_org_idx ON organiser_change_requests (organiser_id, created_at)
+;;
+CREATE INDEX organiser_change_requests_status_idx ON organiser_change_requests (status, created_at)
 ;;
 CREATE TABLE ticket_types (
   id VARCHAR(191) NOT NULL,
@@ -2499,6 +2527,23 @@ CREATE TABLE maps_usage (
   cost_mc BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (day, api)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE TABLE event_preregistrations (
+  id VARCHAR(191) NOT NULL,
+  event_id VARCHAR(191) NOT NULL,
+  email MEDIUMTEXT NOT NULL,
+  email_key VARCHAR(191) NOT NULL,
+  full_name MEDIUMTEXT NOT NULL,
+  user_id MEDIUMTEXT,
+  created_at MEDIUMTEXT NOT NULL,
+  notified_at VARCHAR(40),
+  PRIMARY KEY (id),
+  FOREIGN KEY (event_id) REFERENCES events (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE UNIQUE INDEX event_prereg_one ON event_preregistrations (event_id, email_key)
+;;
+CREATE INDEX event_prereg_notify_idx ON event_preregistrations (event_id, notified_at)
 ;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;

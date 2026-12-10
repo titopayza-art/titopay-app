@@ -202,7 +202,7 @@ function org_event_shape(bool $partial = false): array
         'province' => R::oneOf(['Eastern Cape', 'Free State', 'Gauteng', 'KwaZulu-Natal', 'Limpopo', 'Mpumalanga', 'North West', 'Northern Cape', 'Western Cape'], ['optional' => true]),
         'startsAt' => R::date($o), 'endsAt' => R::date($o), 'doorsOpenAt' => R::date(['optional' => true]), 'capacity' => R::int(['min' => 1, 'max' => 200000] + $o),
         'salesStartAt' => R::date(['optional' => true]), 'salesEndAt' => R::date(['optional' => true]),
-        'presaleQueueEnabled' => org_bool(),
+        'presaleQueueEnabled' => org_bool(), 'waitlistEnabled' => org_bool(), 'preregEnabled' => org_bool(),
         'parkRideInfo' => R::text(['optional' => true, 'max' => 1200]),
         'parkRideUrl' => R::str(['optional' => true, 'max' => 500, 'pattern' => '#^https://[^\\s]+$#i', 'message' => 'Use a secure https:// link.']),
         'refundPolicy' => R::text(['optional' => true, 'max' => 2000]), 'accessibilityInfo' => R::text(['optional' => true, 'max' => 2000]), 'ageRestriction' => R::str(['optional' => true, 'max' => 60]),
@@ -279,7 +279,7 @@ function org_age_groups(array $b, ?string $restriction): array
 }
 const ORG_EVENT_COLS = ['title' => 'title', 'summary' => 'summary', 'description' => 'description', 'category' => 'category', 'venueName' => 'venue_name', 'address' => 'address',
     'city' => 'city', 'province' => 'province', 'startsAt' => 'starts_at', 'endsAt' => 'ends_at', 'doorsOpenAt' => 'doors_open_at', 'capacity' => 'capacity',
-    'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'presaleQueueEnabled' => 'presale_queue_enabled', 'parkRideInfo' => 'park_ride_info', 'parkRideUrl' => 'park_ride_url', 'refundPolicy' => 'refund_policy', 'accessibilityInfo' => 'accessibility_info',
+    'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'presaleQueueEnabled' => 'presale_queue_enabled', 'waitlistEnabled' => 'waitlist_enabled', 'preregEnabled' => 'prereg_enabled', 'parkRideInfo' => 'park_ride_info', 'parkRideUrl' => 'park_ride_url', 'refundPolicy' => 'refund_policy', 'accessibilityInfo' => 'accessibility_info',
     'ageRestriction' => 'age_restriction', 'transfersEnabled' => 'transfers_enabled', 'attendeeNamesRequired' => 'attendee_names_required', 'resaleEnabled' => 'resale_enabled', 'cashlessEnabled' => 'cashless_enabled', 'imageUploadId' => 'image_upload_id', 'isFree' => 'is_free',
     'ageGroups' => 'age_groups', 'lineup' => 'lineup', 'serviceFeePayer' => 'service_fee_payer', 'prohibitedItems' => 'prohibited_items', 'ticketGroups' => 'ticket_groups',
     'locationMode' => 'location_mode', 'lat' => 'lat', 'lng' => 'lng', 'placeId' => 'place_id', 'locationInfo' => 'location_info', 'secretLocation' => 'secret_location', 'revealAt' => 'reveal_at'];
@@ -380,6 +380,7 @@ function org_event_change_assert(array $event, array $b, bool $review = false): 
     $starts = $b['startsAt'] ?? $event['starts_at'];
     $ends = $b['endsAt'] ?? $event['ends_at'];
     if (!empty($b['presaleQueueEnabled']) && empty($b['salesStartAt']) && empty($event['sales_start_at'])) throw bad('Set a sales opening time before enabling the presale queue.', ['salesStartAt' => 'Required for the presale queue.']);
+    if (!empty($b['preregEnabled']) && empty($b['salesStartAt']) && empty($event['sales_start_at'])) throw bad('Set a sales opening time before turning on pre-registration.', ['salesStartAt' => 'Required for pre-registration.']);
     if (to_unix($ends) <= to_unix($starts)) throw bad('The event must end after it starts.');
     if (array_key_exists('isFree', $b) && (bool) $b['isFree'] !== (bool) $event['is_free']) {
         $paid = (int) val('SELECT COALESCE(SUM(CASE WHEN price_cents > 0 THEN 1 ELSE 0 END),0) FROM ticket_types WHERE event_id = ?', [$event['id']]);
@@ -676,22 +677,84 @@ route('GET', '/api/organiser/orgs', function () {
 
 route('GET', '/api/organiser/:orgId', function ($a) {
     ['organiser' => $o, 'role' => $role] = organiser_access(require_auth(), $a['orgId'], ORG_ALL);
-    return ['organiser' => org_view($o, $role)];
+    return ['organiser' => org_view($o, $role), 'detailsChange' => org_details_change($o['id'])];
 });
 
+// The organiser's own details. Before TicketRoom approves the organiser they
+// are part of the application under review, so they change straight away.
+// Once approved, a change waits for staff to approve it (Admin portal,
+// Organiser detail changes): the live details stay as they are until then.
+const ORG_DETAIL_FIELDS = ['name' => 'name', 'contactEmail' => 'contact_email', 'contactPhone' => 'contact_phone', 'description' => 'description', 'logoUploadId' => 'logo_upload_id'];
+const ORG_DETAIL_LABELS = ['name' => 'Name', 'contactEmail' => 'Contact email', 'contactPhone' => 'Contact number', 'description' => 'About', 'logoUploadId' => 'Logo'];
+function org_details_reviewed(array $o): bool { return in_array($o['status'] ?? '', ['approved', 'suspended'], true); }
+// The latest request: the waiting one, or the last decision in the past 30 days.
+function org_details_change(string $orgId): ?array
+{
+    $r = row("SELECT r.id, r.status, r.changes_json, r.before_json, r.review_note, r.created_at, r.updated_at, r.reviewed_at, u.full_name AS requester_name
+                FROM organiser_change_requests r JOIN users u ON u.id = r.requested_by
+               WHERE r.organiser_id = ? AND (r.status = 'pending' OR (r.status IN ('approved','rejected') AND r.reviewed_at > ?))
+               ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.updated_at DESC LIMIT 1", [$orgId, iso_in(-30 * 86400)]);
+    if (!$r) return null;
+    $back = array_flip(ORG_DETAIL_FIELDS);
+    $named = fn($j) => array_combine(array_map(fn($k) => $back[$k] ?? $k, array_keys((array) $j)), array_values((array) $j));
+    $changes = json_decode((string) $r['changes_json'], true) ?: []; $before = json_decode((string) $r['before_json'], true) ?: [];
+    return ['id' => $r['id'], 'status' => $r['status'], 'changes' => $changes ? $named($changes) : [], 'before' => $before ? $named($before) : [], 'reviewNote' => $r['review_note'],
+        'requestedBy' => $r['requester_name'], 'createdAt' => $r['created_at'], 'updatedAt' => $r['updated_at'], 'reviewedAt' => $r['reviewed_at']];
+}
+
 route('PATCH', '/api/organiser/:orgId', function ($a) {
-    ['role' => $role] = organiser_access(require_auth(), $a['orgId'], ORG_EDIT);
+    $u = require_auth();
+    ['organiser' => $o, 'role' => $role] = organiser_access($u, $a['orgId'], ORG_EDIT);
     $b = check(body(), ['name' => R::str(['min' => 2, 'max' => 120]), 'contactEmail' => R::email(), 'contactPhone' => R::phone(['optional' => true]), 'description' => R::text(['optional' => true, 'max' => 2000])]);
-    q('UPDATE organisers SET name = ?, contact_email = ?, contact_phone = ?, description = ? WHERE id = ?',
-        [$b['name'], $b['contactEmail'], $b['contactPhone'] ?? null, ($b['description'] ?? '') !== '' ? $b['description'] : null, $a['orgId']]);
+    $next = ['name' => $b['name'], 'contact_email' => $b['contactEmail'], 'contact_phone' => $b['contactPhone'] ?? null, 'description' => ($b['description'] ?? '') !== '' ? $b['description'] : null];
     // The logo: an uploaded image of this organiser's, or "" to remove it.
     if (array_key_exists('logoUploadId', body())) {
         $logo = trim((string) body()['logoUploadId']);
         if ($logo !== '' && !preg_match('/^[0-9a-f-]{36}$/', $logo)) throw bad('Logo not found.', ['logoUploadId' => 'Upload the logo again.']);
         if ($logo !== '') org_assert_upload($a['orgId'], $logo);
-        q('UPDATE organisers SET logo_upload_id = ? WHERE id = ?', [$logo !== '' ? $logo : null, $a['orgId']]);
+        $next['logo_upload_id'] = $logo !== '' ? $logo : null;
     }
-    return ['organiser' => org_view(row('SELECT * FROM organisers WHERE id = ?', [$a['orgId']]), $role)];
+    if (!org_details_reviewed($o)) {
+        $set = implode(', ', array_map(fn($c) => "$c = ?", array_keys($next)));
+        q("UPDATE organisers SET $set WHERE id = ?", [...array_values($next), $a['orgId']]);
+        return ['organiser' => org_view(row('SELECT * FROM organisers WHERE id = ?', [$a['orgId']]), $role), 'detailsChange' => org_details_change($a['orgId']), 'review' => false];
+    }
+    // Approved organisers: only what differs from the live details goes for review.
+    $changes = []; $before = [];
+    foreach ($next as $col => $v) if ((string) ($o[$col] ?? '') !== (string) ($v ?? '')) { $changes[$col] = $v; $before[$col] = $o[$col] ?? null; }
+    $pending = row("SELECT id FROM organiser_change_requests WHERE organiser_id = ? AND status = 'pending' LIMIT 1", [$a['orgId']]);
+    if (!$changes && !$pending) return ['organiser' => org_view($o, $role), 'detailsChange' => org_details_change($a['orgId']), 'review' => false, 'unchanged' => true];
+    limit('orgdetails', 20, 3600, $u['id']);
+    $now = now_iso();
+    $id = tx(function () use ($a, $u, $changes, $before, $now) {
+        $p = row("SELECT id FROM organiser_change_requests WHERE organiser_id = ? AND status = 'pending' LIMIT 1", [$a['orgId']]);
+        // Sending the live details again withdraws the waiting request.
+        if (!$changes) {
+            if ($p) q("UPDATE organiser_change_requests SET status = 'withdrawn', pending_key = NULL, updated_at = ? WHERE id = ? AND status = 'pending'", [$now, $p['id']]);
+            return null;
+        }
+        if ($p) {
+            q("UPDATE organiser_change_requests SET changes_json = ?, before_json = ?, requested_by = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+                [json_encode($changes, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), json_encode($before, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $u['id'], $now, $p['id']]);
+            return $p['id'];
+        }
+        return insert('organiser_change_requests', ['id' => uuid(), 'organiser_id' => $a['orgId'], 'requested_by' => $u['id'],
+            'changes_json' => json_encode($changes, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'before_json' => json_encode($before, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'status' => 'pending', 'pending_key' => $a['orgId'], 'created_at' => $now, 'updated_at' => $now])['id'];
+    });
+    audit($id ? 'organiser.details_change_requested' : 'organiser.details_change_withdrawn', ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $a['orgId'], 'organiserId' => $a['orgId'],
+        'details' => ['requestId' => $id ?? ($pending['id'] ?? null), 'fields' => array_map(fn($c) => array_flip(ORG_DETAIL_FIELDS)[$c], array_keys($changes))]]);
+    return ['organiser' => org_view($o, $role), 'detailsChange' => org_details_change($a['orgId']), 'review' => (bool) $id];
+});
+// Withdraw the waiting request; the live details stay as they are.
+route('DELETE', '/api/organiser/:orgId/details-change', function ($a) {
+    $u = require_auth();
+    ['role' => $role] = organiser_access($u, $a['orgId'], ORG_EDIT);
+    $p = row("SELECT id FROM organiser_change_requests WHERE organiser_id = ? AND status = 'pending' LIMIT 1", [$a['orgId']]);
+    if (!$p) throw not_found('There is no change waiting for review.');
+    if (!affected("UPDATE organiser_change_requests SET status = 'withdrawn', pending_key = NULL, updated_at = ? WHERE id = ? AND status = 'pending'", [now_iso(), $p['id']])) throw conflict('The change was reviewed in the meantime.', 'details_change_decided');
+    audit('organiser.details_change_withdrawn', ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $a['orgId'], 'organiserId' => $a['orgId'], 'details' => ['requestId' => $p['id']]]);
+    return ['organiser' => org_view(row('SELECT * FROM organisers WHERE id = ?', [$a['orgId']]), $role), 'detailsChange' => org_details_change($a['orgId'])];
 });
 
 route('PUT', '/api/organiser/:orgId/bank', function ($a) {
@@ -802,6 +865,7 @@ route('POST', '/api/organiser/:orgId/events', function ($a) {
     if (($b['locationMode'] ?? 'venue') !== 'venue') unset($b['lat'], $b['lng'], $b['placeId']);
     if ($b['endsAt'] <= $b['startsAt']) throw bad('The event must end after it starts.', ['endsAt' => 'Must be after the start.']);
     if (!empty($b['presaleQueueEnabled']) && empty($b['salesStartAt'])) throw bad('Set a sales opening time before enabling the presale queue.', ['salesStartAt' => 'Required for the presale queue.']);
+    if (!empty($b['preregEnabled']) && empty($b['salesStartAt'])) throw bad('Set a sales opening time before turning on pre-registration.', ['salesStartAt' => 'Required for pre-registration.']);
     org_assert_upload($org['id'], $b['imageUploadId'] ?? null);
     // The same event twice (same name, same start) is almost always a double
     // click or a copy made by mistake; listings and tickets would be split.

@@ -54,6 +54,8 @@ function setting_defaults(): array
         'aigw' => aigw_defaults(),
         // Google Maps (lib/maps.php, Admin portal, Maps): off, every part off.
         'maps' => maps_defaults(),
+        // Year in review for customers (lib/wrapped.php): off until an admin turns it on.
+        'wrapped' => wrapped_defaults(),
         // Organiser verification documents (POPIA). FICA records are kept 5
         // years after the relationship ends; replaced or rejected copies are
         // not records and go sooner.

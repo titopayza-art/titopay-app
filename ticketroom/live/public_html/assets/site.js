@@ -474,7 +474,7 @@ async function eventPage(slug, opts = {}) {
   const buyable = (t) => (t.release_state || "on_sale") === "on_sale";
   const forSale = ticketTypes.filter((t) => t.remaining > 0 && buyable(t));
   const fromCents = ticketTypes.length ? Math.min(...(forSale.length ? forSale : ticketTypes).map((t) => t.price_cents)) : null;
-  const buyLabel = e.is_free ? "Get free tickets" : "Buy tickets";
+  const buyLabel = !e.salesOpen && e.preregOpen ? "Pre-register" : e.is_free ? "Get free tickets" : "Buy tickets";
   const initials = (s) => String(s || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   const dateLine = html`${day(e.starts_at)}${dayNum(e.starts_at) === dayNum(e.ends_at) && monShort(e.starts_at) === monShort(e.ends_at) ? "" : ` to ${day(e.ends_at)}`}`;
   const previewBar = e.preview ? html`<div class="preview-bar" role="note"><div class="wrap row between"><span><strong>Preview.</strong> Only people with this link can see this page. Tickets go on sale once it is published.</span>
@@ -574,6 +574,30 @@ async function eventPage(slug, opts = {}) {
   const setStep = (n) => $$(".tix-steps li").forEach((li) => { const i = Number(li.dataset.step); li.classList.toggle("done", i < n); if (i === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
   setStep(0);
   const box = $("#box");
+  // Pre-registration before sales open: name and email (or one tap when signed in); one email when sales open.
+  let preregDone = false, viewer = null;
+  const isCust = (x) => !!x && (x.account_type || "customer") === "customer";
+  // Signed-in customers pre-register in one tap: drop the name and email fields once we know.
+  me().then((x) => { viewer = x; if (isCust(x)) $$("[data-prereg-form] .grid-2", box || document).forEach((g) => g.remove()); }).catch(() => {});
+  const preregBox = () => html`<section class="card prereg-box" data-prereg aria-labelledby="pr-h">
+      <h3 id="pr-h">Tickets go on sale ${fmtDate(e.sales_start_at, { weekday: "short", day: "numeric", month: "short" })} at ${fmtTime(e.sales_start_at)}</h3>
+      ${preregDone ? html`<p class="prereg-ok mb-0" role="status">${svgIcon("check", 16)}You're pre-registered. We'll email you when tickets go on sale.</p>`
+        : html`<p class="muted">Pre-register and we'll email you once, the moment tickets go on sale. It does not reserve a ticket.</p>
+        <form class="prereg-form" data-prereg-form novalidate>${isCust(viewer) ? "" : html`<div class="grid-2"><div class="field"><label for="pr-name">Name</label><input id="pr-name" name="fullName" autocomplete="name" required maxlength="120"></div>
+          <div class="field"><label for="pr-email">Email</label><input id="pr-email" name="email" type="email" autocomplete="email" required maxlength="254"></div></div>`}
+          <button class="btn btn-primary">${svgIcon("bell", 16)}Pre-register</button></form>`}</section>`;
+  box?.addEventListener("submit", async (ev) => {
+    const f = ev.target.closest("[data-prereg-form]");
+    if (!f) return;
+    ev.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    const btn = f.querySelector("button"); btn.disabled = true;
+    try {
+      const r = await post(`/api/public/events/${slug}/preregister`, isCust(viewer) ? {} : v);
+      preregDone = true; drawSelect();
+      toast(r.preregistration.already ? "You're already pre-registered." : "You're pre-registered.");
+    } catch (err) { btn.disabled = false; toast(err.message, "bad"); }
+  });
   const queueStorageKey = `tr_presale_${slug}`;
   let queueToken = e.presale_queue_enabled ? sessionStorage.getItem(queueStorageKey) || "" : "";
   let queueState = null;
@@ -731,7 +755,7 @@ async function eventPage(slug, opts = {}) {
           ${t.unlocked ? html`<div class="meta"><span class="tt-next">Unlocked with your code</span></div>` : ""}
           ${t.seated && buyable(t) && !closed && t.remaining > 0 ? html`<div class="tt-seats">${seatPick[t.id]?.length && qty[t.id] ? html`<span class="small">Seats ${seatPick[t.id].map((st) => st.short).join(", ")}</span>` : qty[t.id] ? html`<span class="small muted">Best available seats</span>` : ""}
             <button type="button" class="btn btn-ghost btn-sm" data-seats="${t.id}">${seatPick[t.id]?.length && qty[t.id] ? "Change seats" : "Choose seats"}</button></div>` : ""}
-          ${t.remaining === 0 && buyable(t) && !closed && !succeeded(t) ? (t.on_waitlist ? html`<p class="wl-on" role="status">You're on the waitlist. We'll email you when one comes up.</p>`
+          ${t.remaining === 0 && buyable(t) && !closed && !succeeded(t) && e.waitlist_enabled !== 0 ? (t.on_waitlist ? html`<p class="wl-on" role="status">You're on the waitlist. We'll email you when one comes up.</p>`
             : html`<button type="button" class="btn btn-ghost btn-sm wl-join" data-wl="${t.id}">Join the waitlist</button>`) : ""}</div>
         <div class="stepper" role="group" aria-label="${t.name} quantity"><button data-dec="${t.id}" aria-label="Fewer ${t.name}" ${raw(qty[t.id] === 0 ? "disabled" : "")}>−</button><output aria-live="polite">${qty[t.id]}</output><button data-inc="${t.id}" aria-label="More ${t.name}" ${raw(closed || !buyable(t) || qty[t.id] >= Math.min(t.per_order_limit, t.remaining) ? "disabled" : "")}>+</button></div></div>`;
     const groupStatus = (g) => { const open = g.types.filter((t) => t.remaining > 0 && buyable(t)); if (open.length) { const p = Math.min(...open.map((t) => t.price_cents)); return p === 0 ? "Free" : `From ${money(p)}`; } return g.types.some((t) => t.release_state === "next" || t.release_state === "scheduled") ? "Coming soon" : "Sold out"; };
@@ -739,7 +763,7 @@ async function eventPage(slug, opts = {}) {
     const disabled = count === 0 || closed || (!cfg.cardPaymentsEnabled && sub + xsub > 0);
     render(box, html`<div class="tix-grid"><div class="tix-list">
       <h2 id="tix-h" class="sr-only">Choose tickets</h2>
-      ${closed ? html`<p class="callout warn">${e.preview ? "Preview only. Tickets go on sale once the event is published." : e.status === "cancelled" ? "Sales are closed." : "Ticket sales are not open right now."}</p>` : ""}
+      ${closed && e.preregOpen ? preregBox() : closed ? html`<p class="callout warn">${e.preview ? "Preview only. Tickets go on sale once the event is published." : e.status === "cancelled" ? "Sales are closed." : "Ticket sales are not open right now."}</p>` : ""}
       ${venue && venue.sections.length && !closed ? html`<section class="card venue-card" aria-labelledby="vm-h"><div class="row between"><h3 id="vm-h" class="mb-0">Pick your seats</h3><button type="button" class="btn btn-ghost btn-sm" data-venue>See all blocks</button></div>
         <div class="venue-wrap">${venueSvg(venue.sections, venue.layout, { state: venueLook(pickedNow()), summary: blockNote })}</div>
         <p class="tiny muted mb-0">Tap a block to choose your seats, or add tickets below and we'll give you the best seats available.</p></section>` : ""}

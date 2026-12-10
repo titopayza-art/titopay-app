@@ -46,11 +46,13 @@ require TR_APP . '/lib/copilot_insights.php';
 require TR_APP . '/lib/aigw.php';
 require TR_APP . '/lib/proposals.php';
 require TR_APP . '/lib/maps.php';
+require TR_APP . '/lib/prereg.php';
+require TR_APP . '/lib/wrapped.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -246,7 +248,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 70;
+const SCHEMA_VERSION = 72;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -685,6 +687,31 @@ const UPGRADES = [
         ],
     ],
     // AI Copilot in the admin portal: conversations, proposed changes and files (lib/copilot.php).
+    // Organiser details changed only after staff approve (routes/organiser.php,
+    // routes/admin.php). One new table; nothing existing changes.
+    72 => [
+        'CREATE TABLE IF NOT EXISTS organiser_change_requests ( id TEXT PRIMARY KEY, organiser_id TEXT NOT NULL REFERENCES organisers(id), requested_by TEXT NOT NULL REFERENCES users(id), changes_json TEXT NOT NULL, before_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT \'pending\' CHECK (status IN (\'pending\',\'approved\',\'rejected\',\'withdrawn\')), pending_key TEXT, review_note TEXT, reviewed_by TEXT REFERENCES users(id), reviewed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
+        'CREATE UNIQUE INDEX IF NOT EXISTS organiser_change_requests_pending_uq ON organiser_change_requests (pending_key)',
+        'CREATE INDEX IF NOT EXISTS organiser_change_requests_org_idx ON organiser_change_requests (organiser_id, created_at)',
+        'CREATE INDEX IF NOT EXISTS organiser_change_requests_status_idx ON organiser_change_requests (status, created_at)',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS organiser_change_requests ( id VARCHAR(191) NOT NULL, organiser_id VARCHAR(191) NOT NULL, requested_by VARCHAR(191) NOT NULL, changes_json MEDIUMTEXT NOT NULL, before_json MEDIUMTEXT NOT NULL, status VARCHAR(191) NOT NULL DEFAULT \'pending\', pending_key VARCHAR(191) NULL, review_note MEDIUMTEXT NULL, reviewed_by VARCHAR(191) NULL, reviewed_at MEDIUMTEXT NULL, created_at VARCHAR(40) NOT NULL, updated_at MEDIUMTEXT NOT NULL, PRIMARY KEY (id), UNIQUE KEY organiser_change_requests_pending_uq (pending_key), KEY organiser_change_requests_org_idx (organiser_id, created_at), KEY organiser_change_requests_status_idx (status, created_at), CHECK (status IN (\'pending\',\'approved\',\'rejected\',\'withdrawn\')) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+        ],
+    ],
+    // Waitlist switch and pre-registration before sales open (lib/prereg.php).
+    // Added columns and one new table; existing events keep their waitlist on.
+    71 => [
+        'ALTER TABLE events ADD COLUMN waitlist_enabled INTEGER NOT NULL DEFAULT 1',
+        'ALTER TABLE events ADD COLUMN prereg_enabled INTEGER NOT NULL DEFAULT 0',
+        'CREATE TABLE IF NOT EXISTS event_preregistrations ( id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), email TEXT NOT NULL, email_key TEXT NOT NULL, full_name TEXT NOT NULL, user_id TEXT, created_at TEXT NOT NULL, notified_at TEXT )',
+        'CREATE UNIQUE INDEX IF NOT EXISTS event_prereg_one ON event_preregistrations (event_id, email_key)',
+        'CREATE INDEX IF NOT EXISTS event_prereg_notify_idx ON event_preregistrations (event_id, notified_at)',
+        'mysql' => [
+            'ALTER TABLE events ADD COLUMN waitlist_enabled BIGINT NOT NULL DEFAULT 1',
+            'ALTER TABLE events ADD COLUMN prereg_enabled BIGINT NOT NULL DEFAULT 0',
+            'CREATE TABLE IF NOT EXISTS event_preregistrations ( id VARCHAR(191) NOT NULL, event_id VARCHAR(191) NOT NULL, email VARCHAR(191) NOT NULL, email_key VARCHAR(191) NOT NULL, full_name MEDIUMTEXT NOT NULL, user_id VARCHAR(191) NULL, created_at VARCHAR(40) NOT NULL, notified_at VARCHAR(40) NULL, PRIMARY KEY (id), UNIQUE KEY event_prereg_one (event_id, email_key), KEY event_prereg_notify_idx (event_id, notified_at) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
+        ],
+    ],
     // Google Maps (lib/maps.php, upgrade 70): where each event is, saved venues, and the
     // calls made to Google per day. Added columns only; nothing existing changes.
     70 => [
@@ -965,7 +992,7 @@ function jobs(): array
 {
     return [
         ['expire-orders', 60, fn() => expire_due_orders()],
-        ['event-reminders', 600, fn() => send_reminders()], ['venue-reveals', 600, fn() => maps_send_reveals()],
+        ['event-reminders', 600, fn() => send_reminders()], ['venue-reveals', 600, fn() => maps_send_reveals()], ['prereg-on-sale', 300, fn() => prereg_send_on_sale()], ['wrapped-email', 300, fn() => wrapped_send_batch()],
         ['scanner-guides', 3600, fn() => send_scanner_guides()],
         // Every 5 days while an event sells: tickets sold and left, and how to sell faster.
         ['sales-updates', 3600, fn() => send_sales_updates()],

@@ -564,6 +564,25 @@ function tpl_text(string $name, array $a): array
         case 'organiserApproved':
             return ['subject' => "{$a['organiser']} is approved on TicketRoom",
                 'body' => $hi . "{$a['organiser']} has been approved. You can now send your events to us for review, and email people who asked to hear from you.\n\nGo to the organiser portal: $B/organisers\n\nFor now, free events are listed at no cost. Paid ticket sales are coming soon.\n\nIf you'd like a hand setting up your first event, ask us to call you at $B/contact." . FOOTER];
+        case 'wrapped':
+            $st = $a['stats']; $y = $st['year'];
+            $lines = ["Events: {$st['events']}", "Tickets: {$st['tickets']}"];
+            if (!empty($st['topCategory'])) $lines[] = 'Most loved: ' . ucfirst((string) $st['topCategory']['name']);
+            if (!empty($st['topCity'])) $lines[] = "Your city: {$st['topCity']['name']}";
+            if (!empty($st['first'])) $lines[] = "Where it started: {$st['first']['title']}";
+            if (!empty($st['topPercent'])) $lines[] = "You were in the top {$st['topPercent']}% of TicketRoom fans";
+            return ['subject' => "Your $y on TicketRoom is here",
+                'body' => $hi . "What a year. Here is your $y on TicketRoom ({$a['themeName']} edition):\n\n" . implode("\n", $lines)
+                    . "\n\nYou are {$st['persona']['name']}. {$st['persona']['line']}\n\nSee your whole year, and save the picture to share: {$a['url']}"
+                    . "\n\n-- \nYou're getting this because you agreed to TicketRoom emails. To stop them, change your choice under Settings in your account: $B/account#/settings" . FOOTER];
+        case 'organiserDetailsReviewed':
+            $what = implode(', ', array_map('strtolower', (array) ($a['fields'] ?? [])));
+            return ['subject' => !empty($a['approved']) ? "Your organiser details are updated" : "Your organiser details were not changed",
+                'body' => $hi . (!empty($a['approved'])
+                        ? "We approved the changes to {$a['organiser']}'s details" . ($what !== '' ? " ($what)" : '') . ". They now show on your event pages and in the organiser portal."
+                        : "We could not approve the changes to {$a['organiser']}'s details" . ($what !== '' ? " ($what)" : '') . ", so your details stay as they were.")
+                    . (!empty($a['note']) ? "\n\nFrom the TicketRoom team: {$a['note']}" : '')
+                    . "\n\nSee your details: $B/organisers#/settings\n\nIf you did not ask for this change, contact us straight away: $B/contact" . FOOTER];
         case 'organiserRejected':
             return ['subject' => 'About your TicketRoom organiser application',
                 'body' => $hi . "Thanks for applying to list events on TicketRoom as {$a['organiser']}. We can't approve the application at this stage."
@@ -587,6 +606,14 @@ function tpl_text(string $name, array $a): array
                     . "Event: {$a['event']['title']}\nDate and time: " . when_str($a['event']['starts_at']) . (!empty($a['event']['ends_at']) ? ' to ' . when_str($a['event']['ends_at']) : '') . "\nVenue: {$a['event']['venue_name']}, {$a['event']['city']}"
                     . (!empty($a['event']['address']) ? "\nAddress: {$a['event']['address']}" : '') . $a['event']['_lines']
                     . "\n\nCheck the latest information before travelling: {$a['eventUrl']}\nIf the change affects your plans, please use the TicketRoom contact form and include your order reference: $B/contact?topic=tickets" . FOOTER];
+        case 'preregConfirmed':
+            $e = $a['event'];
+            return ['subject' => "You're pre-registered for {$e['title']}",
+                'body' => $hi . "You're on the list for {$e['title']}. Tickets go on sale " . when_str($e['sales_start_at']) . ", and we will email you when they do.\n\nThe event: {$a['url']}\n\nPre-registering does not reserve a ticket. You only get this one email when sales open." . FOOTER];
+        case 'preregOnSale':
+            $e = $a['event'];
+            return ['subject' => "Tickets for {$e['title']} are on sale",
+                'body' => $hi . "Tickets for {$e['title']} are on sale now. You asked us to let you know.\n\n" . place($e) . "\n" . when_str($e['starts_at']) . "\n\nGet tickets: {$a['url']}" . FOOTER];
         case 'proposal':
             $p = $a['proposal']; $co = $p['company'];
             $note = trim((string) ($p['message'] ?? ''));
@@ -795,11 +822,15 @@ function email_catalog(): array
         ['key' => 'newsletterConfirm', 'name' => 'Confirm updates subscription', 'audience' => 'Subscriber', 'trigger' => 'When someone subscribes to updates on the website', 'sample' => fn() => tpl('newsletterConfirm', ['url' => "$B/subscribe?t=sample"])],
         ['key' => 'newsletterUpdate', 'name' => 'TicketRoom update', 'audience' => 'Subscriber', 'trigger' => 'Sent from Admin portal → Subscribers', 'sample' => fn() => tpl('newsletterUpdate', ['subject' => 'New this month on TicketRoom', 'message' => "Hi there,\n\nThree big free events have just been listed in Soweto and Pretoria, and the Derby Day tickets open on Friday.\n\nSee what's on: $B/", 'unsubscribeUrl' => "$B/unsubscribe?t=sample"])],
         ['key' => 'organiserApproved', 'name' => 'Organiser approved', 'audience' => 'Organiser', 'trigger' => 'When admin approves an organiser', 'sample' => fn() => tpl('organiserApproved', ['name' => 'Naledi Dlamini', 'organiser' => 'Soweto Community Arts'])],
+        ['key' => 'wrapped', 'name' => 'Year in review', 'audience' => 'Customer', 'trigger' => 'At year end, once Year in review is on and emails are started (customers who agreed to TicketRoom emails)', 'sample' => fn() => tpl('wrapped', ['name' => 'Lerato Mokoena', 'stats' => wrapped_sample(2026), 'themeName' => 'Golden Hour', 'url' => "$B/account#/wrapped"])],
+        ['key' => 'organiserDetailsReviewed', 'name' => 'Organiser details change reviewed', 'audience' => 'Organiser', 'trigger' => 'When staff approve or reject a change to an organiser\'s name, contact details, about text or logo', 'sample' => fn() => tpl('organiserDetailsReviewed', ['organiser' => 'Soweto Community Arts', 'approved' => true, 'note' => '', 'fields' => ['Name', 'Contact email']])],
         ['key' => 'organiserRejected', 'name' => 'Organiser not approved', 'audience' => 'Organiser', 'trigger' => 'When admin rejects an organiser', 'sample' => fn() => tpl('organiserRejected', ['name' => 'Naledi Dlamini', 'organiser' => 'Soweto Community Arts', 'reason' => "We couldn't verify the contact details."])],
         ['key' => 'eventPublished', 'name' => 'Event published', 'audience' => 'Organiser', 'trigger' => 'When admin approves an event', 'sample' => fn() => tpl('eventPublished', ['name' => 'Naledi Dlamini', 'event' => $ev, 'eventUrl' => "$B/events/soweto-sunset-sessions"])],
         ['key' => 'eventChangesRequested', 'name' => 'Event needs changes', 'audience' => 'Organiser', 'trigger' => 'When admin sends an event back', 'sample' => fn() => tpl('eventChangesRequested', ['name' => 'Naledi Dlamini', 'event' => $ev, 'reason' => 'Please add the full venue address and a poster image.'])],
         ['key' => 'eventChangeReviewed', 'name' => 'Event change request reviewed', 'audience' => 'Organiser', 'trigger' => 'When an admin approves or rejects a proposed event change', 'sample' => fn() => tpl('eventChangeReviewed', ['name' => 'Naledi Dlamini', 'event' => $ev, 'approved' => true, 'note' => 'Verified the updated venue and confirmed buyer notices.'])],
         ['key' => 'eventDetailsUpdated', 'name' => 'Important event details updated', 'audience' => 'Ticket holder', 'trigger' => 'After admin approves a title, date or venue change for a live event', 'sample' => fn() => tpl('eventDetailsUpdated', ['name' => 'Naledi Dlamini', 'event' => $ev, 'eventUrl' => "$B/events/soweto-sunset-sessions"])],
+        ['key' => 'preregConfirmed', 'name' => 'Pre-registration confirmed', 'audience' => 'Customer', 'trigger' => 'When someone pre-registers before sales open', 'sample' => fn() => tpl('preregConfirmed', ['name' => 'Thandi', 'event' => ['title' => 'Karoo Sound Festival', 'sales_start_at' => '2027-02-01T08:00:00.000Z'], 'url' => base_url() . '/events/karoo-sound'])],
+        ['key' => 'preregOnSale', 'name' => 'Tickets on sale (pre-registered)', 'audience' => 'Customer', 'trigger' => 'When sales open for an event they pre-registered for', 'sample' => fn() => tpl('preregOnSale', ['name' => 'Thandi', 'event' => ['title' => 'Karoo Sound Festival', 'venue_name' => 'Karoo Farm', 'city' => 'Graaff-Reinet', 'starts_at' => '2027-03-01T15:00:00.000Z'], 'url' => base_url() . '/events/karoo-sound'])],
         ['key' => 'proposal', 'name' => 'Proposal to a company', 'audience' => 'Company', 'trigger' => 'When staff send a proposal from Proposals', 'sample' => fn() => tpl('proposal', ['proposal' => ['company' => 'Soweto Community Arts', 'contact_name' => 'Naledi Dlamini', 'message' => null], 'url' => "$B/proposal?r=PR-SAMPLE&k=sample", 'from' => 'Thuso Tshiloane', 'again' => false])],
         ['key' => 'proposalResponse', 'name' => 'A company answered a proposal', 'audience' => 'Staff', 'trigger' => 'When a company answers a proposal on its page', 'sample' => fn() => tpl('proposalResponse', ['name' => 'Thuso Tshiloane', 'proposal' => ['company' => 'Soweto Community Arts', 'contact_name' => 'Naledi Dlamini', 'email' => 'naledi@example.co.za', 'ref' => 'PR-SAMPLE'], 'answer' => 'interested', 'note' => 'Can we talk on Thursday?', 'url' => "$B/admin#/proposals"])],
         ['key' => 'venueRevealed', 'name' => 'Secret venue revealed', 'audience' => 'Ticket holder', 'trigger' => 'At the time the organiser chose for a secret venue (Google Maps venue details)', 'sample' => fn() => tpl('venueRevealed', ['name' => 'Lerato Mokoena', 'event' => ['location_mode' => 'hidden', 'reveal_at' => iso_at(time() - 60), 'secret_location' => json_encode(['venueName' => 'The Warehouse', 'address' => '12 Gwigwi Mrwebi St, Newtown', 'city' => 'Johannesburg']), 'location_info' => json_encode(['entrance' => 'Side door on Jeppe Street', 'parking' => 'Secure parking at Mary Fitzgerald Square'])] + $ev, 'ticketCount' => 2])],

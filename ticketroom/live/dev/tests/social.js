@@ -1,4 +1,4 @@
-// Social posts in the admin portal, SO1-SO4:
+// Social posts in the admin portal, SO1-SO5:
 //   SO1 the event's details for posts: the link, the lowest price on sale,
 //       free and sold-out events; staff only
 //   SO2 the page draws the three posts and each downloads as a PNG at its
@@ -7,6 +7,9 @@
 //   SO4 TicketRoom's own posters: every template draws, the four sizes
 //       download (1080 × 1350, 1080 × 1920, 1080 × 1080, A4 2480 × 3508),
 //       the link follows the choice, and no prices, long dashes or "!"
+//   SO5 "Big and bold": light background and ink column, the big word and
+//       button follow the form, the colour choice, the four sizes, the
+//       organiser version links to /sell
 //
 //   node tests/social.js <dir from serve.sh> [port]
 const path = require("path");
@@ -85,7 +88,7 @@ const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
         await page.waitForTimeout(150);
         const cap = await page.inputValue("#bp-caption");
         clean(cap, t);
-        clean([await page.inputValue("#bp-tag"), await page.inputValue("#bp-title"), await page.inputValue("#bp-sub"), await page.inputValue("#bp-list")].join(" "), t);
+        clean((await page.$$eval("#bp-form input:not([type=checkbox]):not([type=file]), #bp-form textarea", (els) => els.map((e) => e.value))).join(" "), t);
         // Each preview has drawn something (not a blank canvas).
         const drawn = await page.$$eval("[data-fmt] canvas", (cs) => cs.map((c) => c.width > 0 && c.toDataURL().length > 20000));
         assert(drawn.length === 4 && drawn.every(Boolean), `${t}: ${js(drawn)}`);
@@ -107,6 +110,48 @@ const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
       await page.waitForTimeout(300);
       const cap = await page.inputValue("#bp-caption");
       assert(cap.startsWith("Book your Friday night") && !cap.includes("/sell"), cap);
+      assert(!errors.length, errors.join(" | "));
+    });
+
+    await test("SO5 Big and bold: light poster, own big word, button, colours, four sizes", async () => {
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+      await page.goto(`${BASE}/admin#/social/ticketroom`);
+      await page.waitForSelector(".brand-pick[data-t=bold]", { timeout: 15000 });
+      await page.click(".brand-pick[data-t=bold]");
+      await page.waitForSelector("#bp-big");
+      await page.waitForTimeout(300);
+      assert(/^\d{4}$/.test(await page.inputValue("#bp-big")) && await page.inputValue("#bp-cta") === "Find events" && await page.$("#bp-list") === null, "bold fields");
+      // Light background, the ink column on the right, the amber dot after the headline.
+      const px = (fmt, fx, fy) => page.$eval(`[data-fmt=${fmt}] canvas`, (c, [fx, fy]) => [...c.getContext("2d").getImageData(Math.round(c.width * fx), Math.round(c.height * fy), 1, 1).data].slice(0, 3), [fx, fy]);
+      const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 12);
+      assert(near(await px("feed", 0.02, 0.5), [247, 243, 234]), `cream: ${js(await px("feed", 0.02, 0.5))}`);
+      assert(near(await px("feed", 0.95, 0.4), [31, 63, 175]), `column: ${js(await px("feed", 0.95, 0.4))}`);
+      const before = await page.$eval("[data-fmt=feed] canvas", (c) => c.toDataURL());
+      await page.fill("#bp-big", "12.10");
+      await page.fill("#bp-cta", "Get tickets");
+      await page.waitForTimeout(300);
+      assert(before !== await page.$eval("[data-fmt=feed] canvas", (c) => c.toDataURL()), "redrawn after edits");
+      await page.selectOption("#bp-colours", "navy");
+      await page.waitForTimeout(300);
+      assert(near(await px("feed", 0.95, 0.4), [11, 29, 63]), `navy column: ${js(await px("feed", 0.95, 0.4))}`);
+      const want = { feed: [1080, 1350], story: [1080, 1920], square: [1080, 1080], a4: [2480, 3508] };
+      for (const [k, size] of Object.entries(want)) {
+        const [dl] = await Promise.all([page.waitForEvent("download"), page.click(`[data-dl=${k}]`)]);
+        assert(dl.suggestedFilename() === `ticketroom-bold-${k}.png`, dl.suggestedFilename());
+        const buf = require("fs").readFileSync(await dl.path());
+        assert(js(pngSize(buf)) === js(size) && buf.length > 50000, `${k}: ${js(pngSize(buf))}, ${buf.length} bytes`);
+      }
+      // The organiser version links to the selling page; back to the template's words.
+      await page.click(".brand-pick[data-t=boldsell]");
+      await page.waitForTimeout(300);
+      assert(await page.inputValue("#bp-link") === "/sell" && (await page.inputValue("#bp-caption")).includes("/sell") && await page.inputValue("#bp-cta") === "Start selling", "boldsell");
+      await page.fill("#bp-title", "Something else");
+      await page.click("[data-reset]");
+      assert(await page.inputValue("#bp-title") === "Sell out your next event", "reset");
+      // The ticket templates still work after a bold one.
+      await page.click(".brand-pick[data-t=how]");
+      await page.waitForSelector("#bp-list");
       assert(!errors.length, errors.join(" | "));
     });
   } finally { await b.close(); }

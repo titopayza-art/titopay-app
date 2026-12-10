@@ -71,10 +71,15 @@ function adm_overview(int $days): array
         'visitors' => $pair($site['totals']['visitors'], $site['totals']['prevVisitors']),
     ];
     // Sales per South African day, from hourly totals (works the same on SQLite and MySQL).
-    $byDay = [];
+    // The same hourly totals give "when people buy": orders by weekday and
+    // hour in South African time (Monday first).
+    $byDay = []; $heat = array_fill(0, 7, array_fill(0, 24, 0));
     foreach (rows("SELECT substr(o.paid_at, 1, 13) AS h, SUM(o.total_cents) AS gmv, COUNT(*) AS orders FROM orders o JOIN events e ON e.id = o.event_id
                     WHERE $paid AND o.paid_at >= ? GROUP BY substr(o.paid_at, 1, 13)", [$from]) as $r) {
-        $d = an_day(strtotime(str_replace('T', ' ', $r['h']) . ':00:00 UTC'));
+        $ts = strtotime(str_replace('T', ' ', $r['h']) . ':00:00 UTC');
+        $sa = $ts + 7200;
+        $heat[(int) gmdate('N', $sa) - 1][(int) gmdate('G', $sa)] += (int) $r['orders'];
+        $d = an_day($ts);
         $byDay[$d]['gmv'] = ($byDay[$d]['gmv'] ?? 0) + (int) $r['gmv'];
         $byDay[$d]['orders'] = ($byDay[$d]['orders'] ?? 0) + (int) $r['orders'];
     }
@@ -102,6 +107,8 @@ function adm_overview(int $days): array
         ['label' => 'Retail partners', 'gmv' => (int) $ch['retail']], ['label' => 'Resale', 'gmv' => (int) $ch['resale']]];
     $cities = $int(rows("SELECT COALESCE(NULLIF(e.city, ''), 'Online or not set') AS city, count(*) AS tickets FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id
                           WHERE $paid AND o.paid_at >= ? GROUP BY COALESCE(NULLIF(e.city, ''), 'Online or not set') ORDER BY tickets DESC LIMIT 6", [$from]), ['tickets']);
+    $categories = $int(rows("SELECT COALESCE(NULLIF(e.category, ''), 'other') AS category, count(*) AS tickets FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id
+                          WHERE $paid AND o.paid_at >= ? GROUP BY COALESCE(NULLIF(e.category, ''), 'other') ORDER BY tickets DESC LIMIT 8", [$from]), ['tickets']);
     $recent = $int(rows("SELECT o.reference, o.total_cents, o.paid_at, o.buyer_name, e.title AS event, e.slug
                            FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid ORDER BY o.paid_at DESC LIMIT 8"), ['total_cents']);
     $todayFrom = iso_at(strtotime(an_day() . ' 00:00 UTC') - 7200);
@@ -114,8 +121,26 @@ function adm_overview(int $days): array
     ];
     return ['days' => $days, 'from' => $fromDay, 'kpi' => $kpi, 'daily' => $daily, 'topEvents' => $topEvents, 'topOrganisers' => $topOrgs, 'upcoming' => $upcoming,
         'channels' => $channels, 'cities' => $cities, 'recent' => $recent, 'today' => ['gmv' => (int) $today['gmv'], 'orders' => (int) $today['orders'], 'visitors' => $site['today'], 'liveNow' => $site['liveNow']],
-        'money' => $money, 'funnel' => $site['funnel']];
+        'money' => $money, 'funnel' => $site['funnel'], 'heat' => $heat, 'categories' => $categories];
 }
+// Platform totals for the "tickets booked" social post: real counts, test
+// events and test orders left out. The post rounds them down.
+function adm_traction(): array
+{
+    $paid = 'o.status IN ' . REPORT_PAID . ' AND o.test = 0 AND e.is_test = 0';
+    return [
+        'tickets' => (int) val("SELECT count(*) FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id WHERE $paid"),
+        'events' => (int) val("SELECT count(*) FROM events WHERE is_test = 0 AND status IN ('published','completed')"),
+        'organisers' => (int) val("SELECT count(*) FROM organisers WHERE is_test = 0 AND status = 'approved'"),
+        'customers' => (int) val("SELECT count(*) FROM users WHERE account_type = 'customer' AND guest = 0 AND device_id IS NULL AND status <> 'deleted'"),
+        'cities' => (int) val("SELECT count(DISTINCT e.city) FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid AND e.city IS NOT NULL AND e.city <> ''"),
+        'at' => now_iso(),
+    ];
+}
+route('GET', '/api/admin/traction', function () {
+    adm_any();
+    return adm_traction();
+});
 route('GET', '/api/admin/overview', function () {
     adm_any();
     return adm_overview((int) (qs('days') ?: 30));
@@ -145,6 +170,7 @@ route('GET', '/api/admin/dashboard', function () {
         'recon_exceptions' => (int) val('SELECT count(*) FROM recon_items WHERE resolved = 0'),
         'support_open' => (int) val("SELECT count(*) FROM support_cases WHERE status IN ('open','in_progress')"),
         'poster_changes' => (int) val("SELECT count(*) FROM event_poster_changes WHERE status = 'new'"),
+        'organiser_changes' => (int) val("SELECT count(*) FROM organiser_change_requests WHERE status = 'pending'"),
         'unfulfilled' => (int) val("SELECT count(*) FROM orders WHERE status = 'paid_unfulfilled'"),
         'messages_failed' => (int) val("SELECT count(*) FROM message_outbox WHERE status = 'failed'"),
         'stale_payments' => (int) val("SELECT count(*) FROM payments WHERE status = 'pending' AND created_at < ?", [iso_in(-3600)]),
@@ -266,6 +292,66 @@ route('GET', '/api/admin/event-change-requests', function () {
     }
     unset($r);
     return ['requests' => $list];
+});
+
+// ---- organiser detail changes (routes/organiser.php) ----
+// Admins and support see and decide them; the live details change only on approval.
+route('GET', '/api/admin/organiser-changes', function () {
+    adm_admin_or_support();
+    $status = qs('status') ?: 'pending';
+    if (!in_array($status, ['pending', 'reviewed', 'all'], true)) throw bad('Choose pending, reviewed or all.');
+    $list = rows("SELECT r.id, r.organiser_id, r.status, r.changes_json, r.before_json, r.review_note, r.created_at, r.updated_at, r.reviewed_at,
+                         o.name AS organiser_name, o.ref AS organiser_ref, o.status AS organiser_status, o.contact_email, o.logo_upload_id,
+                         u.full_name AS requester_name, u.email AS requester_email, rv.full_name AS reviewer_name
+                    FROM organiser_change_requests r JOIN organisers o ON o.id = r.organiser_id JOIN users u ON u.id = r.requested_by LEFT JOIN users rv ON rv.id = r.reviewed_by
+                   WHERE (? = 'all' AND r.status <> 'withdrawn') OR (? = 'pending' AND r.status = 'pending') OR (? = 'reviewed' AND r.status IN ('approved','rejected'))
+                   ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.updated_at DESC LIMIT 300", [$status, $status, $status]);
+    $back = array_flip(ORG_DETAIL_FIELDS);
+    $named = fn($j) => $j ? array_combine(array_map(fn($k) => $back[$k] ?? $k, array_keys($j)), array_values($j)) : [];
+    foreach ($list as &$r) {
+        $r['changes'] = $named(json_decode((string) $r['changes_json'], true) ?: []);
+        $r['before'] = $named(json_decode((string) $r['before_json'], true) ?: []);
+        unset($r['changes_json'], $r['before_json']);
+    }
+    unset($r);
+    return ['requests' => $list, 'pending' => (int) val("SELECT count(*) FROM organiser_change_requests WHERE status = 'pending'")];
+});
+route('POST', '/api/admin/organiser-changes/:id/review', function ($a) {
+    $u = adm_admin_or_support();
+    limit('orgchangereview', 120, 3600, $u['id']);
+    $b = check(body(), ['decision' => R::oneOf(['approve', 'reject']), 'note' => R::text(['optional' => true, 'max' => 1000]), 'seen' => R::str(['min' => 10, 'max' => 40])]);
+    $note = trim((string) ($b['note'] ?? ''));
+    if ($b['decision'] === 'reject' && mb_strlen($note) < 5) throw invalid(['note' => 'Tell the organiser why, so they can send it again.']);
+    $now = now_iso();
+    [$r, $o, $changes] = tx(function () use ($a, $b, $u, $note, $now) {
+        $r = row('SELECT * FROM organiser_change_requests WHERE id = ?', [$a['id']]);
+        if (!$r) throw not_found('Request not found.');
+        if ($r['status'] !== 'pending') throw conflict('This request was already decided or withdrawn.', 'details_change_decided');
+        // The organiser may edit a waiting request; decide only what was on screen.
+        if ($b['seen'] !== $r['updated_at']) throw conflict('The organiser changed this request after you opened it. Look at it again.', 'details_change_stale');
+        $o = row('SELECT * FROM organisers WHERE id = ?', [$r['organiser_id']]);
+        $changes = json_decode((string) $r['changes_json'], true);
+        $before = json_decode((string) $r['before_json'], true);
+        if (!is_array($changes) || !is_array($before) || !$changes || array_diff_key($changes, array_flip(ORG_DETAIL_FIELDS))) throw conflict('The saved request is not valid. Ask the organiser to send it again.', 'invalid_details_change');
+        if ($b['decision'] === 'approve') {
+            foreach ($before as $col => $v) if ((string) ($o[$col] ?? '') !== (string) ($v ?? '')) throw conflict("The organiser's details changed after this request was sent. Reject it and ask them to send it again.", 'details_change_stale');
+            if (!empty($changes['logo_upload_id'])) org_assert_upload($o['id'], (string) $changes['logo_upload_id']);
+            $set = implode(', ', array_map(fn($c) => "$c = ?", array_keys($changes)));
+            q("UPDATE organisers SET $set WHERE id = ?", [...array_values($changes), $o['id']]);
+        }
+        if (!affected("UPDATE organiser_change_requests SET status = ?, pending_key = NULL, review_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+            [$b['decision'] === 'approve' ? 'approved' : 'rejected', $note !== '' ? $note : null, $u['id'], $now, $now, $r['id']])) throw conflict('This request was already decided.', 'details_change_decided');
+        audit($b['decision'] === 'approve' ? 'organiser.details_change_approved' : 'organiser.details_change_rejected', ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $o['id'], 'organiserId' => $o['id'],
+            'details' => ['requestId' => $r['id'], 'fields' => array_map(fn($c) => array_flip(ORG_DETAIL_FIELDS)[$c], array_keys($changes))]]);
+        return [$r, $o, $changes];
+    });
+    // Tell the organiser: the contact email in use after the decision, and the
+    // old one too when the contact email itself changed.
+    $approved = $b['decision'] === 'approve';
+    $to = array_values(array_unique(array_filter([$approved && isset($changes['contact_email']) ? $changes['contact_email'] : $o['contact_email'], $approved && isset($changes['contact_email']) ? $o['contact_email'] : null])));
+    $fields = array_map(fn($c) => ORG_DETAIL_LABELS[array_flip(ORG_DETAIL_FIELDS)[$c]] ?? $c, array_keys($changes));
+    foreach ($to as $email) outbox_enqueue(['to' => $email] + tpl('organiserDetailsReviewed', ['organiser' => $approved && isset($changes['name']) ? $changes['name'] : $o['name'], 'approved' => $approved, 'note' => $note, 'fields' => $fields]));
+    return ['ok' => true, 'status' => $approved ? 'approved' : 'rejected'];
 });
 
 route('POST', '/api/admin/event-change-requests/:id/review', function ($a) {

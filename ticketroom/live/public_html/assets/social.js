@@ -68,18 +68,19 @@ function background(g, W, H) {
   g.fillStyle = glow; g.fillRect(0, 0, W, H);
 }
 // The logo: the two tilted tickets, then TICKET in white and ROOM in amber.
-function logo(g, x, y, h) {
+// On a light background the front ticket and TICKET take the dark ink instead.
+function logo(g, x, y, h, { ink = WHITE, cut = NAVY } = {}) {
   const s = h / 48;
   g.save(); g.translate(x, y); g.scale(s, s);
   g.save(); g.translate(32, 24); g.rotate(-24 * Math.PI / 180); g.translate(-32, -24); g.translate(-4, -3);
   g.fillStyle = AMBER; g.fill(new Path2D("M10 10h30a3 3 0 0 1 3 3v6a4 4 0 0 0 0 8v6a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3v-6a4 4 0 0 0 0-8v-6a3 3 0 0 1 3-3z")); g.restore();
   g.save(); g.translate(36, 26); g.rotate(-14 * Math.PI / 180); g.translate(-36, -26);
-  g.fillStyle = WHITE; g.fill(new Path2D("M20 12h32a3 3 0 0 1 3 3v6.5a4.5 4.5 0 0 0 0 9V37a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3v-6.5a4.5 4.5 0 0 0 0-9V15a3 3 0 0 1 3-3z"));
-  g.strokeStyle = NAVY; g.lineWidth = 2.4; g.lineCap = "round"; g.setLineDash([3.2, 3.6]); g.beginPath(); g.moveTo(44, 16); g.lineTo(44, 36); g.stroke(); g.setLineDash([]);
+  g.fillStyle = ink; g.fill(new Path2D("M20 12h32a3 3 0 0 1 3 3v6.5a4.5 4.5 0 0 0 0 9V37a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3v-6.5a4.5 4.5 0 0 0 0-9V15a3 3 0 0 1 3-3z"));
+  g.strokeStyle = cut; g.lineWidth = 2.4; g.lineCap = "round"; g.setLineDash([3.2, 3.6]); g.beginPath(); g.moveTo(44, 16); g.lineTo(44, 36); g.stroke(); g.setLineDash([]);
   g.restore(); g.restore();
   const tx = x + 68 * s, size = h * 0.74;
   g.font = font(900, size); track(g, -0.02 * size); g.textBaseline = "middle";
-  g.fillStyle = WHITE; g.fillText("TICKET", tx, y + h / 2 + 1);
+  g.fillStyle = ink; g.fillText("TICKET", tx, y + h / 2 + 1);
   const w1 = g.measureText("TICKET").width;
   g.fillStyle = AMBER; g.fillText("ROOM", tx + w1, y + h / 2 + 1);
   track(g, 0);
@@ -223,6 +224,16 @@ const BRAND = [
   { key: "free", name: "Free events", who: "Event organisers", path: "/sell", art: "tickets", ticketWord: "FREE ENTRY", ticketBig: "Free",
     tag: "Free to list", title: "Hosting a free event? List it for free", sub: "Bookings, QR tickets and door scanning at no cost to you or your guests.",
     list: [], stripLabel: "LIST YOUR EVENT AT", note: "Scan the code to get started", tags: "#TicketRoom #FreeEvents #SouthAfrica" },
+  // "Big and bold": a light poster with a giant number or word (drawBold).
+  { key: "bold", name: "Big and bold", who: "Ticket buyers", path: "/", layout: "bold", big: String(new Date().getFullYear() + (new Date().getMonth() >= 9 ? 1 : 0)),
+    tag: "Your night out starts here", title: "Your year of events", sub: "Concerts, comedy, festivals and sport across South Africa.", cta: "Find events",
+    list: [], tags: "#TicketRoom #SouthAfrica #Events #WhatsOn" },
+  { key: "boldsell", name: "Big and bold: sell", who: "Event organisers", path: "/sell", layout: "bold", big: String(new Date().getFullYear() + (new Date().getMonth() >= 9 ? 1 : 0)),
+    tag: "For event organisers", title: "Sell out your next event", sub: "Sell tickets online and scan them at the door with any phone.", cta: "Start selling",
+    list: [], tags: "#TicketRoom #EventOrganisers #SouthAfrica" },
+  // "Tickets booked": the platform's real numbers, rounded down, to show momentum.
+  { key: "traction", name: "Tickets booked", who: "Everyone", path: "/", layout: "bold", traction: true, big: "", tag: "Thank you, South Africa",
+    title: "Tickets booked on TicketRoom", sub: "", cta: "Find events", list: [], tags: "#TicketRoom #SouthAfrica #Events #ThankYou" },
   { key: "own", name: "Your own message", who: "Anyone", path: "/", art: "tickets", ticketWord: "ADMIT ONE",
     tag: "", title: "Your headline here", sub: "A line or two about your news or offer.", list: [], stripLabel: "FIND OUT MORE AT", note: "Scan the code to open TicketRoom", tags: "#TicketRoom #SouthAfrica" },
 ];
@@ -333,19 +344,191 @@ function drawBrand(canvas, fmt, d) {
   }
 }
 
+// ---------------------------------------------------------------- Big and bold
+// A light poster: a giant number or word cut by amber bands, a short headline
+// ending in an amber dot, and a column on the right with the button and the
+// QR code. Same sizes as the other TicketRoom posters.
+const CREAM = "#F7F3EA";
+const BOLD_COLOURS = [["blue", "Blue and amber", "#1F3FAF"], ["navy", "Navy and amber", NAVY]];
+const boldInk = (k) => (BOLD_COLOURS.find((c) => c[0] === k) || BOLD_COLOURS[0])[2];
+function rng(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; }
+function logoWidth(g, h) { const size = h * 0.74; g.font = font(900, size); track(g, -0.02 * size); const w = g.measureText("TICKETROOM").width; track(g, 0); return 68 * h / 48 + w; }
+// The big word: ink letters, light where they cross the column, two amber "/"
+// bands across them and full stops in amber.
+function bigWord(g, text, x, base, size, ink, colX) {
+  const sp = -0.055 * size;
+  g.font = font(900, size); track(g, sp); g.textBaseline = "alphabetic";
+  g.lineJoin = "round"; g.strokeStyle = CREAM; g.lineWidth = Math.max(2, size * 0.014); g.strokeText(text, x, base);
+  const w = Math.ceil(g.measureText(text).width + size * 0.3), h = Math.ceil(size * 1.15), bx = size * 0.1, bb = size * 0.98;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const o = c.getContext("2d");
+  o.font = font(900, size); track(o, sp); o.textBaseline = "alphabetic"; o.fillStyle = ink; o.fillText(text, bx, bb);
+  o.globalCompositeOperation = "source-atop";
+  o.fillStyle = CREAM; o.fillRect(colX - (x - bx), 0, w, h);
+  o.fillStyle = AMBER;
+  o.save(); o.translate(w / 2, bb - size * 0.36); o.rotate(-0.26 * Math.PI);
+  const L = Math.hypot(w, h);
+  o.fillRect(-L, -size * 0.5, 2 * L, size * 0.2); o.fillRect(-L, size * 0.1, 2 * L, size * 0.26);
+  o.restore();
+  [...text].forEach((ch, i) => { if (ch === ".") o.fillText(".", bx + o.measureText(text.slice(0, i)).width, bb); });
+  g.drawImage(c, x - bx, base - bb);
+  track(g, 0);
+}
+function drawBold(canvas, fmt, d) {
+  const W = fmt.w, H = fmt.h, u = W / 1080, g = canvas.getContext("2d");
+  canvas.width = W; canvas.height = H;
+  const ink = boldInk(d.palette);
+  const story = fmt.key === "story", square = fmt.key === "square", print = fmt.key === "a4";
+  const P = (story ? 72 : square ? 56 : print ? 80 : 64) * u;
+  const top = (story ? 150 : square ? 46 : print ? 96 : 60) * u, logoH = (story ? 58 : square ? 44 : 52) * u;
+  const x0 = Math.round(W * 0.7), colW = W - x0, m = 26 * u;
+  const footH = (square ? 84 : story ? 112 : 96) * u, safeB = story ? 270 * u : 0;
+  const Bh = H * (square ? 0.15 : story ? 0.15 : 0.17);
+
+  // Background: cream, the amber disc at the top, the ink circle rising from the
+  // bottom left with an amber circle in the corner, the column and its flare.
+  g.fillStyle = CREAM; g.fillRect(0, 0, W, H);
+  g.fillStyle = AMBER; g.beginPath(); g.arc(x0 + colW * 0.05, 0, W * 0.28, 0, Math.PI * 2); g.fill();
+  const R = W * 0.78;
+  g.fillStyle = ink; g.beginPath(); g.arc(W * 0.22, H - Bh + R, R, 0, Math.PI * 2); g.fill();
+  g.fillStyle = AMBER; g.beginPath(); g.arc(W * 0.03, H + W * 0.02, W * 0.25, 0, Math.PI * 2); g.fill();
+  // Above the rising circle, towards the column: dots on a grid that grow
+  // towards the curve, like a printed halftone.
+  const arcY = (x) => H - Bh + R - Math.sqrt(Math.max(0, R * R - (x - W * 0.22) ** 2));
+  const s = 8 * u, band = 64 * u, rnd = rng(20261210);
+  g.fillStyle = ink;
+  for (let x = W * 0.46; x < x0; x += s) {
+    const edge = arcY(x + s / 2), fade = Math.min(1, (x - W * 0.46) / (W * 0.1));
+    for (let y = edge - band; y < edge + s; y += s) {
+      const f = Math.min(1, Math.max(0, (y - (edge - band)) / band)) * fade;
+      const r = s * 0.62 * Math.sqrt(f) * (0.75 + rnd() * 0.5);
+      if (r < 0.4 * u) continue;
+      g.beginPath(); g.arc(x + s / 2 + (rnd() - 0.5) * s * 0.4, y + s / 2 + (rnd() - 0.5) * s * 0.4, r, 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.fillStyle = ink; g.fillRect(x0, 0, colW, H);
+
+  // The column: the corner line, the button and the QR code.
+  const qrS = d.qr ? Math.min(colW - 2 * m, (square ? 236 : 270) * u) : 0, pillH = (square ? 58 : 66) * u;
+  const qrBottom = H - Math.max(footH, safeB) - (square ? 24 : 40) * u;
+  const pillTop = qrBottom - (qrS ? qrS + 22 * u : 0) - pillH;
+  if (d.tag) {
+    // One line when it fits at a readable size; otherwise two.
+    const one = fit(g, d.tag, { weight: 500, size: (story ? 26 : 22) * u, min: 16 * u, maxW: colW - 2 * m, maxLines: 1, spacing: 0.02 });
+    const t = one.lines[0].endsWith("...") ? fit(g, d.tag, { weight: 500, size: (story ? 26 : 22) * u, min: 15 * u, maxW: colW - 2 * m, maxLines: 2, spacing: 0.02 }) : one;
+    g.font = font(500, t.size); track(g, 0.02 * t.size); g.fillStyle = CREAM; g.textAlign = "right"; g.textBaseline = "middle";
+    t.lines.forEach((l, i) => g.fillText(l, W - m, top + logoH / 2 + (i - (t.lines.length - 1) / 2) * t.size * 1.25));
+    g.textAlign = "left"; track(g, 0);
+  }
+  if (d.cta) {
+    const px = x0 + m, pw = colW - 2 * m;
+    g.fillStyle = AMBER; rr(g, px, pillTop, pw, pillH, pillH / 2); g.fill();
+    const a = pillH * 0.22; // the arrow, drawn
+    const t = fit(g, d.cta, { weight: 800, size: pillH * 0.4, min: pillH * 0.26, maxW: pw - pillH * 0.8 - a * 2.2, maxLines: 1 });
+    g.font = font(800, t.size); track(g, 0); g.textBaseline = "middle"; g.fillStyle = ink;
+    const tw = g.measureText(t.lines[0]).width, sx = px + (pw - tw - a * 2.2) / 2;
+    g.fillText(t.lines[0], sx, pillTop + pillH / 2 + 1);
+    const ax = sx + tw + a * 1.4, ay = pillTop + pillH / 2;
+    g.strokeStyle = ink; g.lineWidth = Math.max(2, pillH * 0.06); g.lineCap = "round"; g.lineJoin = "round";
+    g.beginPath(); g.moveTo(ax, ay - a); g.lineTo(ax, ay + a); g.moveTo(ax - a * 0.7, ay + a * 0.3); g.lineTo(ax, ay + a); g.lineTo(ax + a * 0.7, ay + a * 0.3); g.stroke(); g.lineCap = "butt";
+  }
+  if (d.qr) {
+    const qx = x0 + (colW - qrS) / 2, qy = qrBottom - qrS, pad = qrS * 0.07;
+    g.save(); g.shadowColor = "rgba(0,0,0,0.25)"; g.shadowBlur = 24 * u; g.shadowOffsetY = 8 * u;
+    g.fillStyle = WHITE; rr(g, qx, qy, qrS, qrS, 22 * u); g.fill(); g.restore();
+    g.imageSmoothingEnabled = false; g.drawImage(d.qr, qx + pad, qy + pad, qrS - pad * 2, qrS - pad * 2); g.imageSmoothingEnabled = true;
+  }
+  // The strip at the bottom right: the web address and the logo.
+  const fl = W * 0.4;
+  g.fillStyle = CREAM; g.fillRect(fl, H - footH, W - fl, footH);
+  const lh = footH * 0.44, lw = logoWidth(g, lh);
+  logo(g, W - m - lw, H - footH / 2 - lh / 2, lh, { ink, cut: CREAM });
+  const host = fit(g, d.host || "ticketroom.co.za", { weight: 800, size: footH * 0.24, min: footH * 0.16, maxW: W - m - lw - 40 * u - (fl + m), maxLines: 1 });
+  g.font = font(800, host.size); track(g, 0); g.fillStyle = ink; g.textBaseline = "middle"; g.textAlign = "right";
+  const hx = W - m - lw - 40 * u;
+  g.fillText(host.lines[0], hx, H - footH / 2);
+  g.fillStyle = ink; g.fillRect(hx + 18 * u, H - footH / 2 - lh * 0.45, Math.max(2, 2 * u), lh * 0.9);
+  g.textAlign = "left";
+
+  // Top left: the logo. Then the big word, the headline and the text.
+  logo(g, P, top, logoH, { ink, cut: CREAM });
+  const bigText = String(d.big || "").trim().slice(0, 8);
+  const leftW = x0 - P - 30 * u, leftBottom = H - Bh - 30 * u;
+  const title = String(d.title || "").trim().replace(/[.\s]+$/, "");
+  const bigTop = top + logoH + (story ? 110 : square ? 30 : 56) * u, gapB = (story ? 90 : square ? 34 : 56) * u;
+  const subSize = (story ? 38 : square ? 26 : print ? 34 : 31) * u;
+  let size = 0;
+  if (bigText) { g.font = font(900, 100); track(g, -5.5); size = Math.min(100 * (W - P * 1.4) / g.measureText(bigText).width, H * (story ? 0.24 : 0.3)); track(g, 0); }
+  let t, sub, room, textH;
+  for (;;) {
+    const after = bigTop + size * 0.73 + (bigText ? gapB : 0);
+    room = leftBottom - after;
+    t = fit(g, title, { weight: 900, size: Math.min((story ? 124 : square ? 86 : print ? 112 : 104) * u, Math.max(40 * u, room * 0.42)), min: 40 * u, maxW: leftW - 40 * u, maxLines: 2, spacing: -0.04 });
+    sub = d.sub ? fit(g, d.sub, { weight: 500, size: subSize, min: subSize * 0.8, maxW: leftW, maxLines: square ? 2 : 3 }) : null;
+    textH = t.lines.length * t.size * 1.02 + (sub ? subSize * 0.7 + sub.lines.length * sub.size * 1.3 : 0);
+    const clear = !bigText || bigTop + size * 0.73 <= pillTop - 30 * u;
+    if ((textH <= room && clear) || size < 120 * u) break;
+    size *= 0.94;
+  }
+  const spare = Math.max(0, room - textH);
+  const shift = bigText ? Math.max(0, Math.min(spare * 0.35, pillTop - 30 * u - (bigTop + size * 0.73))) : spare * 0.35;
+  if (bigText) bigWord(g, bigText, P - size * 0.03, bigTop + shift + size * 0.73, size, ink, x0);
+  let y = bigTop + shift + (bigText ? size * 0.73 + gapB : 0) + (spare - shift) * (story ? 0.55 : 0.3);
+  g.fillStyle = ink; g.textBaseline = "alphabetic"; g.font = font(900, t.size); track(g, -0.04 * t.size);
+  t.lines.forEach((l, i) => g.fillText(l, P - 3 * u, y + t.size * 0.8 + i * t.size * 1.02));
+  const last = t.lines[t.lines.length - 1] || "", dotR = t.size * 0.105;
+  const lw2 = g.measureText(last).width; track(g, 0);
+  g.fillStyle = AMBER; g.beginPath(); g.arc(P - 3 * u + lw2 + dotR * 1.6, y + t.size * 0.8 + (t.lines.length - 1) * t.size * 1.02 - dotR, dotR, 0, Math.PI * 2); g.fill();
+  y += t.lines.length * t.size * 1.02;
+  if (sub) {
+    y += subSize * 0.7;
+    g.font = font(500, sub.size); g.fillStyle = ink; track(g, -0.01 * sub.size);
+    sub.lines.forEach((l, i) => g.fillText(l, P, y + sub.size * 0.95 + i * sub.size * 1.3));
+    track(g, 0);
+  }
+}
+
+// Round a count down for a public post: 37, 370+, 3 700+, 37 000+, 1.2M+.
+export function roundDown(n) {
+  n = Math.max(0, Math.floor(Number(n) || 0));
+  const sp = (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  if (n < 100) return String(n);
+  if (n < 1000) return `${Math.floor(n / 10) * 10}+`;
+  if (n < 10000) return `${sp(Math.floor(n / 100) * 100)}+`;
+  if (n < 1e6) return `${sp(Math.floor(n / 1000) * 1000)}+`;
+  return `${(Math.floor(n / 1e5) / 10).toFixed(1).replace(/\.0$/, "")}M+`;
+}
+const TRACTION_METRICS = {
+  tickets: ["Tickets booked", "Tickets booked on TicketRoom"],
+  events: ["Events listed", "Events on TicketRoom"],
+  organisers: ["Organisers", "Organisers selling on TicketRoom"],
+  customers: ["Customers", "Fans on TicketRoom"],
+};
 async function brandStudio(main, head) {
   await loadFonts();
   const pick = () => BRAND.find((b) => b.key === sessionStorage.getItem("adm_brand")) || BRAND[0];
   let tpl = pick(), photo = null, qrCache = {};
   const state = {};
-  const reset = () => Object.assign(state, { tag: tpl.tag, title: tpl.title, sub: tpl.sub, list: [...tpl.list], path: tpl.path, showQr: true });
+  const reset = () => Object.assign(state, { tag: tpl.tag, title: tpl.title, sub: tpl.sub, list: [...tpl.list], path: tpl.path, showQr: true, big: tpl.big || "", cta: tpl.cta || "", palette: state.palette || "blue" });
+  const bold = () => tpl.layout === "bold";
+  // The real counts for "Tickets booked", fetched once when it is opened.
+  let traction = null;
+  const loadTraction = async () => { if (tpl.traction && !traction) traction = await get("/api/admin/traction").catch(() => null); };
+  const fillTraction = () => {
+    if (!tpl.traction || !traction) return;
+    const m = state.metric || "tickets";
+    state.big = roundDown(traction[m]); state.title = TRACTION_METRICS[m][1];
+    const bits = [traction.cities > 1 ? `${roundDown(traction.cities)} towns and cities` : "", m !== "organisers" && traction.organisers > 1 ? `${roundDown(traction.organisers)} organisers` : ""].filter(Boolean);
+    state.sub = bits.length ? `Across ${bits.join(", from ")}. Thank you for coming out.` : "Thank you for coming out.";
+  };
   reset();
+  await loadTraction(); fillTraction();
   const url = () => location.origin + (state.path === "/" ? "" : state.path);
   const shortUrl = () => url().replace(/^https?:\/\//, "");
   const qrFor = async (link) => qrCache[link] ||= await post("/api/admin/qr", { text: link, dark: "#0B1D3F", light: "#FFFFFF" })
     .then((r) => loadImage(URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })))).catch(() => null);
   const caption = () => {
-    const pts = state.list.filter(Boolean);
+    const pts = bold() ? [] : state.list.filter(Boolean);
     return [state.title, state.sub, pts.length ? pts.map((p, i) => (tpl.art === "steps" ? `${i + 1}. ` : "• ") + p).join("\n") : "", shortUrl(), tpl.tags]
       .filter((x) => x && String(x).trim()).join("\n\n");
   };
@@ -363,12 +546,16 @@ async function brandStudio(main, head) {
   let queued = false;
   const paint = async () => {
     const qr = state.showQr ? await qrFor(url()) : null;
-    const d = { ...state, list: state.list.filter(Boolean), art: tpl.art, ticketWord: tpl.ticketWord, ticketBig: tpl.ticketBig, img: photo, qr, stripLabel: tpl.stripLabel, stripBig: shortUrl(), host: location.host, cta: tpl.note };
-    BRAND_FORMATS.forEach((f) => drawBrand($(`[data-fmt="${f.key}"] canvas`, main), f, d));
+    if (bold()) BRAND_FORMATS.forEach((f) => drawBold($(`[data-fmt="${f.key}"] canvas`, main), f, { ...state, qr, host: location.host }));
+    else {
+      const d = { ...state, list: state.list.filter(Boolean), art: tpl.art, ticketWord: tpl.ticketWord, ticketBig: tpl.ticketBig, img: photo, qr, stripLabel: tpl.stripLabel, stripBig: shortUrl(), host: location.host, cta: tpl.note };
+      BRAND_FORMATS.forEach((f) => drawBrand($(`[data-fmt="${f.key}"] canvas`, main), f, d));
+    }
     $("#bp-caption").value = caption();
   };
   const repaint = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; paint(); }); };
   const form = () => {
+    if (bold()) return boldForm();
     render($("#bp-form", main), html`<div class="grid-3">
         <div class="field"><label for="bp-tag">Label</label><input id="bp-tag" maxlength="26" value="${state.tag}" placeholder="No label"><span class="hint">The amber tag. Leave it empty for none.</span></div>
         <div class="field"><label for="bp-title">Headline</label><input id="bp-title" maxlength="80" value="${state.title}"><span class="hint">Shorter reads bigger.</span></div>
@@ -398,12 +585,42 @@ async function brandStudio(main, head) {
     $("[data-nophoto]", main)?.addEventListener("click", () => { photo = null; form(); repaint(); });
     $("[data-reset]", main).addEventListener("click", () => { reset(); form(); repaint(); });
   };
+  // The "Big and bold" templates: a big number or word, a button, the colours.
+  const boldForm = () => {
+    render($("#bp-form", main), html`${tpl.traction ? html`<div class="grid-3"><div class="field"><label for="bp-metric">Number to show</label><select id="bp-metric">${Object.entries(TRACTION_METRICS).map(([k, [l]]) => html`<option value="${k}" ${raw(k === (state.metric || "tickets") ? "selected" : "")}>${l}${traction ? ` (${Number(traction[k]).toLocaleString("en-ZA")})` : ""}</option>`)}</select></div>
+        <p class="small muted span-2" data-traction-note>${traction ? `Real numbers from TicketRoom, rounded down. Test events and test orders are left out. Counted ${new Date(traction.at).toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Johannesburg" })}.` : "The numbers could not be loaded. Type them in yourself."}</p></div>` : ""}
+      <div class="grid-3">
+        <div class="field"><label for="bp-big">Big number or word</label><input id="bp-big" maxlength="8" value="${state.big}" placeholder="e.g. 2027 or 12.10"><span class="hint">Up to 8 characters: a year, a date like 12.10, or a short word.</span></div>
+        <div class="field"><label for="bp-title">Headline</label><input id="bp-title" maxlength="60" value="${state.title}"><span class="hint">Ends with an amber dot.</span></div>
+        <div class="field"><label for="bp-link">Link and QR code</label><select id="bp-link">${BRAND_LINKS.map(([p, l]) => html`<option value="${p}" ${raw(p === state.path ? "selected" : "")}>${l}</option>`)}</select></div></div>
+      <div class="grid-3">
+        <div class="field"><label for="bp-tag">Corner line <span class="muted">(optional)</span></label><input id="bp-tag" maxlength="40" value="${state.tag}" placeholder="No corner line"></div>
+        <div class="field"><label for="bp-cta">Button words</label><input id="bp-cta" maxlength="22" value="${state.cta}"></div>
+        <div class="field"><label for="bp-colours">Colours</label><select id="bp-colours">${BOLD_COLOURS.map(([k, l]) => html`<option value="${k}" ${raw(k === state.palette ? "selected" : "")}>${l}</option>`)}</select></div></div>
+      <div class="field"><label for="bp-sub">Text <span class="muted">(optional)</span></label><textarea id="bp-sub" rows="2" maxlength="120">${state.sub}</textarea></div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="bp-qr" ${raw(state.showQr ? "checked" : "")}><span>Show the QR code</span></label>
+        <button class="btn-link" data-reset>Back to the template's words</button></div>
+      <p class="tiny muted mb-0">Keep the words factual: no prices or fees on these posters.</p>`);
+    const on = (id, ev, fn) => $(id, main).addEventListener(ev, fn);
+    on("#bp-big", "input", (e) => { state.big = e.target.value.trim(); repaint(); });
+    on("#bp-title", "input", (e) => { state.title = e.target.value.trim() || tpl.title; repaint(); });
+    on("#bp-tag", "input", (e) => { state.tag = e.target.value.trim(); repaint(); });
+    on("#bp-cta", "input", (e) => { state.cta = e.target.value.trim(); repaint(); });
+    on("#bp-sub", "input", (e) => { state.sub = e.target.value.trim(); repaint(); });
+    on("#bp-colours", "change", (e) => { state.palette = e.target.value; repaint(); });
+    on("#bp-link", "change", (e) => { state.path = e.target.value; repaint(); });
+    on("#bp-qr", "change", (e) => { state.showQr = e.target.checked; repaint(); });
+    $("[data-reset]", main).addEventListener("click", () => { reset(); fillTraction(); form(); repaint(); });
+    $("#bp-metric", main)?.addEventListener("change", (e) => { state.metric = e.target.value; fillTraction(); form(); repaint(); });
+  };
   form(); await paint();
 
   $$("[data-t]", main).forEach((b) => b.addEventListener("click", () => {
     sessionStorage.setItem("adm_brand", b.dataset.t); tpl = pick(); reset();
     $$("[data-t]", main).forEach((x) => x.setAttribute("aria-checked", String(x === b)));
     form(); repaint();
+    if (tpl.traction) loadTraction().then(() => { if (!tpl.traction) return; fillTraction(); form(); repaint(); });
   }));
   const save = (key) => new Promise((ok) => $(`[data-fmt="${key}"] canvas`, main).toBlob((blob) => {
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `ticketroom-${tpl.key}-${key}.png`;
@@ -420,7 +637,7 @@ export async function socialStudio(main, { id, head }) {
     const { events } = await get("/api/admin/events?status=published");
     const upcoming = events.filter((e) => Date.parse(e.starts_at) > Date.now() - 86400000).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
     render(main, html`${head("Social posts", "Pick an event to make posts for Instagram, Facebook, X, WhatsApp and TikTok in TicketRoom's design, ready to download.")}
-      <a class="card flat row between social-pick brand-entry" href="#/social/ticketroom"><span><strong>TicketRoom posters</strong><br><span class="small muted">Market TicketRoom itself: find events, how it works, sell with TicketRoom, free events, or your own message. Social sizes and an A4 print poster.</span></span><span class="btn btn-primary btn-sm">Make posters</span></a>
+      <a class="card flat row between social-pick brand-entry" href="#/social/ticketroom"><span><strong>TicketRoom posters</strong><br><span class="small muted">Market TicketRoom itself: find events, how it works, sell with TicketRoom, free events, big and bold, or your own message. Social sizes and an A4 print poster.</span></span><span class="btn btn-primary btn-sm">Make posters</span></a>
       <h2 class="social-sect">Event posts</h2>
       ${upcoming.length ? html`<div class="stack">${upcoming.map((e) => html`<a class="card flat row between social-pick" href="#/social/${e.id}"><span><strong>${e.title}</strong><br><span class="small muted">${new Date(e.starts_at).toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: TZ })} · ${e.city || ""} · ${e.organiser_name}</span></span><span class="btn btn-ghost btn-sm">Make posts</span></a>`)}</div>`
         : empty("No upcoming published events yet.")}`);

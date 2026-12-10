@@ -648,6 +648,18 @@ export function wrongAccountPage(u, portal, { elsewhere = false } = {}) {
   pageReady();
 }
 
+// Year in review: once a session, a customer whose year is ready and not yet
+// seen gets a small invitation to open it (assets/wrapped.js).
+function wrappedNudge(u) {
+  if (!u || accountType(u) !== "customer") return;
+  try { if (sessionStorage.getItem("tr_wr_checked")) return; sessionStorage.setItem("tr_wr_checked", "1"); } catch { return; }
+  if (location.hash.startsWith("#/wrapped")) return;
+  get("/api/account/wrapped").then(async (d) => {
+    if (!d.available || d.seen) return;
+    const { wrappedKit } = await import("/assets/wrapped.js?build=2026-10-22-phases");
+    wrappedKit({ html, raw, render, post, toast, categoryLabel }).invite(d);
+  }, () => {});
+}
 export async function header(el, { portal, active, box: signInBox, authContext, onSignInDone } = {}) {
   // The app is open in this tab: a later visit to /account is on purpose (see account.js).
   try { sessionStorage.setItem("tr-launched", "1"); } catch { /* storage blocked */ }
@@ -661,6 +673,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
   }
   const here = PORTALS[portal];
   const mine = portalsFor(u);
+  if (!portal || portal === "customer") wrappedNudge(u);
   // On the public website: Events, Sell tickets, Help, Event Safety,
   // Retail & Partners and Company, then the person's main portal. Inside a portal: the website, then every
   // other portal by its full name.
@@ -678,6 +691,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
     <a href="/careers" ${raw(active === "/careers" ? 'aria-current="page"' : "")}>Careers</a>
   </div></details>` : "";
   render(el, html`<a class="skip" href="#main">Skip to content</a><div class="wrap">${brand(false)}
+    ${!u && !here && !["admin", "scanner"].includes(signInBox || portal) ? html`<div class="head-auth"><button type="button" class="btn btn-sm head-in" data-head-signin>Sign in</button><button type="button" class="btn btn-sm btn-primary head-up" data-head-signup>Sign up</button></div>` : ""}
     <button class="menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav"><span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span></button>
     <nav class="nav" id="nav" aria-label="Main">
       ${here ? html`<span class="nav-here">You're in the ${here.name}</span>` : ""}
@@ -772,6 +786,8 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
   });
   const box = signInBox || (here ? portal : "site");
   $("[data-signin]", el)?.addEventListener("click", () => authDialog("signin", { portal: box, context: authContext, onDone: onSignInDone }));
+  $("[data-head-signin]", el)?.addEventListener("click", () => authDialog("signin", { portal: box, context: authContext, onDone: onSignInDone }));
+  $("[data-head-signup]", el)?.addEventListener("click", () => authDialog("signup", { portal: box, context: authContext, onDone: onSignInDone }));
   $("[data-signout]", el)?.addEventListener("click", async () => { await signOut(); location.href = "/"; });
   // A portal tab keeps an eye on who is signed in (see watchSession).
   if (here) watchSession(portal, u);
@@ -1866,6 +1882,7 @@ const ICONS = {
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   tag: '<path d="M12 3H4a1 1 0 0 0-1 1v8l9 9 9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
   up: '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/>',
@@ -1874,6 +1891,8 @@ const ICONS = {
   thumbDown: '<path d="M17 14V3"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z"/>',
   card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
   download: '<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
+  upload: '<path d="M12 20V9"/><path d="m7 14 5-5 5 5"/><path d="M5 4h14"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   clip: '<path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l8-8"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
@@ -2166,6 +2185,7 @@ function menuSheet() {
     <div class="sheet-foot"><a href="/">TicketRoom website</a><a href="/help" target="_blank" rel="noopener">Help centre</a><button type="button" class="btn btn-ghost btn-block" data-sheet-out>Sign out</button></div>`, { sheet: true });
   const nav = $(".sheet-nav", d);
   for (const el of side.children) {
+    if (el.classList.contains("nav-find")) continue;
     const c = el.cloneNode(true);
     c.removeAttribute("id");
     nav.append(c);
@@ -2258,3 +2278,27 @@ export function pullToRefresh(when, run) {
   window.addEventListener("touchend", end, { passive: true });
   window.addEventListener("touchcancel", end, { passive: true });
 }
+
+// Cards and sections that start below the fold rise in as they scroll into view.
+function revealOnScroll() {
+  if (navigator.webdriver || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (document.querySelector(".shell > #sidenav, .side")) return;
+  const io = new IntersectionObserver((entries) => entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("rv-in"); io.unobserve(en.target); } }), { rootMargin: "0px 0px -8% 0px" });
+  const seen = new WeakSet();
+  const scan = () => {
+    const fold = window.innerHeight;
+    document.querySelectorAll("#main .event-card, #main .card, #main .prop-benefit, #main section > .wrap > h2").forEach((el, i) => {
+      if (seen.has(el)) return;
+      seen.add(el);
+      if (el.closest("dialog, .ticket, form, [data-preview]") || el.getBoundingClientRect().top < fold) return;
+      el.classList.add("rv");
+      el.style.transitionDelay = `${(i % 4) * 60}ms`;
+      io.observe(el);
+    });
+  };
+  const main = document.getElementById("main");
+  if (!main) return;
+  new MutationObserver(() => requestAnimationFrame(scan)).observe(main, { childList: true, subtree: true });
+  scan();
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", revealOnScroll); else revealOnScroll();

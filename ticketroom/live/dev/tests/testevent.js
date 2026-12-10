@@ -151,7 +151,10 @@ async function shot(p, name) {
     for (const q of queries) {
       const r = await anon.call("GET", `/api/public/events${q}`);
       assert(!r.events.some((e) => e.id === ev.id || e.slug === ev.slug), `listed in /api/public/events${q}`);
-      assert(!(r.cities || []).some((c) => c.city === "Johannesburg"), `city filter shows the test event's city (${q})`);
+      // Other suites may leave real events in Johannesburg; the test event must not add to its count.
+      const real = Number(sql(DATA, "SELECT count(*) AS n FROM events WHERE status = 'published' AND is_test = 0 AND city = 'Johannesburg' AND ends_at > ?", [new Date().toISOString()])[0].n);
+      const shown = Number(((r.cities || []).find((c) => c.city === "Johannesburg") || {}).n || 0);
+      assert(shown <= real, `city filter counts the test event (${q}): ${shown} shown, ${real} real`);
     }
     const tr = await anon.call("GET", "/api/public/artists/trending");
     assert(!JSON.stringify(tr).includes(ev.slug), "in trending artists");

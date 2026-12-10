@@ -1,12 +1,13 @@
 // Attendee portal: tickets wallet, transfers, tags, cashless, refunds, privacy.
-import { printTickets, html, raw, render, $, $$, get, post, patch, put, api, money, moneyExact, plural, fmtDate, fmtTime, fmtDateTime, header, authDialog, me, emailLinkPage, wrongAccountPage, accountType, toast, onSubmit, idem, badge, empty, spinner, dialog, confirmDialog, parseRand, poster, router, gate, matchPasswords, features, ticketPng, calendarFile, walletBadges, phoneVerifyDialog, accountDeletionDialog, svgIcon, installPrompt, pullToRefresh } from "/assets/core.js?build=2026-10-22-phases";
+import { printTickets, html, raw, render, $, $$, get, post, patch, put, api, money, moneyExact, plural, fmtDate, fmtTime, fmtDateTime, header, authDialog, me, emailLinkPage, wrongAccountPage, accountType, toast, onSubmit, idem, badge, empty, spinner, dialog, confirmDialog, parseRand, poster, router, gate, matchPasswords, features, ticketPng, calendarFile, walletBadges, phoneVerifyDialog, accountDeletionDialog, svgIcon, installPrompt, pullToRefresh, categoryLabel } from "/assets/core.js?build=2026-10-22-phases";
+import { wrappedKit } from "/assets/wrapped.js?build=2026-10-22-phases";
 
 const main = $("#main");
 const CACHE_KEY = "tr_wallet_v1";
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 const nav = () => render($("#sidenav"), html`
-  <div class="sect">Tickets</div><a href="#/tickets">My tickets</a><a href="#/orders">Orders</a><a href="#/transfers">Transfers</a><a href="#/waitlists">Waitlists</a><a href="#/resale">Resale</a><a href="#/saved">Saved events</a>
+  <div class="sect">Tickets</div><a href="#/tickets">My tickets</a><a href="#/orders">Orders</a><a href="#/transfers">Transfers</a><a href="#/waitlists">Waitlists</a><a href="#/resale">Resale</a><a href="#/saved">Saved events</a><a href="#/wrapped" data-wr-nav hidden>Your year</a>
   <div class="sect" data-feature="cashless">Cashless</div><a href="#/wallet" data-feature="cashless">Wallets</a><a href="#/tags" data-feature="cashless">Tags & wristbands</a>
   <div class="sect">Account</div><a href="#/refunds">Refunds & support</a><a href="#/payment-methods" data-feature="payments">Payment methods</a><a href="#/settings">Settings & privacy</a>`);
 
@@ -93,6 +94,36 @@ async function walletButtons() {
   }
 }
 
+// ---- Year in review ----
+const wrapKit = () => wrappedKit({ html, raw, render, post, toast, categoryLabel });
+let wrappedData = null;
+async function wrappedInfo() {
+  if (!wrappedData) wrappedData = get("/api/account/wrapped").catch(() => ({ available: false }));
+  const d = await wrappedData;
+  $("[data-wr-nav]")?.toggleAttribute("hidden", !d.available);
+  return d;
+}
+async function wrappedBanner() {
+  const d = await wrappedInfo();
+  const slot = $("[data-wr-slot]");
+  if (!d.available || !slot) return;
+  slot.className = `wr-banner wr-t-${d.theme}`;
+  render(slot, html`<a href="#/wrapped"><span class="wr-banner-year">${String(d.year)}</span><span><strong>Your ${d.year} on TicketRoom</strong><small>${d.stats.events} ${d.stats.events === 1 ? "event" : "events"}, ${d.stats.tickets} ${d.stats.tickets === 1 ? "ticket" : "tickets"}. ${d.themeName} edition.</small></span><span class="btn btn-primary btn-sm">${d.seen ? "Watch again" : "See my year"}</span></a>`);
+}
+async function wrapped() {
+  render(main, html`${head("Your year", "Your year on TicketRoom, as a story.")}${spinner()}`);
+  const d = await wrappedInfo();
+  if (!d.available) {
+    render(main, html`${head("Your year", "Your year on TicketRoom, as a story.")}${empty("Your year in review comes out at the end of the year, once you have been to an event.", html`<a class="btn btn-primary" href="/">Find events</a>`)}`);
+    return;
+  }
+  render(main, html`${head("Your year", `Your ${d.year} on TicketRoom, ${d.themeName} edition.`)}
+    <div class="wr-banner wr-t-${d.theme}"><button type="button" data-wr-play><span class="wr-banner-year">${String(d.year)}</span><span><strong>${d.stats.persona.name}</strong><small>${d.stats.persona.line}</small></span><span class="btn btn-primary btn-sm">Play my year</span></button></div>`);
+  const play = () => wrapKit().story(d, { onClose: () => { d.seen = true; } });
+  $("[data-wr-play]").addEventListener("click", play);
+  play();
+}
+
 async function tickets() {
   render(main, html`${head("My tickets", "Your QR code gets you in. Keep it to yourself, because whoever scans it first gets in.")}${spinner()}`);
   let list, offline = false;
@@ -110,6 +141,7 @@ async function tickets() {
   // How many tickets each event has, for "Print all".
   for (const t of upcoming) t.sameEvent = upcoming.filter((x) => x.slug === t.slug && x.status === "valid").length;
   render(main, html`${head("My tickets", "Your QR code gets you in. Keep it to yourself, because the first scan wins.", html`<a class="btn btn-primary" href="/">Find events</a>`)}
+    <div data-wr-slot></div>
     ${offline ? html`<p class="callout warn">You're offline. These are the tickets saved on this phone, and they still scan at the gate.</p>` : ""}
     ${upcoming.some((t) => t.status === "valid") ? html`<p class="tk-bright no-print">${svgIcon("sun", 18)}<span>At the gate, turn your screen brightness up so the code scans first time.</span></p>` : ""}
     ${upcoming.length ? html`<div class="stack-lg tk-swipe ${many ? "many" : ""}" data-swipe>${upcoming.map((t) => ticketCard(t, offline))}</div>
@@ -117,6 +149,7 @@ async function tickets() {
       : empty("No upcoming tickets yet.", html`<a class="btn btn-primary" href="/">Browse events</a>`)}
     ${past.length ? html`<h2 class="mt-lg">Past & inactive</h2><div class="table-wrap"><table><thead><tr><th>Event</th><th>Date</th><th>Ticket</th><th>Status</th></tr></thead><tbody>
       ${past.map((t) => html`<tr><td>${t.title}</td><td>${fmtDate(t.starts_at)}</td><td class="mono">${t.code}</td><td>${badge(t.revoked_reason === "resold" ? "resold" : t.revoked_reason === "released" ? "handed back" : t.status)}</td></tr>`)}</tbody></table></div>` : ""}`);
+  if (!offline) wrappedBanner();
   const swipe = $("[data-swipe].many");
   swipe?.addEventListener("scroll", () => {
     const step = Math.max(1, swipe.children[1].offsetLeft - swipe.children[0].offsetLeft);
@@ -679,8 +712,9 @@ function welcome() {
   get("/api/me/transfers").then((r) => transferCount(r.incoming.length), () => {});
   pullToRefresh(() => ["", "#/", "#/tickets"].includes(location.hash), () => tickets());
   installPrompt();
+  wrappedInfo();
   router([
-    ["/", tickets], ["/tickets", tickets], ["/saved", saved], ["/orders", orders], ["/transfers", transfers], ["/waitlists", waitlists], ["/resale", resale], ["/claim/:token", claim], ["/pos-pay/:token", posQrPay], ["/tags", gate("cashless", tags)],
+    ["/", tickets], ["/tickets", tickets], ["/saved", saved], ["/wrapped", wrapped], ["/orders", orders], ["/transfers", transfers], ["/waitlists", waitlists], ["/resale", resale], ["/claim/:token", claim], ["/pos-pay/:token", posQrPay], ["/tags", gate("cashless", tags)],
     ["/wallet", gate("cashless", wallets)], ["/wallet/:eventId", gate("cashless", wallet)], ["/refunds", refunds], ["/payment-methods", gate("payments", paymentMethods)], ["/settings", settings],
   ], () => { location.hash = "#/tickets"; });
 })();

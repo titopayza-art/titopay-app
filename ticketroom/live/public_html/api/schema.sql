@@ -280,6 +280,9 @@ CREATE TABLE events (
   location_info             TEXT,
   secret_location           TEXT,
   reveal_at                 TEXT,
+  -- Upgrade 71: the waitlist when a ticket type sells out (on unless switched off), pre-registration before sales open.
+  waitlist_enabled          INTEGER NOT NULL DEFAULT 1,
+  prereg_enabled            INTEGER NOT NULL DEFAULT 0,
   -- Upgrade 52: a test event (Admin portal, Test event). Never listed, left
   -- out of reports, and the only kind of event that can be deleted.
   is_test                   INTEGER NOT NULL DEFAULT 0,
@@ -332,6 +335,28 @@ CREATE TABLE event_change_requests (
 );
 CREATE UNIQUE INDEX event_change_requests_pending_uq ON event_change_requests (event_id) WHERE status = 'pending';
 CREATE INDEX event_change_requests_status_idx ON event_change_requests (status, created_at);
+
+-- Upgrade 72: an approved organiser's own details (name, contact email and
+-- number, about text, logo) change only once TicketRoom staff approve them.
+-- pending_key holds the organiser's id while a request waits, so each
+-- organiser has at most one waiting request (NULL once it is decided).
+CREATE TABLE organiser_change_requests (
+  id            TEXT PRIMARY KEY,
+  organiser_id  TEXT NOT NULL REFERENCES organisers(id),
+  requested_by  TEXT NOT NULL REFERENCES users(id),
+  changes_json  TEXT NOT NULL,
+  before_json   TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','withdrawn')),
+  pending_key   TEXT,
+  review_note   TEXT,
+  reviewed_by   TEXT REFERENCES users(id),
+  reviewed_at   TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+CREATE UNIQUE INDEX organiser_change_requests_pending_uq ON organiser_change_requests (pending_key);
+CREATE INDEX organiser_change_requests_org_idx ON organiser_change_requests (organiser_id, created_at);
+CREATE INDEX organiser_change_requests_status_idx ON organiser_change_requests (status, created_at);
 CREATE INDEX event_change_requests_organiser_idx ON event_change_requests (organiser_id, created_at);
 
 CREATE TABLE ticket_types (
@@ -1796,3 +1821,8 @@ CREATE TABLE organiser_venues ( id TEXT PRIMARY KEY, organiser_id TEXT NOT NULL 
 CREATE INDEX organiser_venues_org_idx ON organiser_venues (organiser_id, name);
 CREATE TABLE maps_usage ( day TEXT NOT NULL, api TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, cost_mc INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, api) );
 CREATE INDEX events_location_idx ON events (location_mode, reveal_at);
+
+-- Pre-registration before an event's sales open (upgrade 71, lib/prereg.php).
+CREATE TABLE event_preregistrations ( id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), email TEXT NOT NULL, email_key TEXT NOT NULL, full_name TEXT NOT NULL, user_id TEXT, created_at TEXT NOT NULL, notified_at TEXT );
+CREATE UNIQUE INDEX event_prereg_one ON event_preregistrations (event_id, email_key);
+CREATE INDEX event_prereg_notify_idx ON event_preregistrations (event_id, notified_at);

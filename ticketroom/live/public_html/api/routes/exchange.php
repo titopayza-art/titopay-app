@@ -13,6 +13,7 @@ route('POST', '/api/public/events/:slug/waitlist', function ($a) {
     $b = check(body(), ['ticketTypeId' => R::uuid(), 'fullName' => R::str(['optional' => true, 'min' => 2, 'max' => 120]), 'email' => R::email(['optional' => true])]);
     $ev = row("SELECT * FROM events WHERE slug = ? AND status = 'published'", [$a['slug']]);
     if (!$ev) throw not_found('Event not found.');
+    if (isset($ev['waitlist_enabled']) && !(int) $ev['waitlist_enabled']) throw conflict('This event has no waitlist.', 'waitlist_off');
     if (!$u) {
         if (empty($b['email']) || empty($b['fullName'])) throw invalid(array_filter(['fullName' => empty($b['fullName']) ? 'Tell us your name.' : null, 'email' => empty($b['email']) ? 'We email you when a ticket comes up.' : null]));
         limit('waitlistmail', 10, 3600, email_key($b['email']));

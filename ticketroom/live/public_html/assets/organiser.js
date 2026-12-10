@@ -2,6 +2,7 @@
 // staff, vendors & terminals, refunds, finance & payouts, marketing.
 import { rankList, funnel, svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut, siteInfo } from "/assets/core.js?build=2026-10-22-phases";
 import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
+import { posterKit } from "/assets/posters.js?build=2026-10-22-phases";
 import { deskApp } from "/assets/cashdesk.js";
 import { boxOfficeApp } from "/assets/boxoffice.js?build=2026-10-22-phases";
 import { teamSection, teamActivity } from "/assets/team.js";
@@ -23,7 +24,7 @@ function nav() {
   render($("#sidenav"), html`
     ${ORGS.length > 1 ? html`<div class="org-switch"><label class="sr-only" for="orgsel">Organisation</label><select id="orgsel">${ORGS.map((o) => html`<option value="${o.id}" ${raw(o.id === ORG?.id ? "selected" : "")}>${o.name}</option>`)}</select></div>` : ORG ? html`<div class="sect">${ORG.name}</div>` : ""}
     ${ORG?.ref ? html`<div class="org-id">Organiser ID <span class="mono">${ORG.ref}</span></div>` : ""}
-    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a>
+    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/posters">Poster templates</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a>
     <div class="sect">Tools</div><a href="/scan">Gate scanner</a><a href="/pos" data-feature="pos">Vendor POS</a>`);
   $("#orgsel")?.addEventListener("change", (e) => { localStorage.setItem("tr_org", e.target.value); location.hash = "#/"; location.reload(); });
 }
@@ -100,6 +101,20 @@ async function dashboard() {
 }
 
 // ---------------- events list & editor ----------------
+// Poster templates (assets/posters.js): free designs filled in from an event.
+async function posterEvents() {
+  const list = (await get(`${base()}/events`)).filter((e) => !["cancelled"].includes(e.status));
+  render(main, html`${head("Poster templates", "Free poster designs for print, social media and your event page. Pick an event: its name, date, venue, price and QR code are filled in for you.")}
+    ${list.length ? html`<div class="ps-events">${list.map((e) => html`<a class="card flat ps-event" href="#/posters/${e.id}">
+      <span class="ps-event-img">${e.image_upload_id ? html`<img src="/media/${e.image_upload_id}" alt="" loading="lazy">` : svgIcon("image", 28)}</span>
+      <span><strong>${e.title}</strong><span class="small muted">${fmtDateTime(e.starts_at)} · ${badge(e.status)}</span></span>${svgIcon("arrow", 16)}</a>`)}</div>`
+    : empty("Create an event first, then come back for its posters.")}`);
+}
+async function posterPage({ id }) {
+  const d = await get(`${base()}/events/${id}`);
+  return posterKit({ html, raw, render, $, $$, api, put, patch, toast, svgIcon, confirmDialog, categoryLabel })(main, { base: base(), event: d.event, ticketTypes: d.ticketTypes || [], canEdit: can("owner", "manager"), head });
+}
+
 async function events() {
   const list = await get(`${base()}/events`);
   render(main, html`${head("My events", "", can("owner", "manager") ? html`<a class="btn btn-primary" href="#/events/new">Create event</a>` : "")}${pendingBanner()}
@@ -133,10 +148,12 @@ function eventForm(e = {}, submitLabel = "") {
     <div class="field"><label for="description">Description</label><textarea id="description" name="description" maxlength="8000">${e.description || ""}</textarea></div>
     <div class="field"><label for="lineup">Line up <span class="muted">(optional)</span></label><textarea id="lineup" name="lineup" maxlength="4000" rows="4" placeholder="${"20:00 Headline act\n21:30 Support act\nResident DJ"}">${lineupText(e.lineup)}</textarea>
       <span class="hint">One act per line, headliner first. Start a line with a time to show set times. Shown in the Line up tab and in Trending artists.</span></div>
-    <div class="field"><label for="img">Poster image</label><input id="img" type="file" accept="image/png,image/jpeg,image/webp"><input type="hidden" name="imageUploadId" value="${e.image_upload_id || ""}"><span class="hint">Best at <strong>1920 × 1080 pixels</strong> (16:9, landscape), JPEG or WebP, under 2 MB. Keep the name, date and venue in the middle, away from the edges, so phones never cut them off. A portrait flyer shows small, so make a landscape version.</span></div>
+    <div class="field"><label for="img">Poster image</label><input id="img" type="file" accept="image/png,image/jpeg,image/webp"><input type="hidden" name="imageUploadId" value="${e.image_upload_id || ""}"><span class="hint">Best at <strong>1920 × 1080 pixels</strong> (16:9, landscape), JPEG or WebP, under 2 MB. Keep the name, date and venue in the middle, away from the edges, so phones never cut them off. A portrait flyer shows small, so make a landscape version.</span>${e.id ? html`<a class="small" href="#/posters/${e.id}">${svgIcon("image", 14)} No poster yet? Make one from a free template</a>` : ""}</div>
     <div class="grid-2"><div class="field"><label for="salesStartAt">Sales open <span class="muted">(optional)</span></label><input id="salesStartAt" name="salesStartAt" type="datetime-local" value="${toLocalInput(e.sales_start_at)}"></div>
       <div class="field"><label for="salesEndAt">Sales close <span class="muted">(default: event end)</span></label><input id="salesEndAt" name="salesEndAt" type="datetime-local" value="${toLocalInput(e.sales_end_at)}"></div></div>
     <label class="check"><input type="checkbox" name="presaleQueueEnabled" ${raw(e.presale_queue_enabled ? "checked" : "")}><span>Use TicketRoom’s presale queue <span class="muted">(opens 15 minutes before sales and runs through the first hour; admitted buyers get 10 minutes to check out)</span></span></label>
+    <label class="check"><input type="checkbox" name="preregEnabled" ${raw(e.prereg_enabled ? "checked" : "")}><span>Pre-registration before sales open <span class="muted">(people leave their name and email on the event page; we email them once when tickets go on sale. Needs a sales opening time.)</span></span></label>
+    <label class="check"><input type="checkbox" name="waitlistEnabled" ${raw(e.waitlist_enabled === 0 || e.waitlist_enabled === false ? "" : "checked")}><span>Waitlist when a ticket sells out <span class="muted">(people join a queue; returned or released tickets are offered to them in order)</span></span></label>
     <div class="field"><label for="refundPolicy">Refund policy</label><textarea id="refundPolicy" name="refundPolicy" maxlength="2000">${e.refund_policy || "Tickets are non-refundable unless the event is cancelled or materially changed."}</textarea></div>
     <div class="field"><label for="accessibilityInfo">Accessibility information</label><textarea id="accessibilityInfo" name="accessibilityInfo" maxlength="2000" placeholder="Step-free access, accessible toilets, companion tickets…">${e.accessibility_info || ""}</textarea></div>
     <div class="field"><label for="prohibitedItems">Prohibited items <span class="muted">(optional)</span></label><textarea id="prohibitedItems" name="prohibitedItems" maxlength="1200" rows="2" placeholder="e.g. No weapons, cooler boxes, camp chairs or illegal substances.">${e.prohibited_items || ""}</textarea><span class="hint">Shown under Information on your event page.</span></div>
@@ -205,7 +222,7 @@ function eventPayload(v) {
   const ageGroups = Object.keys(AGE_GROUPS).filter((k) => v[`ag_${k}`]);
   for (const k of Object.keys(AGE_GROUPS)) delete v[`ag_${k}`];
   return { ...v, ageGroups, capacity: Number(v.capacity), startsAt: toIso(v.startsAt), endsAt: toIso(v.endsAt), salesStartAt: toIso(v.salesStartAt), salesEndAt: toIso(v.salesEndAt),
-    imageUploadId: v.imageUploadId || undefined, province: v.province || "", transfersEnabled: !!v.transfersEnabled, attendeeNamesRequired: !!v.attendeeNamesRequired, resaleEnabled: !!v.resaleEnabled, cashlessEnabled: !!v.cashlessEnabled, presaleQueueEnabled: !!v.presaleQueueEnabled, parkRideInfo: v.parkRideInfo, parkRideUrl: v.parkRideUrl, isFree: !!v.isFree };
+    imageUploadId: v.imageUploadId || undefined, province: v.province || "", transfersEnabled: !!v.transfersEnabled, attendeeNamesRequired: !!v.attendeeNamesRequired, resaleEnabled: !!v.resaleEnabled, cashlessEnabled: !!v.cashlessEnabled, presaleQueueEnabled: !!v.presaleQueueEnabled, preregEnabled: !!v.preregEnabled, waitlistEnabled: !!v.waitlistEnabled, parkRideInfo: v.parkRideInfo, parkRideUrl: v.parkRideUrl, isFree: !!v.isFree };
 }
 
 // "All ages" and the specific groups exclude each other.
@@ -404,6 +421,7 @@ async function overviewTab(el, d) {
 }
 
 async function ticketsTab(el, d, reload) {
+  if (d.event.prereg_enabled) setTimeout(() => preregCard(el, d).catch(() => {}), 0);
   const editable = can("owner", "manager") && !["cancelled", "completed"].includes(d.event.status);
   const reviewRequired = ["published", "suspended"].includes(d.event.status);
   const pendingChangeRequest = d.eventChangeRequests?.find((r) => r.status === "pending");
@@ -1318,6 +1336,7 @@ function posterCard(e) {
       <p class="small mb-0">A new poster shows on your event page straight away. No review needed.</p>
       <div class="row"><label class="btn btn-primary btn-sm">${e.image_upload_id ? "Change poster" : "Add poster"}<input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" data-poster-file></label><span class="small muted" data-poster-status role="status"></span></div>
       <p class="tiny muted mb-0">${POSTER_HINT}</p>
+      <a class="small" href="#/posters/${e.id}">${svgIcon("image", 14)} Make one from a free template</a>
     </div></section>`;
 }
 function wirePosterCard(el, e, reload) {
@@ -1341,7 +1360,7 @@ async function detailsTab(el, d, reload) {
   const reviewRequired = ["published", "suspended"].includes(d.event.status);
   const pending = d.eventChangeRequests?.find((r) => r.status === "pending");
   const history = (d.eventChangeRequests || []).filter((r) => r.status !== "pending").slice(0, 5);
-  const fields = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image", locationMode: "Type of location", lat: "Map pin", lng: "Map pin", placeId: "Google place", locationInfo: "Arrival details", secretLocation: "Secret venue", revealAt: "Venue told on" };
+  const fields = { preregEnabled: "Pre-registration", waitlistEnabled: "Waitlist", title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image", locationMode: "Type of location", lat: "Map pin", lng: "Map pin", placeId: "Google place", locationInfo: "Arrival details", secretLocation: "Secret venue", revealAt: "Venue told on" };
   const changeValue = (v) => typeof v === "string" ? v : JSON.stringify(v);
   const changesList = (r) => html`<ul class="small">${Object.entries(r.changes?.event || {}).map(([k, v]) => html`<li><strong>${fields[k] || k}:</strong> ${changeValue(r.before?.event?.[k]) || "none"} to ${changeValue(v) || "none"}</li>`)}${r.changes?.ticketType ? html`<li><strong>${r.changes.ticketType.id ? "Ticket type" : "New ticket type"}:</strong> ${Object.entries(r.changes.ticketType.changes || {}).map(([k, v]) => `${k}: ${changeValue(r.before?.ticketType?.fields?.[k]) || "none"} to ${changeValue(v)}`).join(" · ")}</li>` : ""}</ul>`;
   render(el, html`${reviewRequired ? posterCard(d.event) : ""}${reviewRequired && pending ? html`<section class="card stack"><div class="row between"><h3 class="mb-0">Change request awaiting review</h3>${badge("pending")}</div><p class="mb-0">${pending.request_reason}</p>${changesList(pending)}<p class="small muted mb-0">The live event remains unchanged until an admin completes the review.</p><button class="btn btn-ghost btn-sm" data-withdraw>Withdraw request</button></section>` : ""}
@@ -1881,25 +1900,42 @@ async function team() {
   $$("[data-rm]").forEach((b) => b.addEventListener("click", async () => { await del(`${base()}/members/${b.dataset.rm}`); team(); }));
 }
 
+// An approved organiser's details change only once TicketRoom approves them:
+// what is waiting (with the way to withdraw it) or the last decision.
+const DETAIL_LABELS = { name: "Name", contactEmail: "Contact email", contactPhone: "Contact number", description: "About", logoUploadId: "Logo" };
+function detailsChangeCard(c) {
+  if (!c) return "";
+  const show = (k, v) => (k === "logoUploadId" ? (v ? html`<img class="org-logo-mini" src="/media/${v}" alt="New logo">` : html`<span class="muted">No logo</span>`) : v ? String(v) : html`<span class="muted">Empty</span>`);
+  const list = html`<dl class="kv small">${Object.entries(c.changes).map(([k, v]) => html`<dt>${DETAIL_LABELS[k] || k}</dt><dd>${show(k, v)}</dd>`)}</dl>`;
+  if (c.status === "pending") return html`<div class="callout warn stack" data-details-change="pending"><p class="mb-0"><strong>Waiting for TicketRoom to approve</strong> (sent ${fmtDateTime(c.updatedAt)}${c.requestedBy ? ` by ${c.requestedBy}` : ""}). Your current details stay on your event pages until then.</p>${list}
+    <div class="row"><button type="button" class="btn btn-ghost btn-sm" data-withdraw-details>Withdraw this change</button></div></div>`;
+  if (c.status === "rejected") return html`<div class="callout bad stack" data-details-change="rejected"><p class="mb-0"><strong>Your last change was not approved</strong> (${fmtDateTime(c.reviewedAt)}). Your details stayed as they were.</p>${c.reviewNote ? html`<p class="mb-0">From the TicketRoom team: ${c.reviewNote}</p>` : ""}</div>`;
+  if (c.status === "approved") return html`<p class="callout good mb-0 small" data-details-change="approved">Your last change was approved on ${fmtDateTime(c.reviewedAt)}.</p>`;
+  return "";
+}
 async function settings() {
-  const { organiser: o } = await get(`${base()}`);
+  const { organiser: o, detailsChange: dc } = await get(`${base()}`);
   const currentUser = await me(true);
+  const reviewed = ["approved", "suspended"].includes(o.status);
+  // While a change waits, the form shows it, so it can be adjusted and sent again.
+  const shown = { ...o, ...(dc?.status === "pending" ? dc.changes : {}) };
   render(main, html`${head("Settings")}<div class="grid-2">
     <section class="card"><h2>Reports and updates</h2>
       <p class="small">Every 5 days while an event is selling, we email the owner, managers and marketing team the tickets sold and left, and advice on selling faster.</p>
       <label class="check"><input type="checkbox" id="su-on" ${raw(o.salesUpdates === false ? "" : "checked")} ${raw(can("owner", "manager") ? "" : "disabled")}><span>Email me a sales update every 5 days</span></label>
       <p class="small mt">All your events in one spreadsheet: tickets, sales, refunds and check-ins.</p>
       <a class="btn btn-ghost btn-sm" href="${base()}/reports/events" download>Download events report</a></section>
-    <section class="card"><h2>Organisation</h2>${o.ref ? html`<p class="small">Organiser ID <strong class="mono">${o.ref}</strong>. Quote it when you contact TicketRoom.</p>` : ""}<form class="stack" id="of">
-      <div class="field"><label for="on">Name</label><input id="on" name="name" required value="${o.name}"></div>
-      <div class="field"><label for="oe">Contact email</label><input id="oe" name="contactEmail" type="email" required value="${o.contactEmail}"></div>
-      <div class="field"><label for="op">Contact number</label><input id="op" name="contactPhone" value="${o.contactPhone || ""}"></div>
-      <div class="field"><label for="od">About</label><textarea id="od" name="description">${o.description || ""}</textarea><span class="hint">Shown with your logo on your event pages.</span></div>
-      <div class="field"><span class="label">Logo</span><div class="org-logo-ed"><span class="org-logo-prev" data-logo-prev>${o.logoUploadId ? html`<img src="/media/${o.logoUploadId}" alt="">` : html`<span class="small muted">No logo</span>`}</span>
-        <div class="stack"><label class="btn btn-ghost btn-sm tg-file">${o.logoUploadId ? "Change logo" : "Upload logo"}<input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" data-logo-file ${raw(can("owner", "manager") ? "" : "disabled")}></label>
-          <button type="button" class="btn btn-link btn-sm" data-logo-remove ${raw(o.logoUploadId ? "" : "hidden")}>Remove logo</button></div></div>
-        <input type="hidden" name="logoUploadId" value="${o.logoUploadId || ""}"><span class="hint">Square works best (at least 400 × 400), PNG with a clear or white background, up to 2 MB. Shown on your event pages. Press Save after uploading.</span></div>
-      <button class="btn btn-dark" ${raw(can("owner", "manager") ? "" : "disabled")}>Save</button></form></section>
+    <section class="card"><h2>Organisation</h2>${o.ref ? html`<p class="small">Organiser ID <strong class="mono">${o.ref}</strong>. Quote it when you contact TicketRoom.</p>` : ""}${reviewed ? detailsChangeCard(dc) : ""}<form class="stack" id="of">
+      <div class="field"><label for="on">Name</label><input id="on" name="name" required value="${shown.name}"></div>
+      <div class="field"><label for="oe">Contact email</label><input id="oe" name="contactEmail" type="email" required value="${shown.contactEmail}"></div>
+      <div class="field"><label for="op">Contact number</label><input id="op" name="contactPhone" value="${shown.contactPhone || ""}"></div>
+      <div class="field"><label for="od">About</label><textarea id="od" name="description">${shown.description || ""}</textarea><span class="hint">Shown with your logo on your event pages.</span></div>
+      <div class="field"><span class="label">Logo</span><div class="org-logo-ed"><span class="org-logo-prev" data-logo-prev>${shown.logoUploadId ? html`<img src="/media/${shown.logoUploadId}" alt="">` : html`<span class="small muted">No logo</span>`}</span>
+        <div class="stack"><label class="btn btn-ghost btn-sm tg-file">${shown.logoUploadId ? "Change logo" : "Upload logo"}<input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" data-logo-file ${raw(can("owner", "manager") ? "" : "disabled")}></label>
+          <button type="button" class="btn btn-link btn-sm" data-logo-remove ${raw(shown.logoUploadId ? "" : "hidden")}>Remove logo</button></div></div>
+        <input type="hidden" name="logoUploadId" value="${shown.logoUploadId || ""}"><span class="hint">Square works best (at least 400 × 400), PNG with a clear or white background, up to 2 MB. Shown on your event pages. Press ${reviewed ? "Send for approval" : "Save"} after uploading.</span></div>
+      ${reviewed ? html`<p class="small muted mb-0" data-details-hint>TicketRoom checks changes to these details before they show. Your current details stay on your event pages until a change is approved${dc?.status === "pending" ? ". Sending again replaces the change that is waiting" : ""}.</p>` : ""}
+      <button class="btn btn-dark" ${raw(can("owner", "manager") ? "" : "disabled")}>${reviewed ? "Send for approval" : "Save"}</button></form></section>
     <section class="card" id="login-otp-settings"><h2>Security</h2>
       <p class="mb-0"><span class="badge good">On</span> <strong>Email code at every sign-in</strong></p>
       <p class="small muted mb-0">After your password or Google sign-in, we email a one-use code to ${currentUser?.email || "your account email"}. Codes expire in 10 minutes. This is always on for organiser accounts, because they hold payouts and buyer details.</p></section>
@@ -1920,7 +1956,18 @@ async function settings() {
     catch (err) { toast(err.message, "bad"); ev.target.value = ""; }
   });
   $("[data-logo-remove]", of).addEventListener("click", () => showLogo(""));
-  onSubmit(of, async (v) => { await patch(`${base()}`, v); toast("Saved.", "good"); });
+  onSubmit(of, async (v) => {
+    const r = await patch(`${base()}`, v);
+    if (r.review) toast("Sent for approval. Your current details stay until TicketRoom approves the change.", "good");
+    else toast(r.unchanged ? "Nothing changed." : reviewed ? "Your waiting change was withdrawn: these are your current details." : "Saved.", "good");
+    if (reviewed) settings();
+  });
+  $("[data-withdraw-details]")?.addEventListener("click", async (ev) => {
+    if (!(await confirmDialog("Withdraw this change?", "Your current details stay as they are. You can send a new change any time.", { confirm: "Withdraw" }))) return;
+    ev.currentTarget.disabled = true;
+    try { await del(`${base()}/details-change`); toast("Change withdrawn.", "good"); } catch (err) { toast(err.message, "bad"); }
+    settings();
+  });
   $("#su-on")?.addEventListener("change", async (ev) => {
     try { await put(`${base()}/sales-updates`, { on: ev.target.checked }); toast(ev.target.checked ? "Sales updates are on." : "Sales updates are off.", "good"); }
     catch (err) { ev.target.checked = !ev.target.checked; toast(err.message, "bad"); }
@@ -1967,6 +2014,21 @@ async function loadVerif() {
   if (!ORG) { render($("#sidenav"), ""); return apply(); }
   router([
     ["/", dashboard], ["/apply", apply], ["/events", events], ["/events/new", newEvent], ["/events/:id", (p) => eventWorkspace(p)], ["/events/:id/:tab", (p) => eventWorkspace(p)], ["/events/:id/vendors/:vendor", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor })], ["/events/:id/vendors/:vendor/:section", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor, section: p.section })],
-    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings],
+    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings],
   ], () => { location.hash = "#/"; });
 })();
+
+// Pre-registration (lib/prereg.php): how many signed up before sales open, the
+// latest names, and the full list as a spreadsheet.
+async function preregCard(el, d) {
+  const url = `${base()}/events/${d.event.id}/preregistrations`;
+  const r = await get(url);
+  if (!el.isConnected) return;
+  const card = document.createElement("section");
+  card.className = "card prereg-card";
+  render(card, html`<div class="card-title"><h3>Pre-registration</h3>${r.count ? html`<a class="btn btn-ghost btn-sm" href="${url}?format=csv" download>Download the list</a>` : ""}</div>
+    <p class="mb-0"><strong class="prereg-n">${r.count}</strong> ${r.count === 1 ? "person has" : "people have"} pre-registered.
+      ${r.open ? html`We email them once when sales open${d.event.sales_start_at ? html`, ${fmtDateTime(d.event.sales_start_at)}` : ""}.` : r.notified ? html`${r.notified} emailed when sales opened.` : ""}</p>
+    ${r.list.length ? html`<ul class="small muted prereg-list">${r.list.slice(0, 5).map((x) => html`<li>${x.full_name} · ${fmtDateTime(x.created_at)}</li>`)}</ul>` : ""}`);
+  el.prepend(card);
+}
