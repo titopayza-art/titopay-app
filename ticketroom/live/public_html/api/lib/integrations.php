@@ -120,12 +120,12 @@ const INTEGRATION_FIELDS = [
     // AI gateway providers (lib/aigw.php). One key per environment: a server uses
     // only the key for its own environment (config.php 'environment', normally production).
     'openai' => [
-        'apiKeyProduction' => ['label' => 'OpenAI API key (production)', 'secret' => true, 'max' => 300, 'hint' => 'platform.openai.com, API keys. Kept encrypted and only ever sent from this server to OpenAI. Turn OpenAI on under AI providers.'],
+        'apiKeyProduction' => ['label' => 'OpenAI API key (production)', 'secret' => true, 'max' => 300, 'hint' => 'From the OpenAI platform site, under API keys. Kept encrypted and only ever sent from this server to OpenAI. Turn OpenAI on under AI providers.'],
         'apiKeyStaging' => ['label' => 'OpenAI API key (staging)', 'secret' => true, 'max' => 300, 'hint' => 'Used only by a server whose environment is staging.'],
         'apiKeyDevelopment' => ['label' => 'OpenAI API key (development)', 'secret' => true, 'max' => 300, 'hint' => 'Used only by a server whose environment is development.'],
     ],
     'anthropic' => [
-        'apiKeyProduction' => ['label' => 'Claude API key (production)', 'secret' => true, 'max' => 300, 'hint' => 'platform.claude.com, API keys. Kept encrypted and only ever sent from this server to Anthropic. Turn Claude on under AI providers.'],
+        'apiKeyProduction' => ['label' => 'Claude API key (production)', 'secret' => true, 'max' => 300, 'hint' => 'From the Claude Console (Anthropic), under API keys. Kept encrypted and only ever sent from this server to Anthropic. Turn Claude on under AI providers.'],
         'apiKeyStaging' => ['label' => 'Claude API key (staging)', 'secret' => true, 'max' => 300, 'hint' => 'Used only by a server whose environment is staging.'],
         'apiKeyDevelopment' => ['label' => 'Claude API key (development)', 'secret' => true, 'max' => 300, 'hint' => 'Used only by a server whose environment is development.'],
     ],

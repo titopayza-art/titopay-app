@@ -389,6 +389,15 @@ route('GET', '/api/public/orders/:ref', function ($a) {
     ];
 });
 
+// All the valid tickets of an order as one PDF (the same as the email attachment).
+route('GET', '/api/public/orders/:ref/tickets.pdf', function ($a) {
+    limit('orderpdf', 30, 3600);
+    $o = order_access($a['ref'], qs('k'));
+    if (!order_tickets_visible($o, qs('k'))) throw not_found('Tickets not found.');
+    $pdf = ticket_pdf($o['id']);
+    if ($pdf === null) throw not_found('There are no tickets to download for this order.');
+    return raw_out($pdf, 'application/pdf', 200, ['Content-Disposition' => 'attachment; filename="tickets-' . $o['reference'] . '.pdf"', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
+});
 route('GET', '/api/public/orders/:ref/tickets/:id/qr.svg', function ($a) {
     limit('orderqr', 240, 60);
     $o = order_access($a['ref'], qs('k'));

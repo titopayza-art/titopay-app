@@ -984,16 +984,20 @@ async function orderPage(ref) {
     document.title = `Order ${o.reference} | TicketRoom`;
     const pending = o.status === "pending_payment";
     const paid = o.status === "paid" || o.status === "partially_refunded";
+    const free = Number(o.totalCents) === 0 && !Number(o.refundedCents);
+    // The tickets of this order as one PDF, for whoever can see them here.
+    const pdfUrl = `/api/public/orders/${encodeURIComponent(o.reference)}/tickets.pdf${q}`;
+    const showTickets = paid && (guest || k) && tickets.length > 0;
     render(main, html`<div class="wrap section stack-lg"><div class="card pad-lg stack" aria-live="polite">
-      <div class="row between"><span class="muted small">Order ${o.reference}</span><span class="row">${o.test ? html`<span class="badge warn">Test</span>` : ""}${badge(o.status)}</span></div>
+      <div class="row between"><span class="muted small">Order ${o.reference}</span><span class="row">${o.test ? html`<span class="badge warn">Test</span>` : ""}${free && paid ? html`<span class="badge good" data-status="booked">Booked</span>` : badge(o.status)}</span></div>
       ${o.testEvent ? html`<p class="tk-test" role="note" data-test-event>TEST EVENT · made by TicketRoom to try bookings and the gate, not a real event</p>` : ""}
       ${o.test ? html`<p class="callout warn mb-0"><strong>Test order.</strong> This was paid while TicketRoom payments were in test mode. No real money moved, and these tickets will not open the gate.</p>` : ""}
       ${paid && ticketsHidden ? html`<h1>Booking confirmed</h1><p>${ticketCount} ticket${ticketCount === 1 ? " is" : "s are"} booked for <strong>${o.event.title}</strong> and sent to the email address on the order. To see them, open the link in that confirmation email, or sign in with that email address.</p>`
-        : paid ? html`<h1>You're going</h1><p>Your ${tickets.length} ticket${tickets.length === 1 ? " is" : "s are"} ready for <strong>${o.event.title}</strong>. We've emailed them to you${whatsapp ? " and sent them on WhatsApp" : ""} as well.</p>
-          ${guest ? html`<div class="callout"><strong>Keep your tickets in one place.</strong> Create a free account with <strong>${email}</strong> and confirm it: these tickets, and any you buy later, will be waiting there. You can then pass a ticket to a friend or change the name on it.
+        : paid ? html`<h1>You're going</h1><p>${tickets.length === 1 ? "Your ticket is" : `Your ${tickets.length} tickets are`} ready for <strong>${o.event.title}</strong>. We've emailed them to you${whatsapp ? " and sent them on WhatsApp" : ""} as well.</p>
+          ${showTickets ? html`<div class="row"><a class="btn btn-primary" href="${pdfUrl}" download data-download-pdf>${svgIcon("download", 16)}Download ${tickets.length === 1 ? "ticket" : "tickets"} (PDF)</a>${tickets.length > 1 ? html`<button class="btn btn-ghost" type="button" data-print-all>Print all</button>` : ""}</div>` : ""}
+          ${showTickets ? "" : guest ? html`<div class="callout"><strong>Keep your tickets in one place.</strong> Create a free account with <strong>${email}</strong> and confirm it: these tickets, and any you buy later, will be waiting there. You can then pass a ticket to a friend or change the name on it.
             <div class="row mt"><button class="btn btn-primary btn-sm" data-make-account>Create my account</button></div></div>`
-          : html`<div class="row"><a class="btn btn-primary" href="/account#/tickets">View my tickets</a><a class="btn btn-ghost" href="/events/${o.event.slug}">Back to event</a></div>`}
-          <div class="card flat stack"><strong>Tell your friends you're going</strong><div data-share></div></div>`
+          : html`<div class="row"><a class="btn btn-primary" href="/account#/tickets">View my tickets</a><a class="btn btn-ghost" href="/events/${o.event.slug}">Back to event</a></div>`}`
         : pending && wallet && payment.status === "failed" ? html`<h1>Payment not approved</h1><p>The TitoPay wallet payment was declined or not approved in time. Nothing was charged.</p><div class="row"><button class="btn btn-primary" data-repay>Try again</button><button class="btn btn-ghost" data-cancel>Cancel order</button></div>`
         : pending && payment && ["failed", "cancelled"].includes(payment.status) ? html`<h1>Payment not completed</h1><p>The payment was cancelled or declined, so nothing was charged. Your tickets are still held for a few minutes.</p><div class="row"><button class="btn btn-primary" data-repay>Try paying again</button><button class="btn btn-ghost" data-cancel>Cancel order</button></div>`
         : pending ? html`<h1>Confirming your payment…</h1><p>We're waiting for the payment provider to confirm. This usually takes a few seconds. Please don't pay again.</p>${tries > 20 ? html`<p class="callout warn">Still waiting. If you completed payment, your tickets will appear as soon as the provider confirms, and we'll email them to you. <button class="btn-link" data-repay>Return to payment</button> · <button class="btn-link" data-cancel>Cancel order</button></p>` : spinner()}`
@@ -1001,13 +1005,15 @@ async function orderPage(ref) {
         : o.status === "refunded" ? html`<h1>Order refunded</h1><p>This order was refunded in full${o.refundedCents ? ` (${moneyExact(o.refundedCents)})` : ""}. Card refunds usually reach your account within 5 to 10 working days.</p>`
         : html`<h1>${o.status === "expired" ? "Reservation expired" : o.status === "cancelled" ? "Order cancelled" : "Order " + o.status.replace(/_/g, " ")}</h1><p>No tickets were issued${o.status === "expired" || o.status === "cancelled" ? " and nothing was charged" : ""}.</p><a class="btn btn-primary" href="/events/${o.event.slug}">Try again</a>`}
       <div class="card flat"><h3>${o.event.title}</h3><p class="muted small mb-0">${fmtDateTime(o.event.startsAt)} · ${o.event.venue}, ${o.event.city}</p>
-        <div class="totals">${items.map((i) => html`<div class="line"><span>${i.quantity} × ${i.name}</span><span>${moneyExact(i.unit_price_cents * i.quantity)}</span></div>`)}
+        <div class="totals">${items.map((i) => html`<div class="line"><span>${i.quantity} × ${i.name}</span><span>${free ? "Free" : moneyExact(i.unit_price_cents * i.quantity)}</span></div>`)}
         ${(addons || []).filter((x) => x.status !== "cancelled").map((x) => html`<div class="line"><span>${x.quantity} × ${x.name}${x.status === "refunded" ? " (refunded)" : x.collected ? ` (${x.collected} collected)` : ""}</span><span>${x.unitPriceCents ? moneyExact(x.unitPriceCents * x.quantity) : "Free"}</span></div>`)}
         ${o.discountCents ? html`<div class="line"><span>Discount</span><span>−${moneyExact(o.discountCents)}</span></div>` : ""}
-        <div class="line"><span>Service fee</span><span>${moneyExact(o.feeCents)}</span></div><div class="line total"><span>Total</span><span>${moneyExact(o.totalCents)}</span></div>
+        ${free ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(o.feeCents)}</span></div><div class="line total"><span>Total</span><span>${moneyExact(o.totalCents)}</span></div>`}
         ${o.refundedCents ? html`<div class="line"><span>Refunded</span><span>−${moneyExact(o.refundedCents)}</span></div>` : ""}</div></div>
     </div>
-    ${paid && (guest || k) && tickets.length ? html`${tickets.length > 1 ? html`<div class="row between no-print print-all-bar"><span class="small muted">${tickets.length} tickets</span><button class="btn btn-dark btn-sm" data-print-all>Print all ${tickets.length} tickets</button></div>` : ""}<div class="stack-lg" data-order-tickets>${tickets.map((t) => orderTicket(t, o, f, q))}</div>` : ""}</div>`);
+    ${showTickets ? html`<div class="stack-lg" data-order-tickets>${tickets.map((t) => orderTicket(t, o, f, q))}</div>
+      ${guest ? html`<div class="card stack no-print"><strong>Keep your tickets in one place</strong><p class="small mb-0">Create a free account with <strong>${email}</strong> and confirm it: these tickets, and any you buy later, will be waiting there.</p><div class="row"><button class="btn btn-ghost btn-sm" data-make-account>Create my account</button></div></div>` : ""}` : ""}
+    ${paid && !ticketsHidden ? html`<div class="card flat stack no-print"><strong>Tell your friends you're going</strong><div data-share></div></div>` : ""}</div>`);
     $("[data-share]")?.append(shareBar(`${location.origin}/events/${o.event.slug}`, o.event.title, { text: `I'm going to ${o.event.title}. Get your ticket` }));
     $("[data-make-account]")?.addEventListener("click", () => authDialog("signup", { portal: "customer" }));
     // Print: that ticket alone, or every ticket of the order, as one document.
