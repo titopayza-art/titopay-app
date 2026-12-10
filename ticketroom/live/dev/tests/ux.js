@@ -559,10 +559,11 @@ async function crawl(F, sessions) {
   });
 
   await test("copy: no filler words, emoji, exclamation marks or em dashes in the live package's visible strings", () => {
-    // Every page, script, email template, legal text and help answer, with code comments left out.
+    // Every page, script, email template, legal text and help answer, with code comments left out
+    // (and third-party libraries in assets/vendor, which are not our words).
     const root = path.resolve(__dirname, "../../public_html");
     const hits = [];
-    const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.(html|js|php|json|txt)$/.test(f) && !/jsQR|\.min\./.test(f)) check(p); } };
+    const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) { if (f !== "vendor") walk(p); } else if (/\.(html|js|php|json|txt)$/.test(f) && !/jsQR|\.min\./.test(f)) check(p); } };
     const check = (file) => fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
       const code = line.replace(/^\s*(\/\/|\*|\/\*|#).*$/, "").replace(/\s\/\/ .*$/, "");
       if (!code.trim()) return;
