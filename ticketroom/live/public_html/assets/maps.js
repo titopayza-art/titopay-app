@@ -115,7 +115,7 @@ async function openMap(cfg, el, { center, zoom }) {
     el.replaceChildren(); el.classList.add("is-on");
     const b = cfg.bounds;
     const map = new ml.Map({ container: el, style, center: [center.lng, center.lat], zoom: zoom - 1, maxZoom: 19, cooperativeGestures: true, attributionControl: { compact: true },
-      maxBounds: b ? [[b[0] - 2, b[1] - 2], [b[2] + 2, b[3] + 2]] : undefined });
+      maxBounds: b ? [[b[0] - 8, b[1] - 8], [b[2] + 8, b[3] + 8]] : undefined });
     map.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
     // A missing tile or letter shape never breaks the page: the rest of the map still draws.
     map.on("error", () => {});

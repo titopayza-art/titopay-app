@@ -38,6 +38,17 @@ function cover(g, img, x, y, w, h) {
   const s = Math.max(w / img.width, h / img.height), sw = w / s, sh = h / s;
   g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
 }
+function contain(g, img, x, y, w, h) {
+  const s = Math.min(w / img.width, h / img.height), dw = img.width * s, dh = img.height * s;
+  g.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+// The whole poster, never cropped: a blurred, darker copy of it fills the space around it.
+function whole(g, img, x, y, w, h) {
+  const c = document.createElement("canvas"); c.width = 32; c.height = Math.max(1, Math.round((32 * h) / w));
+  cover(c.getContext("2d"), img, 0, 0, c.width, c.height);
+  g.save(); g.imageSmoothingEnabled = true; g.drawImage(c, x, y, w, h); g.fillStyle = "rgba(7,19,48,0.45)"; g.fillRect(x, y, w, h); g.restore();
+  contain(g, img, x, y, w, h);
+}
 // Words into at most maxLines lines no wider than maxW, shrinking the size to fit.
 function fit(g, text, { weight, size, min, maxW, maxLines, spacing = 0 }) {
   const wrap = (s) => {
@@ -70,7 +81,7 @@ function pill(g, text, x, y, size, bg, fg, align = "left") {
 // The photo, or a quiet pattern in the palette when there is none.
 function picture(g, img, x, y, w, h, p, r = 0, kind = "stripes") {
   g.save(); rr(g, x, y, w, h, r); g.clip();
-  if (img) cover(g, img, x, y, w, h);
+  if (img) whole(g, img, x, y, w, h);
   else {
     g.fillStyle = p.deep; g.fillRect(x, y, w, h);
     g.globalAlpha = p.light ? 0.5 : 0.22; g.strokeStyle = p.accent; g.lineWidth = Math.max(2, Math.min(w, h) / 40);

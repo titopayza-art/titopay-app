@@ -101,7 +101,7 @@ async function refreshState() {
     return;
   }
   currentUser = meData.user;
-  if (currentUser.accountType === "staff") return render(box, html`<span class="cat-label">TicketRoom staff account</span><h2>Retail applications use a separate account</h2><p class="muted">This account is for TicketRoom staff and can’t apply to sell tickets as a retail partner. Use a separate customer or organiser account to apply.</p><a class="btn btn-ghost" href="/admin">Open the Admin portal</a>`);
+  if (currentUser.accountType === "staff") return render(box, html`<span class="cat-label">TicketRoom staff account</span><h2>Retail applications use a separate account</h2><p class="muted">This account is for TicketRoom staff and can’t apply to sell tickets as a retail partner. Use a separate customer or organiser account to apply.</p>`);
   const p = meData.application;
   if (p?.status === "approved") return partnerHome(p);
   if (p) return render(box, html`<span class="cat-label">Application ${p.ref}</span><h2>${p.business_name}</h2><p>Your application is <strong>${p.status.replace("_", " ")}</strong>. TicketRoom will email you when the review is complete.${p.review_note ? ` Note: ${p.review_note}` : ""}</p>`);

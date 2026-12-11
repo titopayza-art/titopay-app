@@ -597,7 +597,8 @@ export function empty(text, action = "") {
 export const spinner = () => html`<div class="spinner skel" role="status" aria-label="Loading"></div>`;
 
 export function poster(ev, cls = "") {
-  if (ev.image_upload_id) return html`<div class="poster ${cls}"><img src="/media/${ev.image_upload_id}" alt="" loading="lazy"></div>`;
+  // The whole poster is shown (nothing cut off); a blurred copy fills the spare space.
+  if (ev.image_upload_id) return html`<div class="poster has-img ${cls}"><img class="poster-bg" src="/media/${ev.image_upload_id}" alt="" aria-hidden="true" loading="lazy"><img class="poster-img" src="/media/${ev.image_upload_id}" alt="" loading="lazy"></div>`;
   return html`<div class="poster fallback cat-${ev.category || "other"} ${cls}"><span class="poster-mark"><img src="/assets/logo-mark.svg" alt="" width="56" height="42"><b>${categoryLabel(ev.category) || "Live event"}</b></span></div>`;
 }
 
@@ -677,13 +678,14 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
   // On the public website: Events, Sell tickets, Help, Event Safety,
   // Retail & Partners and Company, then the person's main portal. Inside a portal: the website, then every
   // other portal by its full name.
-  // Each portal links only to the tools that role actually uses. Staff get an
-  // Admin portal link from the public site; other portals never expose Admin.
+  // Each portal links only to the tools that role actually uses. The public
+  // site never shows an Admin portal link, not even to signed-in staff (anyone
+  // can see a screen): staff open /admin directly.
   // Inside Admin, staff can return to the public website but not other portals.
   const ALLOWED = { admin: [], organiser: ["scanner", "pos"], customer: ["organiser", "scanner", "pos"], scanner: ["organiser"], pos: ["organiser"] };
   const main = mine.includes("organiser") ? "organiser" : "customer";
   const shown = here ? mine.filter((k) => ALLOWED[portal].includes(k))
-    : u ? mine.includes("admin") ? ["admin"] : [main, ...(main === "customer" && mine.includes("scanner") ? ["scanner"] : [])] : [];
+    : u ? mine.includes("admin") ? [] : [main, ...(main === "customer" && mine.includes("scanner") ? ["scanner"] : [])] : [];
   const links = [...(here ? [["/", "TicketRoom website"]] : [["/", "Events"], ["/sell", "Sell tickets"], ["/help", "Help"], ["/safety", "Event Safety"], ["/partners", "Retail & Partners"]]), ...shown.map((k) => [PORTALS[k].href, PORTALS[k].name])];
   const companyActive = ["/about", "/careers"].includes(active);
   const company = !here ? html`<details class="nav-group" ${raw(companyActive ? "open" : "")}><summary>Company</summary><div class="nav-submenu">

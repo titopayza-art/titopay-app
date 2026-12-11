@@ -46,6 +46,9 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 const stamp = Date.now().toString(36);
 const uuid = () => crypto.randomUUID();
 const WIDTHS = [[390, 844], [1366, 900]];
+// The crawl also runs at 1180 wide: a laptop where the side menu leaves the
+// least room. TR_UX_SIZES="390x844,1024x768" crawls other sizes instead.
+const CRAWL_SIZES = process.env.TR_UX_SIZES ? process.env.TR_UX_SIZES.split(",").map((x) => x.split("x").map(Number)) : [[390, 844], [1180, 800], [1366, 900]];
 // Words and phrases that read as generic filler, plus emoji, flags and text symbols used as icons
 // (icons must be real SVG line icons; arrows in written menu paths are fine).
 const HYPE = /\b(?:seamless(?:ly)?|elevate[sd]?|unlock (?:your|the|new)|effortless(?:ly)?|empower(?:s|ing)?|robust|world-class|game-chang\w*|next-level|cutting-edge|journey|vibrant|curated|unforgettable|hassle-free|one-stop|whether you're|in today's|lorem|ipsum|dummy|todo|no surprises|in seconds|look no further|like never before)\b|[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1F5FF}\u{1F600}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}]/giu;
@@ -116,7 +119,7 @@ async function fixtures() {
 
 // ---------------------------------------------------------------- the page audit (runs in the browser)
 function pageAudit({ phone, portal, HYPE_SOURCE }) {
-  const out = { contrast: [], words: [], raw: [], empty: [], ids: [], badges: [], tap: [], strips: [], money: [], plurals: [], side: null };
+  const out = { contrast: [], words: [], raw: [], empty: [], ids: [], badges: [], tap: [], strips: [], money: [], plurals: [], layout: [], side: null };
   const d = document.documentElement;
   const visible = (el) => {
     if (!el.isConnected) return false;
@@ -229,6 +232,49 @@ function pageAudit({ phone, portal, HYPE_SOURCE }) {
       if (!cue) out.strips.push(`${describe(el)} scrolls (${el.scrollWidth} > ${el.clientWidth}) with no cue`);
     }
   }
+  // Layout: a word broken across two lines (R0. / 00), a label squeezed to a
+  // word a line, text cut off by a box that hides what does not fit, or text
+  // spilling out of its card, tile, button or badge. Text that is cut with
+  // "..." on purpose (text-overflow: ellipsis) is fine; so is anything inside
+  // a box that scrolls, and anything marked data-layout-ok (a moving ticker).
+  {
+    const seenV = new Map(), isVis = (el) => { if (!seenV.has(el)) seenV.set(el, visible(el)); return seenV.get(el); };
+    const BOX = ".card, .kpi, .ov-stat, .btn, button, .badge, .chip, .callout, .seg-btn, .tile, .fpill, .pill, th, td, [role=tab]";
+    const done = new Set();
+    const lw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let t = lw.nextNode(); t; t = lw.nextNode()) {
+      const el = t.parentElement;
+      if (!el || !/\S/.test(t.nodeValue) || el.closest("svg, script, style, noscript, textarea, pre, code, option, .sr-only, [data-layout-ok]")) continue;
+      if (!isVis(el)) continue;
+      // A break after a hyphen or slash ("youth-" / "owned") is normal; inside a word or figure it is not.
+      for (const m of t.nodeValue.matchAll(/[^\s\-\/\u2010-\u2013]+/g)) {
+        if (m[0].length < 2 || m[0].length > 24) continue; // long links, emails and references may wrap
+        const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
+        const rs = [...r.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5);
+        if (rs.length > 1 && Math.abs(rs[rs.length - 1].top - rs[0].top) > 2) { out.layout.push(`word split over two lines "${m[0]}" (${describe(el)})`); break; }
+      }
+      if (done.has(el)) continue;
+      done.add(el);
+      const er = el.getBoundingClientRect(), es = getComputedStyle(el);
+      const text = el.innerText.replace(/\s+/g, " ").trim();
+      const nWords = text.split(" ").filter(Boolean).length;
+      // Lines of text, counted from where the text sits (padding and min-height do not count).
+      const lr = document.createRange(); lr.selectNodeContents(el);
+      const lines = new Set([...lr.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5).map((x) => Math.round(x.bottom / 4))).size;
+      if (!el.children.length && nWords >= 3 && lines >= 3 && nWords / lines <= 1.34) out.layout.push(`squeezed to a word a line "${text.slice(0, 40)}" (${describe(el)}, ${Math.round(er.width)} px wide)`);
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const as = getComputedStyle(a), ar = a.getBoundingClientRect();
+        const outside = er.right > ar.right + 1.5 || er.left < ar.left - 1.5 || er.bottom > ar.bottom + 3 || er.top < ar.top - 3;
+        const ov = as.overflowX + " " + as.overflowY;
+        if (/auto|scroll/.test(ov)) break;
+        if (/hidden|clip/.test(ov)) {
+          if (outside && es.textOverflow !== "ellipsis" && as.textOverflow !== "ellipsis") out.layout.push(`text cut off "${text.slice(0, 40)}" (${describe(el)} in ${describe(a)})`);
+          break;
+        }
+        if (outside && a.matches(BOX)) { out.layout.push(`text spills out of its box "${text.slice(0, 40)}" (${describe(el)} out of ${describe(a)})`); break; }
+      }
+    }
+  }
   return out;
 }
 
@@ -266,8 +312,8 @@ async function auditNow(p, ctx, phone, portal = false) {
   const list = [];
   if (a.side) list.push(`sideways: ${a.side}`);
   for (const x of probs) list.push(x);
-  for (const [k, label] of [["contrast", "contrast"], ["words", "dash or !"], ["raw", "raw"], ["empty", "empty box"], ["ids", "repeated id"], ["badges", "badge case"], ["tap", "tap target"], ["strips", "strip"], ["money", "money without cents"], ["plurals", "plural"]]) {
-    if (a[k].length) list.push(`${label}: ${[...new Set(a[k])].slice(0, 6).join("; ")}${a[k].length > 6 ? ` (+${a[k].length - 6})` : ""}`);
+  for (const [k, label] of [["contrast", "contrast"], ["words", "dash or !"], ["raw", "raw"], ["empty", "empty box"], ["ids", "repeated id"], ["badges", "badge case"], ["tap", "tap target"], ["strips", "strip"], ["money", "money without cents"], ["plurals", "plural"], ["layout", "layout"]]) {
+    { const cap = process.env.TR_UX_ALL ? 999 : 6; if (a[k].length) list.push(`${label}: ${[...new Set(a[k])].slice(0, cap).join("; ")}${a[k].length > cap ? ` (+${a[k].length - cap})` : ""}`); }
   }
   return list;
 }
@@ -305,7 +351,7 @@ async function crawl(F, sessions) {
     { key: "organiser", url: "/organisers", cookies: sessions.organiser, main: "#/", extra: ["#/events/new", `#/events/${SEED.events.paid.id}`] },
     { key: "admin", url: "/admin", cookies: sessions.admin, main: "#/" },
   ];
-  for (const size of WIDTHS) {
+  for (const size of CRAWL_SIZES) {
     const phone = size[0] < 600;
     const tag = `@${size[0]}`;
     // Public pages, signed out.
@@ -367,7 +413,7 @@ async function crawl(F, sessions) {
   // One sign-in per account (sign-in codes and attempts are rate limited).
   Object.assign(sessions, { customer: cookiesOf(F.cust), organiser: cookiesOf(F.org), admin: cookiesOf(F.admin), staff: cookiesOf(F.door), vendor: cookiesOf(F.bar), retail: cookiesOf(F.shop) });
 
-  await test("crawl: every portal page at 390 and 1366 is clean", async () => {
+  await test("crawl: every portal page at 390, 1180 and 1366 is clean", async () => {
     await crawl(F, sessions);
     fs.writeFileSync(path.join(DIR, "ux-crawl.txt"), crawlFailures.join("\n") + "\n");
     assert(!crawlFailures.length, `${crawlFailures.length} page(s):\n  ${crawlFailures.join("\n  ")}`);

@@ -33,6 +33,17 @@ function cover(g, img, x, y, w, h) {
   const s = Math.max(w / img.width, h / img.height), sw = w / s, sh = h / s;
   g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
 }
+function contain(g, img, x, y, w, h) {
+  const s = Math.min(w / img.width, h / img.height), dw = img.width * s, dh = img.height * s;
+  g.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+// The whole poster, never cropped: a blurred, darker copy of it fills the space around it.
+function whole(g, img, x, y, w, h) {
+  const c = document.createElement("canvas"); c.width = 32; c.height = Math.max(1, Math.round((32 * h) / w));
+  cover(c.getContext("2d"), img, 0, 0, c.width, c.height);
+  g.save(); g.imageSmoothingEnabled = true; g.drawImage(c, x, y, w, h); g.fillStyle = "rgba(7,19,48,0.45)"; g.fillRect(x, y, w, h); g.restore();
+  contain(g, img, x, y, w, h);
+}
 // Words into lines no wider than maxW; shrinks the size until it fits maxLines.
 function fit(g, text, { weight, size, min, maxW, maxLines, spacing = 0 }) {
   for (let s = size; s >= min; s -= 2) {
@@ -101,7 +112,7 @@ function posterCard(g, img, x, y, w, h, title) {
   g.save(); g.shadowColor = "rgba(0,0,0,0.45)"; g.shadowBlur = 60; g.shadowOffsetY = 24;
   g.fillStyle = NAVY; rr(g, x, y, w, h, 30); g.fill(); g.restore();
   g.save(); rr(g, x, y, w, h, 30); g.clip();
-  if (img) cover(g, img, x, y, w, h);
+  if (img) whole(g, img, x, y, w, h);
   else {
     const pg = g.createLinearGradient(x, y, x + w, y + h); pg.addColorStop(0, "#1B3770"); pg.addColorStop(1, "#0B1D3F");
     g.fillStyle = pg; g.fillRect(x, y, w, h);
@@ -159,7 +170,7 @@ function draw(canvas, fmt, d) {
   const tagSize = story ? 26 : square ? 18 : 22, tagH = d.tag ? tagSize * 2.3 : 0;
   const ws = story ? 40 : square ? 27 : 33, vs = story ? 32 : square ? 23 : 28;
   const gap = { poster: story ? 64 : square ? 34 : 46, tag: story ? 30 : square ? 16 : 22, when: story ? 22 : 14, venue: story ? 12 : 8, strip: story ? 64 : square ? 30 : 40 };
-  const posterMax = Math.round(pw * 9 / 16), posterMin = Math.round(pw * (square ? 0.36 : 0.46));
+  const posterMax = Math.round(pw * Math.min(Math.max(d.img ? d.img.height / d.img.width : 0, 9 / 16), story ? 1.25 : 0.9)), posterMin = Math.round(pw * (square ? 0.36 : 0.46));
   let t, posterH, used;
   for (let cap = story ? 128 : square ? 76 : 100; ; cap -= 4) {
     t = fit(g, d.title, { weight: 900, size: cap, min: Math.min(cap, story ? 60 : 40), maxW: pw, maxLines: story ? 3 : 2, spacing: -0.035 });

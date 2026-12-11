@@ -248,6 +248,9 @@ async function main() {
       await a.waitForSelector(".pp-table", { timeout: 15000 });
       await dismissCookies(a);
       assert(await a.locator('.sidenav a[href="#/proposals"]').count() === 1, "no menu link");
+      // Near the top of the menu (with Overview and AI Copilot), not under a heading far down.
+      const top = await a.evaluate(() => { const l = document.querySelector('.sidenav a[href="#/proposals"]'); let el = l.previousElementSibling; while (el) { if (el.classList.contains("sect")) return false; el = el.previousElementSibling; } return true; });
+      assert(top, "Proposals is not in the top group of the menu");
       assert(await a.locator(".pp-kpis .kpi").count() === 4, "no figures");
       assert(await a.locator(`.pp-table tr[data-id="${P.id}"]`).count() === 1, "the proposal is not listed");
       const icon = await a.evaluate(() => getComputedStyle(document.querySelector('.sidenav a[href="#/proposals"]')).getPropertyValue("--ico"));
