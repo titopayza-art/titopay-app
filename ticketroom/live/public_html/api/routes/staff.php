@@ -163,7 +163,7 @@ route('GET', '/api/staff/events/:eventId/offline-pack', function ($a) {
     foreach (rows('SELECT id, name, kind, admits FROM ticket_types WHERE event_id = ?', [$ev['id']]) as $t) { $types[$t['id']] = gate_label($t); $perDay[$t['id']] = in_array($t['kind'], PER_DAY_KINDS, true); }
     $generatedAt = now_iso();
     // Tickets that changed, and tickets whose refund changed (an open refund stops entry).
-    $st = q("SELECT t.id, t.code, t.qr_version, t.status, t.holder_name, t.ticket_type_id, t.test, t.revoked_reason,
+    $st = q("SELECT t.id, t.code, t.qr_version, t.status, t.holder_name, t.ticket_type_id, t.test, t.revoked_reason, t.visit_at,
                     (SELECT max(d.day) FROM ticket_entry_days d WHERE d.ticket_id = t.id) AS last_day
                FROM tickets t WHERE t.event_id = ?" . ($since ? ' AND (t.updated_at >= ? OR t.order_id IN (SELECT order_id FROM refunds WHERE updated_at >= ?))' : ''), $since ? [$ev['id'], $since, $since] : [$ev['id']]);
     $list = [];
@@ -174,7 +174,9 @@ route('GET', '/api/staff/events/:eventId/offline-pack', function ($a) {
         $status = $test || $refund ? 0 : ($t['status'] === 'valid' ? 1 : ($t['status'] === 'used' ? 2 : 0));
         $type = $t['revoked_reason'] === 'resold' ? 'Resold' : ($test ? 'Test ticket' : ($refund ? 'Refund in progress' : ($types[$t['ticket_type_id']] ?? '')));
         $list[] = [offline_hash($key, "c|{$t['code']}"), offline_hash($key, 's|' . qr_sig($t['code'], (int) $t['qr_version']), 12), (int) $t['qr_version'], $status,
-            staff_short_name($t['holder_name']), $type, !empty($perDay[$t['ticket_type_id']]) ? 2 : 0, $t['last_day']];
+            staff_short_name($t['holder_name']), $type, !empty($perDay[$t['ticket_type_id']]) ? 2 : 0, $t['last_day'],
+            // A run club or attraction ticket: the one day it lets its holder in.
+            $t['visit_at'] ? substr($t['visit_at'], 0, 10) : null];
     }
     $st->closeCursor();
     // Gate passes ride along; multi 1 marks a re-entry pass.

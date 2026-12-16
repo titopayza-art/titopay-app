@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 const PUBLIC_EVENT = "e.id, e.slug, e.title, e.is_free, e.summary, e.category, e.venue_name, e.address, e.city, e.province, e.starts_at, e.ends_at,
-  e.doors_open_at, e.image_upload_id, e.featured, e.age_restriction, e.age_groups, e.ref, e.status, e.sales_start_at, e.sales_end_at, e.presale_queue_enabled, e.waitlist_enabled, e.prereg_enabled, e.cashless_enabled, e.service_fee_payer, o.name AS organiser_name, o.ref AS organiser_ref,
+  e.doors_open_at, e.image_upload_id, e.featured, e.age_restriction, e.age_groups, e.ref, e.status, e.sales_start_at, e.sales_end_at, e.presale_queue_enabled, e.waitlist_enabled, e.prereg_enabled, e.cashless_enabled, e.service_fee_payer, e.format, e.schedule_json, o.name AS organiser_name, o.ref AS organiser_ref,
   (SELECT MIN(price_cents) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale') AS from_price_cents,
   (SELECT COALESCE(SUM(quantity_total - quantity_sold - quantity_held),0) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale') AS remaining,
   (SELECT count(*) FROM event_likes l WHERE l.event_id = e.id) AS likes";
@@ -23,14 +23,18 @@ route('GET', '/api/public/events', function () {
     $cats = array_values(array_intersect(array_filter(explode(',', (string) (qs('categories') ?: qs('category') ?: ''))), ['music', 'festival', 'comedy', 'sport', 'arts', 'food', 'business', 'family', 'nightlife', 'other']));
     if ($cats) { $where[] = 'e.category IN (' . placeholders($cats) . ')'; array_push($p, ...$cats); }
     if (qs('city')) { $where[] = 'e.city = ?'; $p[] = qs('city'); }
+    // Run clubs, tours and attractions (listings that run on a calendar).
+    if (in_array(qs('format'), ['run_club', 'attraction'], true)) { $where[] = 'e.format = ?'; $p[] = qs('format'); }
     // An age group also matches events for all ages.
     if (isset(AGE_GROUPS[qs('age') ?? ''])) { $where[] = "(',' || COALESCE(e.age_groups, '') || ',' LIKE ? OR e.age_groups = 'all')"; $p[] = '%,' . qs('age') . ',%'; }
     if (qs('free') === '1') $where[] = "(e.is_free = 1 OR NOT EXISTS (SELECT 1 FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale' AND tt.price_cents > 0))";
     if (qs('when') === 'weekend') {
         // Friday 00:00 to Monday 00:00 of this week, Johannesburg time (ISO week starts Monday).
         $monday = (new DateTimeImmutable('monday this week', new DateTimeZone('Africa/Johannesburg')));
-        $where[] = 'e.starts_at > ? AND e.starts_at < ?';
-        array_push($p, iso_at((float) $monday->modify('+4 days')->format('U')), iso_at((float) $monday->modify('+7 days')->format('U')));
+        // A calendar listing counts when it runs at any time over the weekend.
+        $where[] = "((e.format = 'event' AND e.starts_at > ? AND e.starts_at < ?) OR (e.format <> 'event' AND e.starts_at < ? AND e.ends_at > ?))";
+        $fri = iso_at((float) $monday->modify('+4 days')->format('U')); $mon = iso_at((float) $monday->modify('+7 days')->format('U'));
+        array_push($p, $fri, $mon, $mon, $fri);
     }
     if (qs('when') === 'month') { $where[] = 'e.starts_at < ?'; $p[] = iso_in(30 * 86400); }
     // Today, tomorrow, the next 7 days, or a date range (South African days).
@@ -69,6 +73,7 @@ route('GET', '/api/public/events', function () {
         $pin = ($e['location_mode'] ?? 'venue') === 'venue' && $e['lat'] !== null && $e['lng'] !== null;
         $e['lat'] = $pin ? (float) $e['lat'] : null; $e['lng'] = $pin ? (float) $e['lng'] : null;
         $e['location_mode'] = in_array($e['location_mode'] ?? 'venue', MAPS_MODES, true) ? ($e['location_mode'] ?? 'venue') : 'venue';
+        sched_public_fields($e);
     }
     unset($e);
     $total = null;
@@ -103,6 +108,7 @@ route('GET', '/api/public/events/:slug', function ($a) {
     $groups = json_decode((string) ($ev['ticket_groups'] ?? ''), true);
     $ev['ticket_groups'] = is_array($groups) ? array_values(array_filter($groups, 'is_array')) : [];
     $ev['preview'] = $preview;
+    sched_public_fields($ev);
     // Where it is: the map, directions and arrival notes (never a secret venue or an online link).
     $ev['location'] = maps_public_location($ev);
     unset($ev['location_mode'], $ev['lat'], $ev['lng'], $ev['place_id'], $ev['location_info'], $ev['reveal_at']);
@@ -142,6 +148,20 @@ route('GET', '/api/public/events/:slug', function ($a) {
         rows("SELECT id, name, kind, description, price_cents, per_order_limit, quantity_total - quantity_sold - quantity_held AS remaining FROM event_addons WHERE event_id = ? AND status = 'on_sale' ORDER BY sort_order, name", [$ev['id']]));
     $ev['seated'] = (bool) $seated;
     return ['event' => $ev, 'ticketTypes' => $types];
+});
+
+// A run club's or attraction's calendar: each session from a day, with places left.
+route('GET', '/api/public/events/:slug/sessions', function ($a) {
+    limit_light('browse', 300, 60);
+    $ev = row("SELECT id, status, format, schedule_json FROM events WHERE slug = ? AND status IN ('published','draft','pending_approval')", [$a['slug']]);
+    if (!$ev || !sched_is_daily($ev)) throw not_found('This listing has no calendar.');
+    $from = (string) qs('from', '');
+    $today = (new DateTimeImmutable('today', sched_tz()))->format('Y-m-d');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || $from < $today) $from = $today;
+    $days = max(1, min(62, (int) qs('days', 42)));
+    $s = sched_of($ev);
+    return ['sessions' => sched_public($ev, $from, $days), 'from' => $from, 'first' => max($s['from'], $today), 'last' => $s['until'],
+        'timed' => (bool) $s['times'], 'places' => $s['places'], 'opens' => $s['opens'], 'closes' => $s['closes']];
 });
 
 // The seat map: which seats are open. Polled while a buyer is choosing.
@@ -325,6 +345,7 @@ route('POST', '/api/public/orders', function () {
         'guest' => R::obj(['fullName' => R::str(['min' => 2, 'max' => 120]), 'email' => R::email(), 'phone' => R::phone(['optional' => true])], ['optional' => true]),
         'waitlistOffer' => R::str(['optional' => true, 'max' => 100]),
         'presaleQueueToken' => R::str(['optional' => true, 'max' => 128]), 'retailPartnerRef' => R::str(['optional' => true, 'max' => 24]),
+        'visitAt' => R::str(['optional' => true, 'max' => 16, 'pattern' => '/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/', 'message' => 'Choose a date again.']),
     ]);
     // Signed in as an organiser or staff: tickets are bought as a guest, never into a work account.
     $u = user() && account_type(user()) === 'customer' ? user() : null;
@@ -357,7 +378,7 @@ route('POST', '/api/public/orders', function () {
             throw $e;
         }
     }
-    return json_out(['order' => ['reference' => $o['reference'], 'status' => $o['status'], 'totalCents' => $o['total_cents'], 'expiresAt' => $o['expires_at']],
+    return json_out(['order' => ['reference' => $o['reference'], 'status' => $o['status'], 'totalCents' => $o['total_cents'], 'expiresAt' => $o['expires_at'], 'visitAt' => $o['visit_at'] ?? null],
         'accessKey' => user() ? null : order_key($o['id']), 'payment' => $payment], $r['replay'] ? 200 : 201);
 });
 
@@ -389,12 +410,16 @@ route('GET', '/api/public/orders/:ref', function ($a) {
     unset($t);
     // Getting there, for someone holding a valid ticket: a secret venue once told, the online link.
     $loc = array_filter($tickets, fn($t) => $t['status'] === 'valid') ? maps_holder_location($o) : null;
+    // A run club or attraction booking: the session booked, not the calendar's first day.
+    $visitEv = !empty($o['visit_at']) ? row('SELECT * FROM events WHERE id = ?', [$o['event_id']]) : null;
+    $visit = $visitEv ? sched_ticket_cols($visitEv, $o['visit_at']) : [];
     return [
         'order' => [
             'reference' => $o['reference'], 'status' => $o['status'], 'subtotalCents' => $o['subtotal_cents'], 'discountCents' => $o['discount_cents'],
             'feeCents' => $o['fee_cents'], 'totalCents' => $o['total_cents'], 'refundedCents' => $o['refunded_cents'], 'expiresAt' => $o['expires_at'], 'paidAt' => $o['paid_at'],
             'buyerName' => $o['buyer_name'], 'test' => (int) $o['test'] === 1, 'testEvent' => is_test_event($o['event_id']),
-            'event' => ['title' => $o['title'], 'slug' => $o['slug'], 'startsAt' => $o['starts_at'], 'endsAt' => $o['ends_at'], 'venue' => $loc['venue'] ?? $o['venue_name'], 'city' => $loc['city'] ?? $o['city']],
+            'event' => ['title' => $o['title'], 'slug' => $o['slug'], 'startsAt' => $visit['visit_starts_at'] ?? $o['starts_at'], 'endsAt' => $visit['visit_ends_at'] ?? $o['ends_at'], 'venue' => $loc['venue'] ?? $o['venue_name'], 'city' => $loc['city'] ?? $o['city'],
+                'visitAt' => $o['visit_at'] ?? null, 'visitLabel' => $visitEv ? sched_visit_label($o['visit_at'], $visitEv) : null],
             'location' => $loc,
         ],
         'guest' => !$hidden && (int) $owner['guest'] === 1, 'email' => !$hidden && (int) $owner['guest'] === 1 ? $owner['email'] : null,

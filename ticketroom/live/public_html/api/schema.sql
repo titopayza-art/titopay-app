@@ -283,6 +283,9 @@ CREATE TABLE events (
   -- Upgrade 71: the waitlist when a ticket type sells out (on unless switched off), pre-registration before sales open.
   waitlist_enabled          INTEGER NOT NULL DEFAULT 1,
   prereg_enabled            INTEGER NOT NULL DEFAULT 0,
+  -- Upgrade 73: run clubs and tours or attractions run on a calendar (lib/schedule.php).
+  format                    TEXT NOT NULL DEFAULT 'event',
+  schedule_json             TEXT,
   -- Upgrade 52: a test event (Admin portal, Test event). Never listed, left
   -- out of reports, and the only kind of event that can be deleted.
   is_test                   INTEGER NOT NULL DEFAULT 0,
@@ -426,6 +429,7 @@ CREATE UNIQUE INDEX tracking_links_event_code_uq ON tracking_links (event_id, co
 
 CREATE TABLE orders (
   id                  TEXT PRIMARY KEY,
+  visit_at            TEXT,
   reference           TEXT NOT NULL UNIQUE,
   event_id            TEXT NOT NULL REFERENCES events(id),
   user_id             TEXT NOT NULL REFERENCES users(id),
@@ -483,6 +487,9 @@ CREATE INDEX orders_event_created_idx ON orders (event_id, created_at);
 
 CREATE TABLE tickets (
   id             TEXT PRIMARY KEY,
+  visit_at       TEXT,
+  visit_starts_at TEXT,
+  visit_ends_at  TEXT,
   code           TEXT NOT NULL UNIQUE,
   qr_version     INTEGER NOT NULL DEFAULT 1,
   order_id       TEXT NOT NULL REFERENCES orders(id),
@@ -1826,3 +1833,5 @@ CREATE INDEX events_location_idx ON events (location_mode, reveal_at);
 CREATE TABLE event_preregistrations ( id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), email TEXT NOT NULL, email_key TEXT NOT NULL, full_name TEXT NOT NULL, user_id TEXT, created_at TEXT NOT NULL, notified_at TEXT );
 CREATE UNIQUE INDEX event_prereg_one ON event_preregistrations (event_id, email_key);
 CREATE INDEX event_prereg_notify_idx ON event_preregistrations (event_id, notified_at);
+-- Upgrade 73: places taken per session of a calendar listing.
+CREATE TABLE event_slots ( event_id TEXT NOT NULL REFERENCES events(id), slot TEXT NOT NULL, sold INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (event_id, slot) );

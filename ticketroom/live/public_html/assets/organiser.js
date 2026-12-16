@@ -24,7 +24,7 @@ function nav() {
   render($("#sidenav"), html`
     ${ORGS.length > 1 ? html`<div class="org-switch"><label class="sr-only" for="orgsel">Organisation</label><select id="orgsel">${ORGS.map((o) => html`<option value="${o.id}" ${raw(o.id === ORG?.id ? "selected" : "")}>${o.name}</option>`)}</select></div>` : ORG ? html`<div class="sect">${ORG.name}</div>` : ""}
     ${ORG?.ref ? html`<div class="org-id">Organiser ID <span class="mono">${ORG.ref}</span></div>` : ""}
-    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/posters">Poster templates</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a>
+    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/posters">Poster templates</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a><a href="#/guide">Organiser guide</a>
     <div class="sect">Tools</div><a href="/scan">Gate scanner</a><a href="/pos" data-feature="pos">Vendor POS</a>`);
   $("#orgsel")?.addEventListener("change", (e) => { localStorage.setItem("tr_org", e.target.value); location.hash = "#/"; location.reload(); });
 }
@@ -77,7 +77,58 @@ function setupChecklist(events) {
   return html`<section class="card checklist mb"><div class="card-title"><h2 class="mb-0">Get your first event live</h2><span class="small muted">${done} of ${steps.length} done</span></div>
     <div class="meter amber mt"><i data-pct="${(done / steps.length) * 100}"></i></div>
     <ol class="steps-list">${steps.map(([label, ok, href]) => html`<li class="${ok ? "done" : ""}"><span class="tick" aria-hidden="true">${ok ? svgIcon("check", 14) : ""}</span>
-      ${!ok && href.startsWith("#") ? html`<a href="${href}">${label}</a>` : html`<span>${label}</span>`}${!ok && href && !href.startsWith("#") ? html`<span class="small muted"> · ${href}</span>` : ""}<span class="sr-only">${ok ? " (done)" : " (to do)"}</span></li>`)}</ol></section>`;
+      ${!ok && href.startsWith("#") ? html`<a href="${href}">${label}</a>` : html`<span>${label}</span>`}${!ok && href && !href.startsWith("#") ? html`<span class="small muted"> · ${href}</span>` : ""}<span class="sr-only">${ok ? " (done)" : " (to do)"}</span></li>`)}</ol><p class="small mb-0 mt"><a href="#/guide">Read the organiser guide</a></p></section>`;
+}
+
+// ---------------- organiser guide ----------------
+// The same steps as the welcome email (api/lib/messaging.php, organiserGuide),
+// with a link to each place in the portal. The browser prints it or saves it
+// as a PDF. A step tied to a feature that is off in this edition is left out.
+const GUIDE = [
+  ["Before you sell", [
+    ["user", "Confirm your email", "Open the link we emailed you. Your organiser portal opens straight after."],
+    ["check", "TicketRoom reviews your organisation", "Usually within one working day. You can build events while you wait; they go live once you are approved."],
+    ["file", "Verify your organisation", "Add your ID and accept the organiser terms. Paid events also need verified bank details before payouts.", "#/verification", "Open Verification"],
+  ]],
+  ["Build and publish", [
+    ["plus", "Create your event", "Add the name, poster, category, venue and dates. Choose how it runs: a one-off event, a run club, or a tour or attraction.", "#/events/new", "New event"],
+    ["ticket", "Add ticket types", "Free or paid, how many, a limit per order, and when sales open and close.", "#/events", "My events"],
+    ["send", "Submit it for approval", "TicketRoom checks every event before it goes live. After that, changes to the name, dates or venue come to us first, so ticket holders are never caught out."],
+  ]],
+  ["Sell", [
+    ["share", "Share your event link", "Every event has its own page. Share it on social media, WhatsApp and email."],
+    ["image", "Make a poster", "Free poster templates fill in your event details for you.", "#/posters", "Poster templates"],
+    ["send", "Email your followers", "People who follow you or asked to hear from you get your news.", "#/marketing", "Marketing"],
+    ["bell", "Collect interest early", "Turn on pre-registration before sales open, or a waitlist for when tickets sell out. We email people who pre-register when sales open."],
+    ["user", "Answer buyers' questions", "Questions from ticket buyers arrive under Customer queries, where you can reply.", "#/queries", "Customer queries", "", "manage"],
+  ]],
+  ["Event day", [
+    ["user", "Add your gate staff", "On the event's Gate staff tab, add people by email and choose what each person can do: scan tickets, run the wristband desk, or sell at the door."],
+    ["scan", "Scan at the gate", "Staff sign in on their phones at ticketroom.co.za/scan. Scanning keeps working without signal and catches tickets used twice."],
+    ["list", "Watch it live", "Your event page shows how many people are scanned in. Team activity shows who did what, and when."],
+  ]],
+  ["Money", [
+    ["card", "Add your bank details", "Needed to be paid for paid tickets. Free events are listed at no cost.", "#/settings", "Settings"],
+    ["file", "Finance and payouts", "See your sales, fees and payouts, and handle refund requests.", "#/finance", "Finance & payouts", "finance"],
+  ]],
+];
+
+async function guidePage() {
+  nav();
+  const f = await features();
+  const steps = GUIDE.map(([phase, list]) => [phase, list.filter(([, , , , , feature, who]) => (!feature || f[feature]) && (who !== "manage" || can("owner", "manager")))]);
+  let n = 0;
+  render(main, html`${head("Organiser guide", "From sign-up to a sold-out event, step by step. New organisers also get a short version by email.", html`<button class="btn btn-ghost no-print" data-print>${svgIcon("download", 16)} Print or save as PDF</button>`)}
+    <div class="og">
+      ${steps.map(([phase, list]) => html`<section class="card og-phase"><h2>${phase}</h2>
+        <ol class="og-steps">${list.map(([icon, title, text, href, label]) => html`<li><span class="og-n">${++n}</span><span class="og-ic" aria-hidden="true">${svgIcon(icon, 18)}</span>
+          <div><strong>${title}</strong><p>${text}</p>${href ? html`<a class="og-go no-print" href="${href}">${label} ${svgIcon("arrow", 14)}</a>` : ""}</div></li>`)}</ol></section>`)}
+      <section class="card og-note"><h2>Run clubs, tours and attractions</h2>
+        <p>Choose <strong>Run club</strong> or <strong>Tour or attraction</strong> when you create the event, then set a daily calendar: the dates, days of the week, session times or opening hours, places per session and any closed days. Buyers pick a date and time. Each ticket works at the gate on its booked day only.</p></section>
+      <section class="card og-note"><h2>Need a hand?</h2>
+        <p class="mb-0">Ask us to call you and we'll help set up your first event: <a href="/contact">ticketroom.co.za/contact</a>.</p></section>
+    </div>`);
+  $("[data-print]").addEventListener("click", () => window.print());
 }
 
 // ---------------- dashboard ----------------
@@ -85,7 +136,9 @@ async function dashboard() {
   const [d, u] = await Promise.all([get(`${base()}/dashboard`), me()]);
   const t = d.totals;
   const firstName = String(u?.full_name || "").trim().split(/\s+/)[0];
-  const upcoming = d.events.filter((e) => new Date(e.starts_at) > new Date()).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+  // A run club or attraction stays upcoming until its last session.
+  const daily = (e) => e.format && e.format !== "event";
+  const upcoming = d.events.filter((e) => new Date(daily(e) ? e.ends_at : e.starts_at) > new Date()).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
   render(main, html`${head(firstName ? `Hi, ${firstName}` : "Dashboard", html`Here's how ${ORG.name} is selling.${ORG.ref ? html` <span class="small">Organiser ID <span class="mono">${ORG.ref}</span></span>` : ""}`, can("owner", "manager") ? html`<a class="btn btn-primary side-dup" href="#/events/new">Create event</a>` : "")}
     ${pendingBanner()}${verifBanner()}${setupChecklist(d.events)}
     <div class="kpis"><div class="kpi"><div class="k">Ticket revenue</div><div class="v">${moneyExact(t.revenueCents)}</div><div class="s">after discounts, before fees</div></div>
@@ -94,7 +147,7 @@ async function dashboard() {
       <div class="kpi"><div class="k">Live events</div><div class="v">${t.live}</div><div class="s">published & upcoming</div></div></div>
     <section class="card mt"><div class="card-title"><h2>Upcoming events</h2><a href="#/events">All events</a></div>
       ${upcoming.length ? html`<div class="table-wrap"><table><thead><tr><th>Event</th><th>Date</th><th>Status</th><th>Sold</th><th class="num">Revenue</th></tr></thead><tbody>
-        ${upcoming.map((e) => html`<tr><td><a href="#/events/${e.id}">${e.title}</a></td><td>${fmtDate(e.starts_at)}</td><td>${badge(e.status)}</td>
+        ${upcoming.map((e) => html`<tr><td><a href="#/events/${e.id}">${e.title}</a></td><td>${daily(e) ? `Daily, until ${fmtDate(e.ends_at)}` : fmtDate(e.starts_at)}</td><td>${badge(e.status)}</td>
           <td><div class="small">${e.sold} / ${e.capacity}</div><div class="meter"><i data-pct="${(e.sold / e.capacity) * 100}"></i></div></td><td class="num">${moneyExact(e.revenue_cents)}</td></tr>`)}
       </tbody></table></div>` : empty("No upcoming events.", can("owner", "manager") ? html`<a class="btn btn-primary" href="#/events/new">Create your first event</a>` : "")}</section>`);
   paintMeters(main);
@@ -133,9 +186,10 @@ function eventForm(e = {}, submitLabel = "") {
     <div class="field"><label for="serviceFeePayer">Who pays the service fee?</label><select id="serviceFeePayer" name="serviceFeePayer"><option value="customer" ${sel("customer", e.service_fee_payer || "customer")}>Customer pays at checkout</option><option value="organiser" ${sel("organiser", e.service_fee_payer || "customer")}>I cover it from my proceeds</option></select><span class="hint">The current service fee is set by TicketRoom. This setting applies to your event's ticket sales; resale fees are shown separately. Free tickets are not charged a service fee.</span></div>
     <div class="field"><label for="title">Event name</label><input id="title" name="title" required maxlength="140" value="${e.title || ""}"></div>
     <div class="field"><label for="summary">One-line summary</label><input id="summary" name="summary" maxlength="240" value="${e.summary || ""}" placeholder="Shown on event cards"></div>
+    ${formatFields(e)}
     <div class="grid-2"><div class="field"><label for="category">Category</label><select id="category" name="category">${CATS.map((c) => html`<option value="${c}" ${sel(c, e.category)}>${categoryLabel(c)}</option>`)}</select></div>
-      <div class="field"><label for="capacity">Total capacity</label><input id="capacity" name="capacity" type="number" min="1" required value="${e.capacity || ""}"></div></div>
-    <div class="grid-2"><div class="field"><label for="startsAt">Starts</label><input id="startsAt" name="startsAt" type="datetime-local" required value="${toLocalInput(e.starts_at)}"></div>
+      <div class="field" data-oneoff><label for="capacity">Total capacity</label><input id="capacity" name="capacity" type="number" min="1" required value="${e.capacity || ""}"></div></div>
+    <div class="grid-2" data-oneoff><div class="field"><label for="startsAt">Starts</label><input id="startsAt" name="startsAt" type="datetime-local" required value="${toLocalInput(e.starts_at)}"></div>
       <div class="field"><label for="endsAt">Ends</label><input id="endsAt" name="endsAt" type="datetime-local" required value="${toLocalInput(e.ends_at)}"></div></div>
     <section class="card pad-lg stack" aria-labelledby="event-location-heading"><div><span class="cat-label">Event location</span><h2 id="event-location-heading">Where guests should go</h2>
       <p class="small muted mb-0">Use the venue’s public name and its full street address, including the suburb where possible. Guests can copy the address or open directions in their preferred map app.</p></div>
@@ -211,6 +265,73 @@ function wireTicketGroups(form) {
   draw();
 }
 
+// Run clubs and tours or attractions: they run on set days, and guests pick a
+// date (and a start time when there are start times). See api/lib/schedule.php.
+const SC_DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]];
+const FORMATS = [["event", "One event", "A set date and time."], ["run_club", "Run club", "Runs on set days every week. Runners book a date and start time."],
+  ["attraction", "Tour or attraction", "Open on set days. Visitors book the day (and time slot) they want."]];
+function scheduleOf(e) { try { return e && e.schedule_json && e.format && e.format !== "event" ? JSON.parse(e.schedule_json) : null; } catch { return null; } }
+function formatFields(e) {
+  const fmt = e.format || "event";
+  const s = scheduleOf(e) || {};
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(new Date());
+  return html`<fieldset class="card flat stack format-pick"><legend>How it runs</legend>
+      <div class="format-opts">${FORMATS.map(([v, t, d]) => html`<label class="check format-opt"><input type="radio" name="format" value="${v}" ${raw(v === fmt ? "checked" : "")}><span><strong>${t}</strong><br><span class="small muted">${d}</span></span></label>`)}</div></fieldset>
+    <section class="card pad-lg stack" data-sched aria-labelledby="sched-h" ${raw(fmt === "event" ? "hidden" : "")}>
+      <div><span class="cat-label">Daily calendar</span><h2 id="sched-h">When guests can book</h2>
+        <p class="small muted mb-0">Guests choose a date, and a start time if you set start times. Each ticket lets its holder in on that day only.</p></div>
+      <input type="hidden" name="schedule" value="${s.from ? JSON.stringify(s) : ""}">
+      <div class="grid-2"><div class="field"><label for="sc-from">First date</label><input id="sc-from" type="date" data-sc="from" min="${s.from && s.from < today ? s.from : today}" value="${s.from || ""}"></div>
+        <div class="field"><label for="sc-until">Last date</label><input id="sc-until" type="date" data-sc="until" value="${s.until || ""}"><span class="hint">Up to 12 months after the first date.</span></div></div>
+      <fieldset class="field"><legend>Days open</legend><div class="row wrap sc-days">${SC_DAYS.map(([n, l]) => html`<label class="check"><input type="checkbox" data-sc-day="${n}" ${raw(!s.days || s.days.includes(n) ? "checked" : "")}> ${l}</label>`)}</div></fieldset>
+      <div class="field"><label for="sc-times">Start times <span class="muted">(optional)</span></label><input id="sc-times" data-sc="times" placeholder="e.g. 05:30, 17:30" value="${(s.times || []).join(", ")}">
+        <span class="hint">Use 24-hour times. Leave it empty when guests can arrive any time during opening hours.</span></div>
+      <div class="grid-2" data-sc-timed><div class="field"><label for="sc-min">Each session lasts (minutes)</label><input id="sc-min" type="number" min="10" max="720" data-sc="minutes" value="${s.minutes || 60}"></div></div>
+      <div class="grid-2" data-sc-allday><div class="field"><label for="sc-opens">Opens</label><input id="sc-opens" type="time" data-sc="opens" value="${s.opens || "09:00"}"></div>
+        <div class="field"><label for="sc-closes">Closes</label><input id="sc-closes" type="time" data-sc="closes" value="${s.closes || "17:00"}"></div></div>
+      <div class="field"><label for="sc-places">Places per session</label><input id="sc-places" type="number" min="1" max="20000" data-sc="places" value="${s.places || ""}">
+        <span class="hint">For each start time, or for each day when there are no start times.</span></div>
+      <div class="field"><label for="sc-closed">Closed on <span class="muted">(optional)</span></label><textarea id="sc-closed" rows="2" data-sc="closed" placeholder="2026-12-25, 2027-01-01">${(s.closed || []).join(", ")}</textarea>
+        <span class="hint">Public holidays or days off, as YYYY-MM-DD.</span></div>
+      <p class="small mb-0" data-sc-sum role="status"></p></section>`;
+}
+function wireSchedule(form) {
+  const sec = $("[data-sched]", form);
+  if (!sec) return;
+  const box = form.elements.schedule;
+  const val = (k) => $(`[data-sc="${k}"]`, sec).value.trim();
+  const list = (k) => val(k).split(/[\s,;]+/).filter(Boolean);
+  const read = () => ({ from: val("from"), until: val("until"), days: $$("[data-sc-day]", sec).filter((x) => x.checked).map((x) => Number(x.dataset.scDay)),
+    times: list("times"), minutes: Number(val("minutes")) || 60, opens: val("opens"), closes: val("closes"), places: Number(val("places")) || 0, closed: list("closed") });
+  const update = () => {
+    const daily = (form.elements.format.value || "event") !== "event";
+    sec.hidden = !daily;
+    $$("[data-oneoff]", form).forEach((el) => {
+      el.hidden = daily;
+      $$("input", el).forEach((i) => { if (i.dataset.req === undefined) i.dataset.req = i.required ? "1" : ""; i.required = !daily && i.dataset.req === "1"; });
+    });
+    ["from", "until", "places"].forEach((k) => { $(`[data-sc="${k}"]`, sec).required = daily; });
+    const s = read();
+    const timed = s.times.length > 0;
+    $("[data-sc-timed]", sec).hidden = !timed;
+    $("[data-sc-allday]", sec).hidden = timed;
+    box.value = daily ? JSON.stringify(s) : "";
+    // A rough count for the organiser: sessions and places over the whole calendar.
+    let days = 0;
+    if (daily && /^\d{4}-\d{2}-\d{2}$/.test(s.from) && /^\d{4}-\d{2}-\d{2}$/.test(s.until) && s.until >= s.from) {
+      for (let d = new Date(`${s.from}T12:00:00Z`), end = new Date(`${s.until}T12:00:00Z`), i = 0; d <= end && i < 400; d.setUTCDate(d.getUTCDate() + 1), i++) {
+        if (s.days.includes(d.getUTCDay() || 7) && !s.closed.includes(d.toISOString().slice(0, 10))) days++;
+      }
+    }
+    const sessions = days * (timed ? s.times.length : 1);
+    $("[data-sc-sum]", sec).textContent = daily && sessions ? `${plural(days, "day")} open, ${plural(sessions, "session")}${s.places ? `, ${(sessions * s.places).toLocaleString("en-ZA")} places in all` : ""}.` : "";
+  };
+  const on = (ev) => { if (ev.target.closest("[data-sched]") || ev.target.name === "format") update(); };
+  form.addEventListener("input", on);
+  form.addEventListener("change", on);
+  update();
+}
+
 function lineupText(l) {
   let list = l;
   if (typeof l === "string") { try { list = JSON.parse(l || "[]"); } catch { list = []; } }
@@ -221,7 +342,10 @@ const toIso = fromLocalInput;
 function eventPayload(v) {
   const ageGroups = Object.keys(AGE_GROUPS).filter((k) => v[`ag_${k}`]);
   for (const k of Object.keys(AGE_GROUPS)) delete v[`ag_${k}`];
-  return { ...v, ageGroups, capacity: Number(v.capacity), startsAt: toIso(v.startsAt), endsAt: toIso(v.endsAt), salesStartAt: toIso(v.salesStartAt), salesEndAt: toIso(v.salesEndAt),
+  // A calendar listing: its dates and capacity come from the calendar (worked out by the server).
+  const daily = v.format && v.format !== "event";
+  if (daily) { v.startsAt = ""; v.endsAt = ""; v.doorsOpenAt = ""; v.capacity = 1; }
+  return { ...v, format: v.format || "event", schedule: v.schedule || "", ageGroups, capacity: Number(v.capacity), startsAt: toIso(v.startsAt), endsAt: toIso(v.endsAt), salesStartAt: toIso(v.salesStartAt), salesEndAt: toIso(v.salesEndAt),
     imageUploadId: v.imageUploadId || undefined, province: v.province || "", transfersEnabled: !!v.transfersEnabled, attendeeNamesRequired: !!v.attendeeNamesRequired, resaleEnabled: !!v.resaleEnabled, cashlessEnabled: !!v.cashlessEnabled, presaleQueueEnabled: !!v.presaleQueueEnabled, preregEnabled: !!v.preregEnabled, waitlistEnabled: !!v.waitlistEnabled, parkRideInfo: v.parkRideInfo, parkRideUrl: v.parkRideUrl, isFree: !!v.isFree };
 }
 
@@ -245,7 +369,7 @@ function wireUpload(form) {
 
 function newEvent() {
   render(main, html`${head("Create event", "Start with the basics. You'll add ticket types next.", "", html`<a href="#/events">My events</a>`)}<div class="card">${eventForm()}</div>`);
-  const f = $("#evf"); wireUpload(f); wireAgeGroups(f); wireTicketGroups(f); MAPS.wireVenuePicker(f, {}, base());
+  const f = $("#evf"); wireUpload(f); wireAgeGroups(f); wireTicketGroups(f); wireSchedule(f); MAPS.wireVenuePicker(f, {}, base());
   onSubmit(f, async (v) => {
     const r = await post(`${base()}/events`, eventPayload(v));
     const next = () => { location.hash = `#/events/${r.event.id}/tickets`; };
@@ -380,12 +504,26 @@ async function overviewTab(el, d) {
   const t = a.totals;
   const ops = a.operations || {};
   const checkPct = a.checkins.issued ? Math.round((a.checkins.admitted / a.checkins.issued) * 100) : 0;
+  // Run clubs and attractions: who is booked for each session coming up.
+  const drawDays = async () => {
+    const box = $("[data-days]", el);
+    if (!box) return;
+    try {
+      const r = await get(`/api/public/events/${encodeURIComponent(d.event.slug)}/sessions?days=14`);
+      const list = r.sessions.filter((x) => x.open || x.left < r.places);
+      render(box, html`<div class="card-title"><h2 id="days-h">Bookings by day</h2><span class="small muted">next 14 days</span></div>
+        ${list.length ? html`<div class="table-wrap"><table><thead><tr><th>Day</th><th>${r.timed ? "Starts" : "Open"}</th><th class="num">Booked</th><th class="num">Places left</th></tr></thead><tbody>
+          ${list.map((x) => html`<tr><td>${fmtDate(`${x.date}T12:00:00+02:00`, { weekday: "short", day: "numeric", month: "short" })}</td><td>${x.time || `${r.opens} to ${r.closes}`}</td><td class="num">${r.places - x.left}</td><td class="num">${x.left}</td></tr>`)}
+        </tbody></table></div>` : html`<p class="small muted mb-0">No open sessions in the next 14 days.</p>`}`);
+    } catch (err) { render(box, html`<p class="small muted mb-0">${err.message}</p>`); }
+  };
   render(el, html`<div class="kpis">
       <div class="kpi"><div class="k">Tickets sold</div><div class="v">${t.ticketsSold}</div><div class="s">of ${t.capacity} capacity</div><div class="meter amber mt"><i data-pct="${(t.ticketsSold / t.capacity) * 100}"></i></div></div>
       <div class="kpi"><div class="k">Ticket revenue</div><div class="v">${moneyExact(t.ticket_revenue_cents)}</div><div class="s">${t.orders} order${t.orders === 1 ? "" : "s"}${t.refunded_cents ? ` · refunds ${moneyExact(t.refunded_cents)}` : ""}</div></div>
       <div class="kpi"><div class="k">Checked in</div><div class="v">${a.checkins.admitted}</div><div class="s">${checkPct}% of ${a.checkins.issued} issued</div></div>
       <div class="kpi"><div class="k">Owed to you</div><div class="v">${moneyExact(t.payableCents)}</div><div class="s">for this event, before payouts</div></div></div>
     ${moneySplit(a.split)}
+    ${scheduleOf(d.event) ? html`<section class="card mt" data-days aria-labelledby="days-h"><div class="card-title"><h2 id="days-h">Bookings by day</h2><span class="small muted">next 14 days</span></div><p class="small muted mb-0">Loading.</p></section>` : ""}
     <details class="card mt"><summary><strong>Event operations</strong><span class="small muted"> · staff, tills, inventory and open issues</span></summary>
       <div class="grid-2 mt">
         <div class="stack"><h3 class="mb-0">People and equipment</h3>
@@ -416,6 +554,7 @@ async function overviewTab(el, d) {
       ${d.event.cashless_enabled ? html`<section class="card"><h3>Cashless</h3><p>${moneyExact(a.cashless.topups_cents)} topped up by ${a.cashless.wallets} attendees.</p>${a.vendors.length ? html`<div class="table-wrap"><table><thead><tr><th>Vendor</th><th class="num">Sales</th><th class="num">Gross</th></tr></thead><tbody>${a.vendors.map((v) => html`<tr><td>${v.name}</td><td class="num">${v.sales}</td><td class="num">${moneyExact(v.gross_cents)}</td></tr>`)}</tbody></table></div>` : ""}</section>` : ""}
     </div>`);
   paintMeters(el);
+  drawDays();
   $("[data-tbl]", el).addEventListener("click", (ev) => { const t2 = $("#dtbl"); t2.classList.toggle("hidden"); ev.target.textContent = t2.classList.contains("hidden") ? "Show as table" : "Hide table"; });
   shareCard(el, d.event);
 }
@@ -456,7 +595,7 @@ async function ticketsTab(el, d, reload) {
         <div class="field" data-mode="date"><label for="tss">Opens at</label><input id="tss" name="salesStartAt" type="datetime-local" value="${toLocalInput(t.sales_start_at)}"></div>
         <div class="field"><label for="tse">Stop selling at <span class="muted">(optional)</span></label><input id="tse" name="salesEndAt" type="datetime-local" value="${toLocalInput(t.sales_end_at)}"><span class="hint">E.g. end early bird on a date even if it hasn't sold out. The next phase then opens.</span></div></fieldset>
       <div class="grid-2"><div class="field"><label for="tp">Price (R)</label><input id="tp" name="price" inputmode="decimal" required value="${t.price_cents !== undefined ? t.price_cents / 100 : ""}" ${raw(t.quantity_sold ? "disabled" : "")}><span class="hint">0 for free</span></div>
-        <div class="field"><label for="tq">Quantity</label><input id="tq" name="quantityTotal" type="number" min="0" required value="${t.quantity_total ?? ""}"></div></div>
+        <div class="field"><label for="tq">Quantity${scheduleOf(d.event) ? " over all dates" : ""}</label><input id="tq" name="quantityTotal" type="number" min="0" required value="${t.quantity_total ?? (scheduleOf(d.event) ? d.event.capacity : "")}">${scheduleOf(d.event) ? html`<span class="hint">Places per session are set in the event's calendar.</span>` : ""}</div></div>
       <div class="grid-2"><div class="field"><label for="tl">Max per order</label><input id="tl" name="perOrderLimit" type="number" min="1" max="50" value="${t.per_order_limit || 10}"></div>
         <div class="field"><label for="ts">Status</label><select id="ts" name="status">${["on_sale", "paused", "hidden"].map((s) => html`<option value="${s}" ${raw(s === (t.status || "on_sale") ? "selected" : "")}>${s.replace("_", " ")}</option>`)}</select></div></div>
       <button class="btn btn-primary">Save</button></form>`);
@@ -1360,7 +1499,7 @@ async function detailsTab(el, d, reload) {
   const reviewRequired = ["published", "suspended"].includes(d.event.status);
   const pending = d.eventChangeRequests?.find((r) => r.status === "pending");
   const history = (d.eventChangeRequests || []).filter((r) => r.status !== "pending").slice(0, 5);
-  const fields = { preregEnabled: "Pre-registration", waitlistEnabled: "Waitlist", title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image", locationMode: "Type of location", lat: "Map pin", lng: "Map pin", placeId: "Google place", locationInfo: "Arrival details", secretLocation: "Secret venue", revealAt: "Venue told on" };
+  const fields = { preregEnabled: "Pre-registration", waitlistEnabled: "Waitlist", title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", format: "How it runs", schedule: "Daily calendar", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", prohibitedItems: "Prohibited items", ticketGroups: "Ticket groups", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image", locationMode: "Type of location", lat: "Map pin", lng: "Map pin", placeId: "Google place", locationInfo: "Arrival details", secretLocation: "Secret venue", revealAt: "Venue told on" };
   const changeValue = (v) => typeof v === "string" ? v : JSON.stringify(v);
   const changesList = (r) => html`<ul class="small">${Object.entries(r.changes?.event || {}).map(([k, v]) => html`<li><strong>${fields[k] || k}:</strong> ${changeValue(r.before?.event?.[k]) || "none"} to ${changeValue(v) || "none"}</li>`)}${r.changes?.ticketType ? html`<li><strong>${r.changes.ticketType.id ? "Ticket type" : "New ticket type"}:</strong> ${Object.entries(r.changes.ticketType.changes || {}).map(([k, v]) => `${k}: ${changeValue(r.before?.ticketType?.fields?.[k]) || "none"} to ${changeValue(v)}`).join(" · ")}</li>` : ""}</ul>`;
   render(el, html`${reviewRequired ? posterCard(d.event) : ""}${reviewRequired && pending ? html`<section class="card stack"><div class="row between"><h3 class="mb-0">Change request awaiting review</h3>${badge("pending")}</div><p class="mb-0">${pending.request_reason}</p>${changesList(pending)}<p class="small muted mb-0">The live event remains unchanged until an admin completes the review.</p><button class="btn btn-ghost btn-sm" data-withdraw>Withdraw request</button></section>` : ""}
@@ -1370,7 +1509,7 @@ async function detailsTab(el, d, reload) {
   const f = $("#evf");
   if (reviewRequired) wirePosterCard(el, d.event, reload);
   if (f) {
-    wireUpload(f); wireAgeGroups(f); wireTicketGroups(f); MAPS.wireVenuePicker(f, d.event, base());
+    wireUpload(f); wireAgeGroups(f); wireTicketGroups(f); wireSchedule(f); MAPS.wireVenuePicker(f, d.event, base());
     // On a live event the poster changes with the button above, straight away, not through review.
     if (reviewRequired) { const pf = $("#img", f)?.closest(".field"); pf?.parentNode.removeChild(pf); }
     onSubmit(f, async (v) => {
@@ -2014,7 +2153,7 @@ async function loadVerif() {
   if (!ORG) { render($("#sidenav"), ""); return apply(); }
   router([
     ["/", dashboard], ["/apply", apply], ["/events", events], ["/events/new", newEvent], ["/events/:id", (p) => eventWorkspace(p)], ["/events/:id/:tab", (p) => eventWorkspace(p)], ["/events/:id/vendors/:vendor", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor })], ["/events/:id/vendors/:vendor/:section", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor, section: p.section })],
-    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings],
+    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings], ["/guide", guidePage],
   ], () => { location.hash = "#/"; });
 })();
 

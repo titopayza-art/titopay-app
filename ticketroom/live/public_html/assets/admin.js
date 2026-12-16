@@ -738,9 +738,21 @@ async function eventChangeRequests() {
   if (!isA()) return render(main, html`<div class="card"><h1>Not found</h1><p class="mb-0">That page doesn't exist.</p></div>`);
   const filter = sessionStorage.getItem("adm_event_changes") || "pending";
   const { requests } = await get(`/api/admin/event-change-requests?status=${filter}`);
-  const labels = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image", name: "Ticket name", description: "Ticket description", priceCents: "Price", quantityTotal: "Quantity", perOrderLimit: "Per order", salesStartAt: "Sales open", salesEndAt: "Sales close", status: "Sale status", sortOrder: "Display order", kind: "Ticket kind", admits: "People per ticket" };
+  const labels = { title: "Event name", summary: "Summary", description: "Description", category: "Category", venueName: "Venue", address: "Street address", city: "City", province: "Province", startsAt: "Starts", endsAt: "Ends", capacity: "Capacity", salesStartAt: "Sales open", salesEndAt: "Sales close", doorsOpenAt: "Doors open", parkRideInfo: "Park and ride details", parkRideUrl: "Park and ride link", refundPolicy: "Refund policy", accessibilityInfo: "Accessibility", ageRestriction: "Age restriction", transfersEnabled: "Ticket transfers", attendeeNamesRequired: "Guest names required", resaleEnabled: "Fan resale", cashlessEnabled: "Cashless", isFree: "Free event", serviceFeePayer: "Service fee payer", ageGroups: "Audience", lineup: "Line-up", presaleQueueEnabled: "Presale queue", imageUploadId: "Poster image", name: "Ticket name", description: "Ticket description", priceCents: "Price", quantityTotal: "Quantity", perOrderLimit: "Per order", salesStartAt: "Sales open", salesEndAt: "Sales close", status: "Sale status", sortOrder: "Display order", kind: "Ticket kind", admits: "People per ticket", format: "How it runs", schedule: "Daily calendar" };
+  const schedText = (raw) => {
+    let c = raw;
+    if (typeof c === "string") { try { c = JSON.parse(c); } catch { return "Calendar settings"; } }
+    if (!c || typeof c !== "object") return "None";
+    const wd = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const days = (c.days || []).length === 7 ? "Every day" : (c.days || []).map((d) => wd[d - 1]).filter(Boolean).join(", ");
+    const hours = (c.times || []).length ? `at ${c.times.join(", ")}` : (c.opens && c.closes ? `${c.opens} to ${c.closes}` : "any time");
+    const closed = (c.closed || []).length ? `, ${c.closed.length} closed ${c.closed.length === 1 ? "day" : "days"}` : "";
+    return `${c.from || "?"} to ${c.until || "?"}, ${days}, ${hours}, ${c.places || "?"} places a session${closed}`;
+  };
   const show = (key, value) => {
     if (value === null || value === undefined || value === "") return "None";
+    if (key === "schedule") return schedText(value);
+    if (key === "format") return ({ event: "One-off event", run_club: "Run club", attraction: "Tour or attraction" })[value] || String(value);
     if (["isFree", "transfersEnabled", "attendeeNamesRequired", "resaleEnabled", "cashlessEnabled", "presaleQueueEnabled"].includes(key)) return value ? "Yes" : "No";
     if (["startsAt", "endsAt", "salesStartAt", "salesEndAt", "doorsOpenAt"].includes(key)) return fmtDateTime(value);
     if (key === "priceCents") return moneyExact(value);
@@ -1925,7 +1937,7 @@ async function integrations() {
 // waitlist and the gate. Never listed anywhere public, left out of every
 // report, and deleted with everything on it (by hand, or 7 days after it ends).
 const TE_VERDICT = {
-  admitted: ["ok", "ADMIT"], already_used: ["no", "ALREADY SCANNED"], invalid: ["no", "NOT VALID"], test_ticket: ["no", "TEST TICKET"], wrong_event: ["warn", "WRONG EVENT"],
+  admitted: ["ok", "ADMIT"], already_used: ["no", "ALREADY SCANNED"], invalid: ["no", "NOT VALID"], test_ticket: ["no", "TEST TICKET"], wrong_event: ["warn", "WRONG EVENT"], wrong_day: ["warn", "WRONG DAY"],
   revoked: ["no", "REVOKED"], refunded: ["no", "REFUNDED"], resold: ["no", "RESOLD"], listed: ["no", "ON RESALE"], event_not_live: ["warn", "NOT OPEN"],
   replaced: ["no", "REPLACED"], refund_pending: ["no", "REFUND IN PROGRESS"],
 };

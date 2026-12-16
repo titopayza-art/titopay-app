@@ -16,7 +16,7 @@ let DEVICE = null;
 const TEST_EVENT = new URLSearchParams(location.search).get("test");
 
 const VERDICT = {
-  admitted: ["ok", "ADMIT"], already_used: ["no", "ALREADY SCANNED"], invalid: ["no", "NOT VALID"], test_ticket: ["no", "TEST TICKET"], wrong_event: ["warn", "WRONG EVENT"],
+  admitted: ["ok", "ADMIT"], already_used: ["no", "ALREADY SCANNED"], invalid: ["no", "NOT VALID"], test_ticket: ["no", "TEST TICKET"], wrong_event: ["warn", "WRONG EVENT"], wrong_day: ["warn", "WRONG DAY"],
   revoked: ["no", "REVOKED"], refunded: ["no", "REFUNDED"], resold: ["no", "RESOLD"], listed: ["no", "ON RESALE"], event_not_live: ["warn", "NOT OPEN"], offline: ["warn", "NO CONNECTION"],
   replaced: ["no", "REPLACED"], refund_pending: ["no", "REFUND IN PROGRESS"],
 };

@@ -47,6 +47,7 @@ require TR_APP . '/lib/aigw.php';
 require TR_APP . '/lib/proposals.php';
 require TR_APP . '/lib/maps.php';
 require TR_APP . '/lib/prereg.php';
+require TR_APP . '/lib/schedule.php';
 require TR_APP . '/lib/wrapped.php';
 
 // The API's route files, loaded by name. A file left behind by an older
@@ -248,7 +249,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 72;
+const SCHEMA_VERSION = 73;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -687,6 +688,26 @@ const UPGRADES = [
         ],
     ],
     // AI Copilot in the admin portal: conversations, proposed changes and files (lib/copilot.php).
+    // Run clubs and tours or attractions on a calendar (lib/schedule.php):
+    // added columns and one new table; existing events stay one-off events.
+    73 => [
+        "ALTER TABLE events ADD COLUMN format TEXT NOT NULL DEFAULT 'event'",
+        'ALTER TABLE events ADD COLUMN schedule_json TEXT',
+        'ALTER TABLE orders ADD COLUMN visit_at TEXT',
+        'ALTER TABLE tickets ADD COLUMN visit_at TEXT',
+        'ALTER TABLE tickets ADD COLUMN visit_starts_at TEXT',
+        'ALTER TABLE tickets ADD COLUMN visit_ends_at TEXT',
+        'CREATE TABLE IF NOT EXISTS event_slots ( event_id TEXT NOT NULL REFERENCES events(id), slot TEXT NOT NULL, sold INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (event_id, slot) )',
+        'mysql' => [
+            "ALTER TABLE events ADD COLUMN format VARCHAR(20) NOT NULL DEFAULT 'event'",
+            'ALTER TABLE events ADD COLUMN schedule_json MEDIUMTEXT NULL',
+            'ALTER TABLE orders ADD COLUMN visit_at VARCHAR(20) NULL',
+            'ALTER TABLE tickets ADD COLUMN visit_at VARCHAR(20) NULL',
+            'ALTER TABLE tickets ADD COLUMN visit_starts_at VARCHAR(40) NULL',
+            'ALTER TABLE tickets ADD COLUMN visit_ends_at VARCHAR(40) NULL',
+            'CREATE TABLE IF NOT EXISTS event_slots ( event_id VARCHAR(191) NOT NULL, slot VARCHAR(20) NOT NULL, sold BIGINT NOT NULL DEFAULT 0, held BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (event_id, slot) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+        ],
+    ],
     // Organiser details changed only after staff approve (routes/organiser.php,
     // routes/admin.php). One new table; nothing existing changes.
     72 => [

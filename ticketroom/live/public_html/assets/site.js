@@ -7,14 +7,19 @@ const M = mapsKit({ html, raw, render, $, $$, get, post, toast, fmtDateTime, sit
 const main = $("#main");
 const CATS = [["", "All"], ["music", "Music"], ["festival", "Festivals"], ["comedy", "Comedy"], ["sport", "Sport"], ["arts", "Arts & theatre"], ["food", "Food & drink"], ["family", "Family"], ["business", "Business"], ["nightlife", "Nightlife"]];
 
+// Run clubs and tours or attractions run on a calendar: buyers pick a date.
+const FORMATS = { run_club: "Run clubs", attraction: "Tours and attractions" };
+const FORMAT_ONE = { run_club: "Run club", attraction: "Tour or attraction" };
+const isDaily = (e) => !!(e && e.format && e.format !== "event" && e.schedule);
+const saDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(d);
 const datebadge = (d) => html`<div class="datebadge"><b>${dayNum(d)}</b><span>${monShort(d)}</span></div>`;
 const fromPrice = (e) => e.from_price_cents === null ? "" : e.from_price_cents === 0 ? html`<span class="price">Free</span>` : html`<span class="price"><small>From </small>${money(e.from_price_cents)}</span>`;
 
 function card(e) {
   return html`<a class="event-card" href="/events/${e.slug}">
-    <div class="poster">${poster(e, "fill")}${datebadge(e.starts_at)}${e.cashless_enabled ? html`<span class="cashless-flag" title="Cashless event"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 7.5a6.5 6.5 0 0 1 0 9M12.5 5a10 10 0 0 1 0 14M5.5 10a2.8 2.8 0 0 1 0 4"/></svg>Cashless</span>` : ""}${e.remaining === 0 ? html`<span class="badge bad sold-flag">Sold out</span>` : e.remaining < 30 ? html`<span class="badge amber sold-flag">Selling fast</span>` : ""}</div>
-    <div class="body"><span class="cat-label">${categoryLabel(e.category)}</span><h3>${e.title}</h3>
-      <span class="muted small">${fmtDate(e.starts_at, { weekday: "short", day: "numeric", month: "short" })} · ${fmtTime(e.starts_at)}</span>
+    <div class="poster">${poster(e, "fill")}${datebadge(isDaily(e) ? e.next_at || e.starts_at : e.starts_at)}${e.cashless_enabled ? html`<span class="cashless-flag" title="Cashless event"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 7.5a6.5 6.5 0 0 1 0 9M12.5 5a10 10 0 0 1 0 14M5.5 10a2.8 2.8 0 0 1 0 4"/></svg>Cashless</span>` : ""}${e.remaining === 0 ? html`<span class="badge bad sold-flag">Sold out</span>` : e.remaining < 30 ? html`<span class="badge amber sold-flag">Selling fast</span>` : ""}</div>
+    <div class="body"><span class="cat-label">${isDaily(e) ? FORMAT_ONE[e.format] : categoryLabel(e.category)}</span><h3>${e.title}</h3>
+      <span class="muted small">${isDaily(e) ? e.when_label : html`${fmtDate(e.starts_at, { weekday: "short", day: "numeric", month: "short" })} · ${fmtTime(e.starts_at)}`}</span>
       <span class="muted small">${e.venue_name}, ${e.city}${e.distance_km != null ? html` · <strong class="dist">${e.distance_km < 1 ? "under 1" : e.distance_km} km away</strong>` : ""}</span>
       <div class="foot">${fromPrice(e)}<span class="small muted">${e.likes ? html`<span class="likes-count" aria-label="${e.likes} likes">${svgIcon("heart", 14)} ${e.likes}</span> · ` : ""}${e.organiser_name}</span></div></div></a>`;
 }
@@ -47,7 +52,7 @@ const icon = (name, size = 16) => raw(`<svg class="ico" width="${size}" height="
 
 // ---------------- home / discovery ----------------
 // Event filters: what the URL carries and how each one is described in a chip.
-const FILTER_KEYS = ["q", "categories", "city", "when", "from", "to", "free", "minPrice", "maxPrice", "near", "nearLabel", "km", "age", "cashless"];
+const FILTER_KEYS = ["q", "categories", "city", "when", "from", "to", "free", "minPrice", "maxPrice", "near", "nearLabel", "km", "age", "cashless", "format"];
 const WHEN = [["", "Any date"], ["today", "Today"], ["tomorrow", "Tomorrow"], ["weekend", "This weekend"], ["week", "Next 7 days"], ["month", "Next 30 days"]];
 const PRICES = [["", "", "Any price"], ["free", "", "Free"], ["0", "100", "Under R100"], ["100", "300", "R100 to R300"], ["300", "", "R300 and up"]];
 const DISTANCES = [10, 25, 50, 100, 200];
@@ -66,6 +71,7 @@ function filterChips(state) {
   if (state.minPrice || state.maxPrice) out.push(["price", state.minPrice && state.maxPrice ? `${randText(state.minPrice)} to ${randText(state.maxPrice)}` : state.maxPrice ? `Under ${randText(state.maxPrice)}` : `${randText(state.minPrice)} and up`]);
   if (state.age) out.push(["age", AGE_GROUPS[state.age]]);
   if (state.cashless) out.push(["cashless", "Cashless events"]);
+  if (state.format) out.push(["format", FORMATS[state.format] || state.format]);
   return out;
 }
 function dropFilter(state, key) {
@@ -169,7 +175,7 @@ function heroPick(e) {
   return html`<a class="hero-pick" href="/events/${e.slug}" data-hero-pick>
     <span class="hp-poster">${poster(e, "fill")}<span class="hp-tag">${e.featured ? "Featured" : "Coming up"}</span></span>
     <span class="hp-body"><span class="cat-label">${categoryLabel(e.category) || "Live event"}</span><strong class="hp-title">${e.title}</strong>
-      <span class="hp-meta">${icon("calendar")}${fmtDate(e.starts_at, { weekday: "short", day: "numeric", month: "short" })} · ${fmtTime(e.starts_at)}</span>
+      <span class="hp-meta">${icon("calendar")}${isDaily(e) ? e.when_label : html`${fmtDate(e.starts_at, { weekday: "short", day: "numeric", month: "short" })} · ${fmtTime(e.starts_at)}`}</span>
       <span class="hp-meta">${icon("pin")}${e.venue_name}, ${e.city}</span></span>
     <span class="hp-stub"><span class="hp-price">${e.from_price_cents === null ? "" : e.from_price_cents === 0 ? "Free" : html`<small>From</small> ${money(e.from_price_cents)}`}</span><span class="hp-cta">Get tickets ${svgIcon("arrow", 16)}</span></span>
   </a>`;
@@ -212,7 +218,7 @@ async function home() {
     <section class="section" id="events"><div class="wrap">
       <div class="row between events-head"><h2 class="mb-0">Upcoming events</h2>
         <button type="button" class="btn btn-ghost filter-btn" data-filters><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters<span class="filter-count" data-fcount hidden></span></button></div>
-      <div class="chips mt" role="group" aria-label="Quick filters">${[["today", "Today"], ["weekend", "This weekend"], ["week", "Next 7 days"]].map(([v, l]) => html`<button class="chip" data-when="${v}" aria-pressed="${state.when === v}">${l}</button>`)}<button class="chip" data-free aria-pressed="${state.free === "1"}">Free</button>${CATS.filter(([v]) => v).slice(0, 5).map(([v, l]) => html`<button class="chip" data-cat="${v}" aria-pressed="${state.categories.split(",").includes(v)}">${l}</button>`)}</div>
+      <div class="chips mt" role="group" aria-label="Quick filters">${[["today", "Today"], ["weekend", "This weekend"], ["week", "Next 7 days"]].map(([v, l]) => html`<button class="chip" data-when="${v}" aria-pressed="${state.when === v}">${l}</button>`)}<button class="chip" data-free aria-pressed="${state.free === "1"}">Free</button>${Object.entries(FORMATS).map(([v, l]) => html`<button class="chip" data-format="${v}" aria-pressed="${state.format === v}">${l}</button>`)}${CATS.filter(([v]) => v).slice(0, 5).map(([v, l]) => html`<button class="chip" data-cat="${v}" aria-pressed="${state.categories.split(",").includes(v)}">${l}</button>`)}</div>
       <div class="active-filters mt" data-active aria-live="polite"></div>
       <div class="row between mt loc-view" data-map-toggle hidden><div class="seg seg-btns" role="group" aria-label="Show events as"><button type="button" class="seg-btn" data-view="list" aria-pressed="true">${M.ico("list")}List</button><button type="button" class="seg-btn" data-view="map" aria-pressed="false">${M.ico("map")}Map</button></div>
         <button type="button" class="btn btn-ghost btn-sm" data-near-me hidden>${M.ico("locate")}Near me</button></div>
@@ -260,6 +266,7 @@ async function home() {
   const syncQuick = () => {
     $$("[data-when]").forEach((x) => x.setAttribute("aria-pressed", String(state.when === x.dataset.when && !state.from && !state.to)));
     $("[data-free]").setAttribute("aria-pressed", String(!!state.free));
+    $$("[data-format]").forEach((x) => x.setAttribute("aria-pressed", String(state.format === x.dataset.format)));
     $$("[data-cat]").forEach((x) => x.setAttribute("aria-pressed", String(state.categories.split(",").includes(x.dataset.cat))));
     const chips = filterChips(state).filter(([k]) => k !== "city");
     const n = chips.length;
@@ -372,6 +379,7 @@ async function home() {
     set.has(b.dataset.cat) ? set.delete(b.dataset.cat) : set.add(b.dataset.cat);
     state.categories = [...set].join(","); load();
   }));
+  $$("[data-format]").forEach((b) => b.addEventListener("click", () => { state.format = state.format === b.dataset.format ? "" : b.dataset.format; load(); }));
   $("[data-free]").addEventListener("click", () => { state.free = state.free ? "" : "1"; if (state.free) { state.minPrice = ""; state.maxPrice = ""; } load(); });
   $$("[data-when]").forEach((b) => b.addEventListener("click", () => { state.when = state.when === b.dataset.when ? "" : b.dataset.when; state.from = ""; state.to = ""; load(); }));
   const showAds = (site) => {
@@ -476,7 +484,7 @@ async function eventPage(slug, opts = {}) {
   const fromCents = ticketTypes.length ? Math.min(...(forSale.length ? forSale : ticketTypes).map((t) => t.price_cents)) : null;
   const buyLabel = !e.salesOpen && e.preregOpen ? "Pre-register" : e.is_free ? "Get free tickets" : "Buy tickets";
   const initials = (s) => String(s || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  const dateLine = html`${day(e.starts_at)}${dayNum(e.starts_at) === dayNum(e.ends_at) && monShort(e.starts_at) === monShort(e.ends_at) ? "" : ` to ${day(e.ends_at)}`}`;
+  const dateLine = isDaily(e) ? html`${e.when_label}` : html`${day(e.starts_at)}${dayNum(e.starts_at) === dayNum(e.ends_at) && monShort(e.starts_at) === monShort(e.ends_at) ? "" : ` to ${day(e.ends_at)}`}`;
   const previewBar = e.preview ? html`<div class="preview-bar" role="note"><div class="wrap row between"><span><strong>Preview.</strong> Only people with this link can see this page. Tickets go on sale once it is published.</span>
       ${e.previewOrganiserId ? html`<a class="btn btn-sm btn-primary" href="/organisers#/events/${e.id}">Back to publish</a>` : ""}</div></div>` : "";
   const eventUrl = `${location.origin}/events/${e.slug}`;
@@ -488,7 +496,7 @@ async function eventPage(slug, opts = {}) {
     render(main, html`${previewBar}${testBar}
       <section class="tix-head">${poster(e, "fill")}<span class="shade"></span><div class="wrap">
         <a class="tix-back" href="${eventHref}">${icon("back")}Event details</a>
-        <div class="row between tix-head-row"><div><h1>${e.title}</h1><p class="mb-0">${dateLine} · ${fmtTime(e.starts_at)} · ${e.venue_name}, ${e.city}</p></div>
+        <div class="row between tix-head-row"><div><h1>${e.title}</h1><p class="mb-0">${dateLine}${isDaily(e) ? "" : ` · ${fmtTime(e.starts_at)}`} · ${e.venue_name}, ${e.city}</p></div>
           <a class="btn btn-ghost btn-sm tix-cancel" href="${eventHref}">Cancel</a></div></div></section>
       <div class="wrap tix-page">
         <ol class="tix-steps ${e.is_free ? "three" : ""}" aria-label="Checkout steps">
@@ -516,10 +524,11 @@ async function eventPage(slug, opts = {}) {
         <div class="wrap ev2-top">
           <div class="ev2-banner">${e.image_upload_id ? html`<img class="ev2-banner-bg" src="/media/${e.image_upload_id}" alt=""><img class="ev2-banner-img" src="/media/${e.image_upload_id}" alt="${e.title} poster">` : poster(e, "fill")}</div>
           <section class="ev2-title card">
-            <span class="cat-badge">${categoryLabel(e.category)}</span><h1>${e.title}</h1>
+            <span class="cat-badge">${isDaily(e) ? FORMAT_ONE[e.format] : categoryLabel(e.category)}</span><h1>${e.title}</h1>
             ${e.summary ? html`<p class="lead">${e.summary}</p>` : ""}
             <div class="event-facts"><span>${icon("calendar")}${dateLine}</span>
-              <span>${icon("clock")}${fmtTime(e.starts_at)} to ${fmtTime(e.ends_at)} SAST${e.doors_open_at ? ` · doors ${fmtTime(e.doors_open_at)}` : ""}</span>
+              ${isDaily(e) ? html`<span>${icon("clock")}Book any open day until ${fmtDate(`${e.schedule.until}T12:00:00+02:00`, { day: "numeric", month: "long", year: "numeric" })}</span>`
+                : html`<span>${icon("clock")}${fmtTime(e.starts_at)} to ${fmtTime(e.ends_at)} SAST${e.doors_open_at ? ` · doors ${fmtTime(e.doors_open_at)}` : ""}</span>`}
               ${placeHidden ? html`<span class="event-place">${M.ico(loc.mode === "online" ? "globe" : "lock")}${loc.mode === "online" ? "Online event" : `Secret venue, ${[e.city, e.province].filter(Boolean).join(", ")}`}</span>` : html`<a class="event-place" href="${mapUrl}" target="_blank" rel="noopener noreferrer" aria-label="Directions to ${place} in Google Maps">${icon("pin")}${place}</a>`}</div>
             <div class="ev2-cta"><a class="btn btn-primary btn-lg" href="${ticketsUrl}" data-buy>${buyLabel}</a>
               ${fromCents !== null && !e.is_free ? html`<span class="ev2-from">${fromCents === 0 ? "Free" : html`From <strong>${money(fromCents)}</strong>`}</span>` : ""}</div>
@@ -567,7 +576,8 @@ async function eventPage(slug, opts = {}) {
     const cal = document.createElement("button");
     cal.type = "button"; cal.className = "pill-btn"; cal.textContent = "Add to calendar";
     cal.addEventListener("click", () => calendarFile({ title: e.title, starts: e.starts_at, ends: e.ends_at, place, url: eventUrl }));
-    $("[data-actions]").append(likeButton(e.slug, { liked: e.liked, likes: e.likes }), cal, shareBar(eventUrl, e.title, { text: `${e.title}, ${fmtDate(e.starts_at, { day: "numeric", month: "long" })} at ${e.venue_name}` }));
+    // A calendar listing has no single date to add to a calendar; each ticket has its own.
+    $("[data-actions]").append(likeButton(e.slug, { liked: e.liked, likes: e.likes }), ...(isDaily(e) ? [] : [cal]), shareBar(eventUrl, e.title, { text: isDaily(e) ? `${e.title}, ${e.when_label} at ${e.venue_name}` : `${e.title}, ${fmtDate(e.starts_at, { day: "numeric", month: "long" })} at ${e.venue_name}` }));
     return;
   }
   // The ticket page: steps along the top (Select tickets, Your details, Pay, Done).
@@ -725,6 +735,69 @@ async function eventPage(slug, opts = {}) {
     draw();
   };
   let openGroups = null;
+  // Run clubs and tours or attractions: the buyer picks a date (and a start
+  // time when the organiser set start times) before checking out.
+  const daily = isDaily(e);
+  let visit = "", visitDay = "", calMonth = "", calData = null;
+  const loadCal = async (month) => {
+    calMonth = month;
+    const start = `${month}-01` < saDay() ? saDay() : `${month}-01`;
+    try { calData = await get(`/api/public/events/${encodeURIComponent(slug)}/sessions?from=${start}&days=42`); }
+    catch (err) { calData = { sessions: [], timed: calData?.timed, first: calData?.first, last: calData?.last, error: err.message }; }
+    drawSelect();
+  };
+  const visitText = () => {
+    const x = (calData?.sessions || []).find((s) => s.slot === visit);
+    const dayText = fmtDate(`${visit.slice(0, 10)}T12:00:00+02:00`, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    return x?.time ? `${dayText}, ${x.time}` : `${dayText}, any time ${calData?.opens || ""} to ${calData?.closes || ""}`;
+  };
+  const calCard = () => {
+    if (!calData) return html`<section class="card cal-card" aria-busy="true"><h3>Choose your date</h3><p class="small muted mb-0">Loading the calendar.</p></section>`;
+    const [y, m] = calMonth.split("-").map(Number);
+    const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const byDay = {};
+    for (const x of calData.sessions || []) (byDay[x.date] ||= []).push(x);
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push(html`<span class="cal-pad" aria-hidden="true"></span>`);
+    for (let d = 1; d <= days; d++) {
+      const iso = `${calMonth}-${String(d).padStart(2, "0")}`;
+      const list = byDay[iso] || [];
+      const open = list.some((x) => x.open);
+      const label = fmtDate(`${iso}T12:00:00+02:00`, { weekday: "long", day: "numeric", month: "long" });
+      cells.push(html`<button type="button" class="cal-day ${open ? "is-open" : list.length ? "is-full" : "is-shut"}" data-day="${iso}" aria-pressed="${String(visitDay === iso)}" aria-label="${label}${open ? "" : list.length ? ", full" : ", not open"}" ${raw(open ? "" : "disabled")}>${d}</button>`);
+    }
+    const monthName = fmtDate(`${calMonth}-15T12:00:00+02:00`, { month: "long", year: "numeric" });
+    const canPrev = calMonth > String(calData.first || "").slice(0, 7);
+    const canNext = calMonth < String(calData.last || "").slice(0, 7);
+    const picked = byDay[visitDay] || [];
+    return html`<section class="card cal-card" aria-labelledby="cal-h"><h3 id="cal-h">Choose your ${calData.timed ? "date and time" : "date"}</h3>
+      <div class="cal-nav"><button type="button" class="btn btn-ghost btn-sm cal-prev" data-cal-move="-1" aria-label="Previous month" ${raw(canPrev ? "" : "disabled")}>${icon("back")}</button>
+        <strong aria-live="polite">${monthName}</strong>
+        <button type="button" class="btn btn-ghost btn-sm" data-cal-move="1" aria-label="Next month" ${raw(canNext ? "" : "disabled")}>${svgIcon("arrow", 16)}</button></div>
+      <div class="cal-grid">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => html`<span class="cal-wd" aria-hidden="true">${w}</span>`)}${cells}</div>
+      ${calData.error ? html`<p class="callout warn mt mb-0">${calData.error}</p>` : ""}
+      ${!visitDay ? html`<p class="small muted mt mb-0">Open days are highlighted.</p>`
+        : calData.timed ? html`<div class="chips mt" role="group" aria-label="Start times">${picked.map((x) => html`<button type="button" class="chip" data-slot="${x.slot}" aria-pressed="${String(visit === x.slot)}" ${raw(x.open ? "" : "disabled")}>${x.time} · ${x.open ? `${x.left} left` : "Full"}</button>`)}</div>`
+        : html`<p class="small mt mb-0">Any time from ${calData.opens} to ${calData.closes}${picked[0] ? ` · ${plural(picked[0].left, "place")} left` : ""}</p>`}</section>`;
+  };
+  const wireCal = () => {
+    $$("[data-cal-move]", box).forEach((b) => b.addEventListener("click", () => {
+      const [y, m] = calMonth.split("-").map(Number);
+      loadCal(new Date(Date.UTC(y, m - 1 + Number(b.dataset.calMove), 1)).toISOString().slice(0, 7));
+    }));
+    $$("[data-day]", box).forEach((b) => b.addEventListener("click", () => {
+      visitDay = b.dataset.day;
+      const open = (calData.sessions || []).filter((x) => x.date === visitDay && x.open);
+      visit = calData.timed ? (open.length === 1 ? open[0].slot : "") : visitDay;
+      drawSelect(); $(`[data-day="${visitDay}"]`, box)?.focus();
+    }));
+    $$("[data-slot]", box).forEach((b) => b.addEventListener("click", () => { visit = b.dataset.slot; drawSelect(); $(`[data-slot="${visit}"]`, box)?.focus(); }));
+  };
+  if (daily) {
+    const firstDay = e.next_at ? saDay(new Date(e.next_at)) : [saDay(), e.schedule.from].sort()[1];
+    loadCal(firstDay.slice(0, 7));
+  }
   const drawSelect = () => {
     if (queueInWindow && (!queueState || queueState.status !== "admitted")) { drawQueue(); return; }
     const count = Object.values(qty).reduce((a, b) => a + b, 0);
@@ -760,10 +833,11 @@ async function eventPage(slug, opts = {}) {
         <div class="stepper" role="group" aria-label="${t.name} quantity"><button data-dec="${t.id}" aria-label="Fewer ${t.name}" ${raw(qty[t.id] === 0 ? "disabled" : "")}>−</button><output aria-live="polite">${qty[t.id]}</output><button data-inc="${t.id}" aria-label="More ${t.name}" ${raw(closed || !buyable(t) || qty[t.id] >= Math.min(t.per_order_limit, t.remaining) ? "disabled" : "")}>+</button></div></div>`;
     const groupStatus = (g) => { const open = g.types.filter((t) => t.remaining > 0 && buyable(t)); if (open.length) { const p = Math.min(...open.map((t) => t.price_cents)); return p === 0 ? "Free" : `From ${money(p)}`; } return g.types.some((t) => t.release_state === "next" || t.release_state === "scheduled") ? "Coming soon" : "Sold out"; };
     const picked = ticketTypes.filter((t) => qty[t.id] > 0);
-    const disabled = count === 0 || closed || (!cfg.cardPaymentsEnabled && sub + xsub > 0);
+    const disabled = count === 0 || closed || (daily && !visit) || (!cfg.cardPaymentsEnabled && sub + xsub > 0);
     render(box, html`<div class="tix-grid"><div class="tix-list">
       <h2 id="tix-h" class="sr-only">Choose tickets</h2>
       ${closed && e.preregOpen ? preregBox() : closed ? html`<p class="callout warn">${e.preview ? "Preview only. Tickets go on sale once the event is published." : e.status === "cancelled" ? "Sales are closed." : "Ticket sales are not open right now."}</p>` : ""}
+      ${daily && !closed ? calCard() : ""}
       ${venue && venue.sections.length && !closed ? html`<section class="card venue-card" aria-labelledby="vm-h"><div class="row between"><h3 id="vm-h" class="mb-0">Pick your seats</h3><button type="button" class="btn btn-ghost btn-sm" data-venue>See all blocks</button></div>
         <div class="venue-wrap">${venueSvg(venue.sections, venue.layout, { state: venueLook(pickedNow()), summary: blockNote })}</div>
         <p class="tiny muted mb-0">Tap a block to choose your seats, or add tickets below and we'll give you the best seats available.</p></section>` : ""}
@@ -796,10 +870,12 @@ async function eventPage(slug, opts = {}) {
           ${e.is_free && !fee ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(fee)}</span></div>`}
           <div class="line total"><span>Total</span><span>${e.is_free && !sub && !fee && !xsub ? "Free" : moneyExact(sub + fee + xsub)}</span></div></div>
         ${!cfg.cardPaymentsEnabled && sub + xsub > 0 ? html`<p class="callout warn mt">Paid tickets go on sale soon. Free tickets are available now.</p>` : ""}
+        ${daily ? html`<p class="small mt mb-0" data-visit-line>${visit ? html`<strong>${visitText()}</strong>` : html`<span class="muted">Choose a ${calData?.timed ? "date and time" : "date"} first.</span>`}</p>` : ""}
         <button class="btn btn-primary btn-block mt" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button>
         <p class="trust mt mb-0">${e.is_free ? "This event is free. Choose how many tickets you need and register." : html`${icon("lock")}${e.service_fee_payer === "organiser" ? "The organiser covers the service fee. Got a promo code or voucher? Add it on the next step." : "The service fee is shown beside each ticket before checkout. Got a promo code or voucher? Add it on the next step."}`}</p>
       </aside></div>
       ${count ? html`<div class="tix-bar"><div class="row between"><span><span class="small">${count} ticket${count === 1 ? "" : "s"}${xcount ? ` + ${xcount} extra${xcount === 1 ? "" : "s"}` : ""}</span><strong>${moneyExact(sub + fee + xsub)}</strong></span><button class="btn btn-primary" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button></div></div>` : ""}`);
+    if (daily) wireCal();
     $$("[data-group]", box).forEach((d) => d.addEventListener("toggle", () => { if (d.open) openGroups.add(d.dataset.group); else openGroups.delete(d.dataset.group); }));
     $$("[data-inc]", box).forEach((b) => b.addEventListener("click", () => { qty[b.dataset.inc]++; drawSelect(); $(`[data-inc="${b.dataset.inc}"]`, box)?.focus(); }));
     $$("[data-dec]", box).forEach((b) => b.addEventListener("click", () => { qty[b.dataset.dec]--; drawSelect(); $(`[data-dec="${b.dataset.dec}"]`, box)?.focus(); }));
@@ -892,6 +968,7 @@ async function eventPage(slug, opts = {}) {
     sessionStorage.setItem(`tr_idem_${slug}`, key);
     setStep(1);
     render(box, html`<div class="tix-single card"><h2 id="tix-h">Your details</h2>
+      ${daily && visit ? html`<p class="mb-0"><strong>${visitText()}</strong></p>` : ""}
       <div class="totals">${quote.lines.map((l) => html`<div class="line"><span>${l.quantity} × ${l.name}</span><span>${moneyExact(l.unitPriceCents * l.quantity)}</span></div>`)}
         ${(quote.addons || []).map((l) => html`<div class="line"><span>${l.quantity} × ${l.name}</span><span>${l.unitPriceCents ? moneyExact(l.unitPriceCents * l.quantity) : "Free"}</span></div>`)}</div>
       ${seatSel().length ? html`<p class="small mb-0">Your seats: ${Object.values(seatPick).flat().map((st) => st.label).join("; ")}</p>` : selection().some((l) => ticketTypes.find((t) => t.id === l.ticketTypeId)?.seated) ? html`<p class="small muted mb-0">We'll give you the best seats available, side by side where we can.</p>` : ""}
@@ -951,7 +1028,7 @@ async function eventPage(slug, opts = {}) {
       }
       if (v.whatsapp && !String(v.buyerPhone || "").trim()) throw Object.assign(new Error("Add your mobile number for WhatsApp."), { details: { buyerPhone: "Needed to send your tickets on WhatsApp." } });
       const body = {
-        eventSlug: slug, items: selection(), addons: addonSel(), seats: seatSel(), whatsapp: !!v.whatsapp, promoCode: quote.promoCode || undefined, ref: ref || sessionStorage.getItem(`tr_ref_${slug}`) || undefined,
+        eventSlug: slug, items: selection(), addons: addonSel(), seats: seatSel(), visitAt: daily ? visit : undefined, whatsapp: !!v.whatsapp, promoCode: quote.promoCode || undefined, ref: ref || sessionStorage.getItem(`tr_ref_${slug}`) || undefined,
         retailPartnerRef: new URLSearchParams(location.search).get("retailer") || sessionStorage.getItem(`tr_retail_${slug}`) || undefined,
         ...(queueToken ? { presaleQueueToken: queueToken } : {}),
         buyerPhone: v.buyerPhone, marketingOptIn: { email: !!v.mEmail, sms: !!v.mSms, ticketroom: !!v.mTr }, idempotencyKey: key, paymentMethod: v.paymentMethod || "card",
@@ -1013,7 +1090,7 @@ async function eventPage(slug, opts = {}) {
 // account with the same email, which collects every ticket once confirmed.
 function orderTicket(t, o, f, q) {
   const testEvent = !!o.testEvent;
-  const when = `${fmtDate(o.event.startsAt, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${fmtTime(o.event.startsAt)}`;
+  const when = o.event.visitLabel || `${fmtDate(o.event.startsAt, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${fmtTime(o.event.startsAt)}`;
   const live = t.status === "valid" && t.qrUrl;
   const test = Number(t.test) === 1;
   return html`<div class="tk-wrap"><article class="ticket ${t.status === "used" ? "used" : live ? "" : "void"} ${test ? "is-test" : ""}" aria-label="${test ? "Test ticket" : "Ticket"} ${t.code}">
@@ -1064,7 +1141,7 @@ async function orderPage(ref) {
         : o.status === "paid_unfulfilled" ? html`<h1>Payment received, but the tickets ran out</h1><p class="callout warn">Your payment arrived after your reservation expired and the tickets had sold out. A full refund has been started automatically.</p>`
         : o.status === "refunded" ? html`<h1>Order refunded</h1><p>This order was refunded in full${o.refundedCents ? ` (${moneyExact(o.refundedCents)})` : ""}. Card refunds usually reach your account within 5 to 10 working days.</p>`
         : html`<h1>${o.status === "expired" ? "Reservation expired" : o.status === "cancelled" ? "Order cancelled" : "Order " + o.status.replace(/_/g, " ")}</h1><p>No tickets were issued${o.status === "expired" || o.status === "cancelled" ? " and nothing was charged" : ""}.</p><a class="btn btn-primary" href="/events/${o.event.slug}">Try again</a>`}
-      <div class="card flat"><h3>${o.event.title}</h3><p class="muted small mb-0">${fmtDateTime(o.event.startsAt)} · ${o.event.venue}, ${o.event.city}</p>
+      <div class="card flat"><h3>${o.event.title}</h3><p class="muted small mb-0">${o.event.visitLabel || fmtDateTime(o.event.startsAt)} · ${o.event.venue}, ${o.event.city}</p>
         <div class="totals">${items.map((i) => html`<div class="line"><span>${i.quantity} × ${i.name}</span><span>${free ? "Free" : moneyExact(i.unit_price_cents * i.quantity)}</span></div>`)}
         ${(addons || []).filter((x) => x.status !== "cancelled").map((x) => html`<div class="line"><span>${x.quantity} × ${x.name}${x.status === "refunded" ? " (refunded)" : x.collected ? ` (${x.collected} collected)` : ""}</span><span>${x.unitPriceCents ? moneyExact(x.unitPriceCents * x.quantity) : "Free"}</span></div>`)}
         ${o.discountCents ? html`<div class="line"><span>Discount</span><span>−${moneyExact(o.discountCents)}</span></div>` : ""}
@@ -1089,7 +1166,7 @@ async function orderPage(ref) {
       const t = tickets.find((x) => x.id === b.dataset.img);
       try {
         const svg = await fetch(t.qrUrl, { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error("Could not load the ticket."); return r.text(); });
-        const png = await ticketPng(svg, { test: Number(t.test) === 1, testEvent: !!o.testEvent, title: o.event.title, when: `${fmtDate(o.event.startsAt, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${fmtTime(o.event.startsAt)}`, place: `${o.event.venue}, ${o.event.city}`, code: t.code,
+        const png = await ticketPng(svg, { test: Number(t.test) === 1, testEvent: !!o.testEvent, title: o.event.title, when: o.event.visitLabel || `${fmtDate(o.event.startsAt, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${fmtTime(o.event.startsAt)}`, place: `${o.event.venue}, ${o.event.city}`, code: t.code,
           rows: [["Ticket", t.ticket_type], ...(t.seat_label ? [["Seat", t.seat_label]] : []), ["Holder", t.holder_name || o.buyerName], ...(t.admits > 1 ? [["Admits", `${t.admits} people`]] : []), ["Order", o.reference]] });
         const a = document.createElement("a"); a.href = URL.createObjectURL(png); a.download = `ticket-${t.code}.png`; document.body.append(a); a.click(); a.remove();
         toast("Saved. Show this picture at the gate if you have no signal.", "good");

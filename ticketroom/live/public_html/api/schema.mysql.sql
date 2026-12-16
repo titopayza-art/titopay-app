@@ -326,9 +326,11 @@ CREATE TABLE events (
   reveal_at VARCHAR(40),
   waitlist_enabled BIGINT NOT NULL DEFAULT 1,
   prereg_enabled BIGINT NOT NULL DEFAULT 0,
+  format MEDIUMTEXT NOT NULL DEFAULT ('event'),
+  schedule_json MEDIUMTEXT,
   is_test BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_events_55 (slug),
+  UNIQUE KEY uq_events_57 (slug),
   FOREIGN KEY (created_by) REFERENCES users (id),
   FOREIGN KEY (image_upload_id) REFERENCES uploads (id),
   FOREIGN KEY (organiser_id) REFERENCES organisers (id),
@@ -523,6 +525,7 @@ CREATE INDEX tracking_links_campaign_idx ON tracking_links (campaign_id)
 ;;
 CREATE TABLE orders (
   id VARCHAR(191) NOT NULL,
+  visit_at MEDIUMTEXT,
   reference VARCHAR(191) NOT NULL,
   event_id VARCHAR(191) NOT NULL,
   user_id VARCHAR(191) NOT NULL,
@@ -556,8 +559,8 @@ CREATE TABLE orders (
   attendees MEDIUMTEXT,
   addons_cents BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_orders_34 (user_id, idempotency_key),
-  UNIQUE KEY uq_orders_35 (reference),
+  UNIQUE KEY uq_orders_35 (user_id, idempotency_key),
+  UNIQUE KEY uq_orders_36 (reference),
   FOREIGN KEY (retail_partner_id) REFERENCES retail_partners (id),
   FOREIGN KEY (tracking_link_id) REFERENCES tracking_links (id),
   FOREIGN KEY (promo_code_id) REFERENCES promo_codes (id),
@@ -606,6 +609,9 @@ CREATE INDEX order_items_order_idx ON order_items (order_id)
 ;;
 CREATE TABLE tickets (
   id VARCHAR(191) NOT NULL,
+  visit_at MEDIUMTEXT,
+  visit_starts_at MEDIUMTEXT,
+  visit_ends_at MEDIUMTEXT,
   code VARCHAR(191) NOT NULL,
   qr_version BIGINT NOT NULL DEFAULT 1,
   order_id VARCHAR(191) NOT NULL,
@@ -626,7 +632,7 @@ CREATE TABLE tickets (
   seat_id MEDIUMTEXT,
   seat_label MEDIUMTEXT,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_tickets_21 (code),
+  UNIQUE KEY uq_tickets_24 (code),
   FOREIGN KEY (admitted_by) REFERENCES users (id),
   FOREIGN KEY (owner_user_id) REFERENCES users (id),
   FOREIGN KEY (ticket_type_id) REFERENCES ticket_types (id),
@@ -2544,6 +2550,15 @@ CREATE TABLE event_preregistrations (
 CREATE UNIQUE INDEX event_prereg_one ON event_preregistrations (event_id, email_key)
 ;;
 CREATE INDEX event_prereg_notify_idx ON event_preregistrations (event_id, notified_at)
+;;
+CREATE TABLE event_slots (
+  event_id VARCHAR(191) NOT NULL,
+  slot VARCHAR(191) NOT NULL,
+  sold BIGINT NOT NULL DEFAULT 0,
+  held BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (event_id, slot),
+  FOREIGN KEY (event_id) REFERENCES events (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;

@@ -321,6 +321,7 @@ function ticket_release(array $u, string $ticketId): array
         if (affected("UPDATE tickets SET status = 'revoked', revoked_reason = 'released', updated_at = ? WHERE id = ? AND status = 'valid'", [now_iso(), $t['id']]) !== 1) throw conflict('Only unused, valid tickets can be handed back.', 'ticket_not_valid');
         q('UPDATE ticket_types SET quantity_sold = MAX(quantity_sold - 1, 0) WHERE id = ?', [$t['ticket_type_id']]);
         seats_free_tickets([$t['id']]);
+        sched_tickets_freed([$t['id']]);
         $ev = row('SELECT * FROM events WHERE id = ?', [$t['event_id']]);
         outbox_enqueue(['to' => $u['email'], 'userId' => $u['id']] + tpl('ticketReleased', ['name' => $u['fullName'], 'event' => $ev, 'code' => $t['code']]));
         audit('ticket.released', ['actor' => $u, 'entityType' => 'ticket', 'entityId' => $t['id'], 'organiserId' => $ev['organiser_id'], 'details' => ['code' => $t['code']]]);
@@ -555,7 +556,8 @@ function resale_payment_confirmed(array $order, array $p): void
     $item = row('SELECT * FROM order_items WHERE order_id = ?', [$order['id']]);
     $new = insert('tickets', ['id' => uuid(), 'code' => new_pass_code(), 'qr_version' => 1, 'order_id' => $order['id'], 'order_item_id' => $item['id'], 'event_id' => $order['event_id'],
         'ticket_type_id' => $item['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $order['buyer_name'], 'price_cents' => $price, 'fee_cents' => (int) $item['unit_fee_cents'],
-        'status' => 'valid', 'test' => $test ? 1 : 0, 'created_at' => $now, 'updated_at' => $now, 'seat_id' => $t['seat_id'] ?? null, 'seat_label' => $t['seat_label'] ?? null]);
+        'status' => 'valid', 'test' => $test ? 1 : 0, 'created_at' => $now, 'updated_at' => $now, 'seat_id' => $t['seat_id'] ?? null, 'seat_label' => $t['seat_label'] ?? null,
+        'visit_at' => $t['visit_at'] ?? null, 'visit_starts_at' => $t['visit_starts_at'] ?? null, 'visit_ends_at' => $t['visit_ends_at'] ?? null]);
     // A resold seat stays the same seat: it now belongs to the new ticket.
     if (!empty($t['seat_id'])) q('UPDATE seats SET ticket_id = ?, order_id = ?, updated_at = ? WHERE id = ?', [$new['id'], $order['id'], $now, $t['seat_id']]);
     q("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ?, test = ? WHERE id = ?", [$now, $now, $test ? 1 : 0, $order['id']]);

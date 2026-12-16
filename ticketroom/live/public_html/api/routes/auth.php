@@ -369,6 +369,7 @@ route('POST', '/api/auth/verify-email', function () {
         throw bad("This link has been replaced. We've emailed {$r['user']['email']} a link to choose your password: open the newest email from us.");
     }
     if ($r['first'] && account_type($r['user']) !== 'staff') create_session($r['user']['id']);
+    if ($r['first'] && account_type($r['user']) === 'organiser') send_organiser_guide($r['user']['id']);
     $tickets = (int) val("SELECT count(*) FROM tickets WHERE owner_user_id = ? AND status = 'valid'", [$r['user']['id']]);
     $organiser = account_type($r['user']) === 'organiser';
     return ['ok' => true, 'signedIn' => $r['first'] && account_type($r['user']) !== 'staff', 'accountType' => account_type($r['user']), 'firstName' => explode(' ', trim($r['user']['full_name']))[0], 'tickets' => $tickets, 'organiser' => $organiser,

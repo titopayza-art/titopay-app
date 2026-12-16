@@ -1028,6 +1028,7 @@ function clear_test_orders(array $actor): array
             q('UPDATE event_addons SET quantity_sold = MAX(quantity_sold - ?, 0) WHERE id = ?', [(int) $x['quantity'], $x['addon_id']]);
             q("UPDATE order_addons SET status = 'cancelled', updated_at = ? WHERE id = ?", [$now, $x['id']]);
         }
+        sched_tickets_freed(array_column(rows("SELECT id FROM tickets WHERE test = 1 AND status IN ('valid','used') AND visit_at IS NOT NULL"), 'id'));
         foreach (rows("SELECT ticket_type_id, count(*) AS n FROM tickets WHERE test = 1 AND status IN ('valid','used') GROUP BY ticket_type_id") as $r) {
             q('UPDATE ticket_types SET quantity_sold = MAX(quantity_sold - ?, 0) WHERE id = ?', [(int) $r['n'], $r['ticket_type_id']]);
             $freed += (int) $r['n'];

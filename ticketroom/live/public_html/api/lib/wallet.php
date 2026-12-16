@@ -122,7 +122,7 @@ function wallet_google_ready(): bool
 
 // ---------------------------------------------------------------- tickets
 const WALLET_TICKET_SQL = "SELECT t.id, t.code, t.qr_version, t.status, t.holder_name, t.seat_label, t.owner_user_id, t.test, t.order_id, tt.name AS ticket_type, tt.admits, o.reference, o.buyer_name,
-                     e.id AS event_id, e.title, e.slug, e.venue_name, e.address, e.city, e.starts_at, e.ends_at, e.doors_open_at, e.is_test AS test_event, org.name AS organiser,
+                     e.id AS event_id, e.title, e.slug, e.venue_name, e.address, e.city, COALESCE(t.visit_starts_at, e.starts_at) AS starts_at, COALESCE(t.visit_ends_at, e.ends_at) AS ends_at, e.doors_open_at, e.is_test AS test_event, org.name AS organiser,
                      e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.secret_location, e.reveal_at
                 FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id
                 JOIN events e ON e.id = t.event_id JOIN organisers org ON org.id = e.organiser_id";

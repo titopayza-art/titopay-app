@@ -425,6 +425,9 @@ function create_order(array $user, array $in): array
         $used = (int) val('SELECT COALESCE(SUM((quantity_sold + quantity_held) * admits),0) FROM ticket_types WHERE event_id = ?', [$event['id']]);
         $wanted = array_sum(array_map(fn($l) => $l['quantity'] * max(1, (int) ($l['ticketType']['admits'] ?? 1)), $qt['lines']));
         if ($used + $wanted > $event['capacity']) throw conflict('Not enough tickets left for this event.', 'sold_out');
+        // A run club or attraction: the buyer's session, with room for everyone on the order.
+        $session = sched_is_daily($event) ? sched_pick($event, $in['visitAt'] ?? null) : null;
+        if ($session) sched_hold($event, $session['slot'], $wanted);
         if ($qt['total'] > 0 && !pay_ready()) throw new AppError(503, 'payments_not_configured', 'Card payments are not switched on yet. Free tickets are available; paid tickets go on sale soon.');
         // Free tickets: the per-person limit counts every order this person
         // already has for the event, so one account cannot take them all. An
@@ -434,8 +437,9 @@ function create_order(array $user, array $in): array
         $mailKey = email_key((string) ($user['email'] ?? ''));
         foreach ($qt['ticketSubtotal'] - $qt['discount'] > 0 ? [] : $qt['lines'] as $l) {
             $have = (int) val("SELECT COALESCE(SUM(oi.quantity),0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
-                                WHERE (o.user_id = ? OR o.user_id IN (SELECT id FROM users WHERE email_key = ?)) AND o.event_id = ? AND oi.ticket_type_id = ? AND o.status IN ('pending_payment','paid','paid_unfulfilled','partially_refunded')",
-                [$user['id'], $mailKey, $event['id'], $l['ticketType']['id']]);
+                                WHERE (o.user_id = ? OR o.user_id IN (SELECT id FROM users WHERE email_key = ?)) AND o.event_id = ? AND oi.ticket_type_id = ? AND o.status IN ('pending_payment','paid','paid_unfulfilled','partially_refunded')
+                                  AND COALESCE(o.visit_at, '') = ?",
+                [$user['id'], $mailKey, $event['id'], $l['ticketType']['id'], $session['slot'] ?? '']);
             $max = (int) $l['ticketType']['per_order_limit'];
             // Someone booking for an email they typed in is not told what that
             // address already holds.
@@ -475,6 +479,7 @@ function create_order(array $user, array $in): array
             'expires_at' => iso_in(HOLD_MINUTES * 60), 'created_at' => $now, 'updated_at' => $now,
             'link_shows_tickets' => order_link_shows_tickets($user),
             'attendees' => $attendees ? json_encode($attendees) : null,
+            'visit_at' => $session['slot'] ?? null,
             'addons_cents' => $qt['addons'], 'whatsapp_opt_in' => !empty($in['whatsapp']) && ($in['buyerPhone'] ?? $user['phone'] ?? null) && whatsapp_ready() ? 1 : 0,
         ]);
         if ($waitEntry) q('UPDATE waitlist_entries SET order_id = ? WHERE id = ?', [$order['id'], $waitEntry]);
@@ -544,6 +549,10 @@ function fulfil_order(string $orderId): array
     $now = now_iso();
     q("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ?", [$now, $now, $orderId]);
     $order = row('SELECT * FROM orders WHERE id = ?', [$orderId]);
+    // A run club or attraction booking: the session's held places are now sold,
+    // and each ticket carries its date and time.
+    sched_order_sold($order);
+    $visitCols = !empty($order['visit_at']) ? sched_ticket_cols(row('SELECT * FROM events WHERE id = ?', [$order['event_id']]), $order['visit_at']) : [];
     $n = 0;
     $seatLabels = [];
     $seated = array_flip(seated_type_ids($order['event_id']));
@@ -562,7 +571,7 @@ function fulfil_order(string $orderId): array
             insert('tickets', ['id' => $tid, 'code' => new_pass_code(), 'qr_version' => 1, 'order_id' => $orderId, 'order_item_id' => $it['id'], 'event_id' => $order['event_id'],
                 'ticket_type_id' => $it['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $guest['fullName'] ?? $order['buyer_name'], 'price_cents' => $it['unit_price_cents'],
                 'fee_cents' => $it['unit_fee_cents'], 'status' => 'valid', 'test' => (int) ($order['test'] ?? 0), 'created_at' => $now, 'updated_at' => $now,
-                'seat_id' => $seat['id'] ?? null, 'seat_label' => $seat ? seat_label($seat) : null]);
+                'seat_id' => $seat['id'] ?? null, 'seat_label' => $seat ? seat_label($seat) : null] + $visitCols);
             if ($seat) { seat_sold($seat, $orderId, $tid); $seatLabels[] = seat_label($seat); }
             $n++;
         }
@@ -573,6 +582,8 @@ function fulfil_order(string $orderId): array
     // A waitlist place that was held for this order is now used.
     q("UPDATE waitlist_entries SET status = 'claimed', offer_token_hash = NULL, updated_at = ? WHERE order_id = ? AND status = 'offered'", [$now, $orderId]);
     $event = row('SELECT * FROM events WHERE id = ?', [$order['event_id']]);
+    // Messages about a booked session give its date and time, not the calendar's first day.
+    if ($visitCols) $event = ['starts_at' => $visitCols['visit_starts_at'], 'ends_at' => $visitCols['visit_ends_at'], 'doors_open_at' => null, 'visit_label' => sched_visit_label($order['visit_at'], $event)] + $event;
     $guest = (int) val('SELECT guest FROM users WHERE id = ?', [$order['user_id']]) === 1;
     $link = order_email_link($order);
     $doorReceipt = row('SELECT method, receipt_reference, amount_cents FROM door_tenders WHERE order_id = ?', [$orderId]);
@@ -612,6 +623,7 @@ function release_holds(array $order): void
     if ($order['promo_code_id']) q('UPDATE promo_codes SET used_count = used_count - 1 WHERE id = ? AND used_count > 0', [$order['promo_code_id']]);
     addons_release($order['id']);
     seats_release($order['id']);
+    sched_order_released($order);
     // Places that come free go to the waitlist first.
     if (val("SELECT 1 FROM waitlist_entries WHERE event_id = ? AND status = 'waiting' LIMIT 1", [$order['event_id']])) waitlist_sweep($order['event_id']);
 }
@@ -802,12 +814,13 @@ const PASS_AFTER_H = 24;
 
 function tickets_for_user(string $userId): array
 {
-    $list = rows("SELECT t.id, t.code, t.status, t.revoked_reason, t.holder_name, t.admitted_at, t.qr_version, t.price_cents, t.test, t.order_id, t.ticket_type_id, t.seat_label, e.resale_enabled, e.doors_open_at,
-                         tt.name AS ticket_type, tt.kind AS ticket_kind, tt.admits, e.id AS event_id, e.ref AS event_ref, e.title, e.slug, e.venue_name, e.city, e.starts_at, e.ends_at,
+    $list = rows("SELECT t.id, t.code, t.status, t.revoked_reason, t.holder_name, t.admitted_at, t.qr_version, t.price_cents, t.test, t.order_id, t.ticket_type_id, t.seat_label, e.resale_enabled, e.doors_open_at, t.visit_at,
+                         tt.name AS ticket_type, tt.kind AS ticket_kind, tt.admits, e.id AS event_id, e.ref AS event_ref, e.title, e.slug, e.venue_name, e.city,
+                         COALESCE(t.visit_starts_at, e.starts_at) AS starts_at, COALESCE(t.visit_ends_at, e.ends_at) AS ends_at,
                          e.status AS event_status, e.transfers_enabled, e.image_upload_id, e.category, e.is_test AS test_event, o.reference AS order_reference,
                          e.refund_policy, CASE WHEN o.user_id = t.owner_user_id THEN 1 ELSE 0 END AS bought_it
                     FROM tickets t JOIN events e ON e.id = t.event_id JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id
-                   WHERE t.owner_user_id = ? ORDER BY e.starts_at, t.created_at", [$userId]);
+                   WHERE t.owner_user_id = ? ORDER BY COALESCE(t.visit_starts_at, e.starts_at), t.created_at", [$userId]);
     foreach ($list as &$t) {
         $tr = row("SELECT id, to_email, expires_at FROM ticket_transfers WHERE ticket_id = ? AND status = 'pending'", [$t['id']]);
         $t['pending_transfer'] = $tr ? ['id' => $tr['id'], 'toEmail' => $tr['to_email'], 'expiresAt' => $tr['expires_at']] : null;
@@ -822,7 +835,7 @@ function tickets_for_user(string $userId): array
 }
 function owned_ticket(string $userId, string $ticketId): array
 {
-    $t = row('SELECT t.*, e.title, e.starts_at, e.status AS event_status, e.transfers_enabled FROM tickets t JOIN events e ON e.id = t.event_id WHERE t.id = ? AND t.owner_user_id = ?', [$ticketId, $userId]);
+    $t = row('SELECT t.*, e.title, COALESCE(t.visit_starts_at, e.starts_at) AS starts_at, e.status AS event_status, e.transfers_enabled FROM tickets t JOIN events e ON e.id = t.event_id WHERE t.id = ? AND t.owner_user_id = ?', [$ticketId, $userId]);
     if (!$t) throw not_found('Ticket not found.');
     return $t;
 }
@@ -986,6 +999,11 @@ function admit_decide(array $staff, array $b, ?array &$logged): array
         $type = gate_label($tt);
         // Offline scans synced later keep the time the fan actually walked in.
         $at = $b['at'] ?? now_iso();
+        // A run club or attraction ticket is for the day it was booked for.
+        if (!empty($t['visit_at']) && sa_day($at) !== substr($t['visit_at'], 0, 10)) {
+            $log('invalid', $t['id']);
+            return ['outcome' => 'wrong_day', 'message' => 'This ticket is for ' . sched_visit_label($t['visit_at']) . '. It is not valid today.', 'holderName' => $t['holder_name'], 'ticketType' => $type, 'ageRestriction' => $age];
+        }
         // Weekend, multi-day and season passes: once on each day of the event.
         // The ticket stays valid (its QR keeps working); each day is recorded.
         if (in_array($tt['kind'], PER_DAY_KINDS, true) && $t['status'] === 'valid') {

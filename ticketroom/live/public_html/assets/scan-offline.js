@@ -19,7 +19,7 @@ const RETAIN_AFTER_EVENT_MS = 24 * 60 * 60 * 1000;
 const TZ = "Africa/Johannesburg";
 
 let idb = null;
-// { eventId, event, key, generatedAt, tickets: Map(codeHash -> [sigHash, version, status, name, type, multi, lastDay]) }
+// { eventId, event, key, generatedAt, tickets: Map(codeHash -> [sigHash, version, status, name, type, multi, lastDay, visitDay]) }
 let state = null;
 let queue = []; // [{ id, k, payload, gate, at, by }] (by: who scanned, so a scan sent after a change of person stays theirs)
 let available = true; // false on servers without offline support
@@ -86,9 +86,9 @@ async function download(full) {
   if (r.key !== state.key) { state.key = r.key; await useKey(r.key); }
   // Never forget a ticket this phone let in but has not synced yet.
   const pending = new Set(queue.map((s) => s.k).filter(Boolean));
-  for (const [k, sig, version, st, name, type, multi, lastDay] of r.tickets) {
+  for (const [k, sig, version, st, name, type, multi, lastDay, visitDay] of r.tickets) {
     const mine = pending.has(k);
-    state.tickets.set(k, [sig, version, mine && !multi ? 2 : st, name, type, multi || 0, mine && multi === 2 ? today() : lastDay]);
+    state.tickets.set(k, [sig, version, mine && !multi ? 2 : st, name, type, multi || 0, mine && multi === 2 ? today() : lastDay, visitDay || null]);
   }
   state.event = r.event;
   state.generatedAt = r.generatedAt;
@@ -199,7 +199,7 @@ export async function check(value, gate) {
   }
   if (!p) return { outcome: "invalid", message: "Not a TicketRoom ticket." };
   if (!t) return { outcome: "invalid", message: "Not on this event's ticket list." };
-  const [sig, version, st, name, type, multi, lastDay] = t;
+  const [sig, version, st, name, type, multi, lastDay, visitDay] = t;
   const age = ev?.age_restriction || undefined;
   if (type === "Replaced") return { outcome: "replaced", message: "This code was replaced (ticket transferred or reissued). Ask for the current ticket." };
   // A QR code must carry the signature the server made for this ticket.
@@ -208,6 +208,8 @@ export async function check(value, gate) {
   if (st === 0 && type === "Refund in progress") return { outcome: "refund_pending", message: "Refund in progress. Not valid for entry.", holderName: name };
   if (st === 2) return { outcome: "already_used", message: "Already scanned.", holderName: name, ticketType: type, ageRestriction: age };
   if (st !== 1) return { outcome: "invalid", message: "This ticket is no longer valid.", holderName: name, ticketType: type };
+  // A run club or attraction ticket lets its holder in on the day it was booked for.
+  if (visitDay && visitDay !== today()) return { outcome: "wrong_day", message: `This ticket is for ${new Date(`${visitDay}T12:00:00+02:00`).toLocaleDateString("en-ZA", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", year: "numeric" })}. It is not valid today.`, holderName: name, ticketType: type, ageRestriction: age };
   if (multi === 2 && lastDay === today()) return { outcome: "already_used", message: "Already scanned today.", holderName: name, ticketType: type, ageRestriction: age };
   if (multi === 2) t[6] = today();
   else if (!multi) t[2] = 2;

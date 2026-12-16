@@ -63,7 +63,7 @@ function org_mask(?string $addr): string
 // ============================================================== analytics
 function org_dashboard(string $orgId): array
 {
-    $events = rows("SELECT e.id, e.ref, e.title, e.slug, e.status, e.starts_at, e.capacity,
+    $events = rows("SELECT e.id, e.ref, e.title, e.slug, e.status, e.starts_at, e.ends_at, e.format, e.capacity,
                            COALESCE((SELECT SUM(quantity_sold) FROM ticket_types WHERE event_id = e.id),0) AS sold,
                            e.is_free, (SELECT count(*) FROM ticket_types WHERE event_id = e.id) AS ticket_types,
                            COALESCE((SELECT SUM(subtotal_cents - discount_cents) FROM orders WHERE event_id = e.id AND status IN " . ORG_PAID . " AND test = 0 AND resale_listing_id IS NULL),0) AS revenue_cents,
@@ -192,7 +192,7 @@ function org_event_split(array $event): array
 }
 
 // ============================================================== events
-function org_event_shape(bool $partial = false): array
+function org_event_shape(bool $partial = false, bool $daily = false): array
 {
     $o = $partial ? ['optional' => true] : [];
     return [
@@ -200,7 +200,9 @@ function org_event_shape(bool $partial = false): array
         'category' => R::oneOf(['music', 'festival', 'comedy', 'sport', 'arts', 'food', 'business', 'family', 'nightlife', 'other'], $o),
         'venueName' => R::str(['min' => 2, 'max' => 140] + $o), 'address' => R::str(['optional' => true, 'max' => 240]), 'city' => R::str(['min' => 2, 'max' => 80] + $o),
         'province' => R::oneOf(['Eastern Cape', 'Free State', 'Gauteng', 'KwaZulu-Natal', 'Limpopo', 'Mpumalanga', 'North West', 'Northern Cape', 'Western Cape'], ['optional' => true]),
-        'startsAt' => R::date($o), 'endsAt' => R::date($o), 'doorsOpenAt' => R::date(['optional' => true]), 'capacity' => R::int(['min' => 1, 'max' => 200000] + $o),
+        'startsAt' => R::date($o), 'endsAt' => R::date($o), 'doorsOpenAt' => R::date(['optional' => true]), 'capacity' => R::int(['min' => 1, 'max' => $daily ? 5000000 : 200000] + $o),
+        // A run club or a tour or attraction runs on a calendar (lib/schedule.php).
+        'format' => R::oneOf(EVENT_FORMATS, ['optional' => true]), 'schedule' => R::text(['optional' => true, 'max' => 6000]),
         'salesStartAt' => R::date(['optional' => true]), 'salesEndAt' => R::date(['optional' => true]),
         'presaleQueueEnabled' => org_bool(), 'waitlistEnabled' => org_bool(), 'preregEnabled' => org_bool(),
         'parkRideInfo' => R::text(['optional' => true, 'max' => 1200]),
@@ -282,7 +284,7 @@ const ORG_EVENT_COLS = ['title' => 'title', 'summary' => 'summary', 'description
     'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'presaleQueueEnabled' => 'presale_queue_enabled', 'waitlistEnabled' => 'waitlist_enabled', 'preregEnabled' => 'prereg_enabled', 'parkRideInfo' => 'park_ride_info', 'parkRideUrl' => 'park_ride_url', 'refundPolicy' => 'refund_policy', 'accessibilityInfo' => 'accessibility_info',
     'ageRestriction' => 'age_restriction', 'transfersEnabled' => 'transfers_enabled', 'attendeeNamesRequired' => 'attendee_names_required', 'resaleEnabled' => 'resale_enabled', 'cashlessEnabled' => 'cashless_enabled', 'imageUploadId' => 'image_upload_id', 'isFree' => 'is_free',
     'ageGroups' => 'age_groups', 'lineup' => 'lineup', 'serviceFeePayer' => 'service_fee_payer', 'prohibitedItems' => 'prohibited_items', 'ticketGroups' => 'ticket_groups',
-    'locationMode' => 'location_mode', 'lat' => 'lat', 'lng' => 'lng', 'placeId' => 'place_id', 'locationInfo' => 'location_info', 'secretLocation' => 'secret_location', 'revealAt' => 'reveal_at'];
+    'locationMode' => 'location_mode', 'lat' => 'lat', 'lng' => 'lng', 'placeId' => 'place_id', 'locationInfo' => 'location_info', 'secretLocation' => 'secret_location', 'revealAt' => 'reveal_at', 'format' => 'format', 'schedule' => 'schedule_json'];
 
 function org_assert_upload(string $orgId, ?string $uploadId): void
 {
@@ -326,8 +328,9 @@ function org_release_after(string $eventId, ?string $ttId, array $b): array
 
 function org_event_change_input(array $raw, array $event): array
 {
-    $shape = org_event_shape(true);
+    $shape = org_event_shape(true, in_array($raw['format'] ?? ($event['format'] ?? 'event'), ['run_club', 'attraction'], true));
     if ($unknown = array_diff(array_keys($raw), array_keys($shape))) throw invalid(['changes' => 'One or more event fields are not editable.']);
+    $raw = sched_event_input($raw, $event);
     $input = $raw;
     $cleared = [];
     foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl', 'lat', 'lng', 'placeId', 'revealAt'] as $key) {
@@ -345,12 +348,14 @@ function org_event_change_input(array $raw, array $event): array
     if (($b['locationMode'] ?? ($event['location_mode'] ?? 'venue')) !== 'venue') {
         foreach (['lat', 'lng', 'placeId'] as $k) if (($event[ORG_EVENT_COLS[$k]] ?? null) !== null) { $b[$k] = null; $cleared[] = $k; }
     }
+    if (array_key_exists('schedule', $raw) && $raw['schedule'] === '') $b['schedule'] = '';
     return array_filter($b, fn($v, $k) => $v !== null || $k === 'ageGroups' || in_array($k, $cleared, true), ARRAY_FILTER_USE_BOTH);
 }
 
 function org_event_change_revalidate(array $stored, array $event): array
 {
     $raw = $stored;
+    if (array_key_exists('schedule', $raw) && is_array($raw['schedule'])) $raw['schedule'] = json_encode($raw['schedule']);
     foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl', 'lat', 'lng', 'placeId', 'revealAt'] as $key) if (array_key_exists($key, $raw) && $raw[$key] === null) $raw[$key] = '';
     foreach (['lat', 'lng'] as $key) if (array_key_exists($key, $raw) && (is_float($raw[$key]) || is_int($raw[$key]))) $raw[$key] = (string) $raw[$key];
     if (array_key_exists('ageGroups', $raw)) $raw['ageGroups'] = is_string($raw['ageGroups']) && $raw['ageGroups'] !== '' ? explode(',', $raw['ageGroups']) : [];
@@ -375,6 +380,9 @@ function org_event_change_assert(array $event, array $b, bool $review = false): 
     }));
     // A pin moved more than about 500 m is a different place for the people coming.
     if (isset($b['lat'], $b['lng']) && $event['lat'] !== null && $event['lng'] !== null && maps_km((float) $event['lat'], (float) $event['lng'], (float) $b['lat'], (float) $b['lng']) > 0.5) $material[] = 'lat';
+    // A calendar's first and last dates follow its days; booked sessions are checked instead.
+    if (sched_is_daily($event) || in_array($b['format'] ?? '', ['run_club', 'attraction'], true)) $material = array_values(array_diff($material, ['startsAt', 'endsAt']));
+    sched_change_assert($event, $b, $occupied);
     if (!$review && $occupied > 0 && $material) throw conflict('Tickets have been sold, so date and venue changes must be submitted for admin review. Buyers are notified after approval.', 'material_change', ['fields' => $material]);
     if (isset($b['capacity']) && $b['capacity'] < $occupied) throw conflict("Capacity cannot be below the $occupied tickets already sold or held.", 'capacity_below_sold');
     $starts = $b['startsAt'] ?? $event['starts_at'];
@@ -630,6 +638,7 @@ route('POST', '/api/organiser/apply', function () {
         insert('organiser_members', ['organiser_id' => $o['id'], 'user_id' => $u['id'], 'role' => 'owner', 'created_at' => $now]);
         audit('organiser.applied', ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $o['id'], 'organiserId' => $o['id']]);
         organiser_signup_alert($o['name'], $u['fullName'] ?? $u['full_name'] ?? '', $u['email'] ?? '', $b['contactPhone'] ?? null);
+        send_organiser_guide($u['id']);
         return $o;
     });
     return json_out(['organiser' => ['id' => $org['id'], 'name' => $org['name'], 'status' => $org['status']]], 201);
@@ -856,7 +865,9 @@ route('GET', '/api/organiser/:orgId/events', function ($a) {
 route('POST', '/api/organiser/:orgId/events', function ($a) {
     $u = require_auth();
     ['organiser' => $org] = organiser_access($u, $a['orgId'], ORG_EDIT);
-    $b = check(body(), org_event_shape());
+    $in = sched_event_input(body(), null);
+    $b = check($in, org_event_shape(false, in_array($in['format'] ?? 'event', ['run_club', 'attraction'], true)));
+    if (($b['format'] ?? 'event') === 'event') unset($b['schedule']);
     if (array_key_exists('parkRideInfo', body()) && trim((string) body()['parkRideInfo']) === '') $b['parkRideInfo'] = '';
     if (array_key_exists('parkRideUrl', body()) && trim((string) body()['parkRideUrl']) === '') $b['parkRideUrl'] = '';
     cashless_guard_switch(null, $b);

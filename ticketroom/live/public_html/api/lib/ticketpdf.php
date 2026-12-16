@@ -198,7 +198,9 @@ function ticket_pdf_page(array $t, array $e, array $o, int $i, int $of): string
     $titleSize = 26;
     $title = pdf_wrap((string) $e['title'], $titleSize, $CW - 60, true, 2);
     if (count($title) > 1) { $titleSize = 22; $title = pdf_wrap((string) $e['title'], $titleSize, $CW - 60, true, 2); }
-    $when = sa_time($e['starts_at'], 'D, j M Y') . ', ' . time_str($e['starts_at']);
+    // A run club or attraction ticket shows the session it was booked for.
+    $start = !empty($t['visit_starts_at']) ? $t['visit_starts_at'] : $e['starts_at'];
+    $when = !empty($t['visit_at']) && strlen((string) $t['visit_at']) === 10 ? sched_visit_label((string) $t['visit_at'], $e) : sa_time($start, 'D, j M Y') . ', ' . time_str($start);
     $place = pdf_wrap(ticket_pdf_place($e), 12, $CW - 60, true, 2);
     $rows = [['Ticket', (string) ($t['type_name'] ?? 'Ticket')]];
     if (!empty($t['seat_label'])) $rows[] = ['Seat', (string) $t['seat_label']];

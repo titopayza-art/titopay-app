@@ -385,7 +385,7 @@ function tpl_text(string $name, array $a): array
                 'subject' => ($test ? '[TEST] ' : '') . ($free ? 'Your free ' . ($n === 1 ? 'ticket' : 'tickets') . " for {$e['title']}" : "Your tickets for {$e['title']} ({$o['reference']})"),
                 'body' => $hi . ($test ? "This is a TEST order, paid while TicketRoom payments were in test mode. No real money moved and these tickets will not get you in.\n\n" : '') . ($free ? "You're booked for {$e['title']}. Your " . plural($n, 'free ticket') . " $isAre waiting in your TicketRoom account."
                                        : 'Thanks for your order. Your ' . plural($n, 'ticket') . " for {$e['title']} $isAre ready.")
-                    . "\n\n" . place(maps_holder_event($e)) . "\n" . when_str($e['starts_at']) . "\nOrder {$o['reference']}" . ($free ? '' : ' · ' . format_zar((int) $o['total_cents']))
+                    . "\n\n" . place(maps_holder_event($e)) . "\n" . ($e['visit_label'] ?? when_str($e['starts_at'])) . "\nOrder {$o['reference']}" . ($free ? '' : ' · ' . format_zar((int) $o['total_cents']))
                     . maps_message_lines($e)
                     . (!empty($a['seats']) ? "\n\nYour " . (count($a['seats']) === 1 ? 'seat' : 'seats') . ":\n" . implode("\n", $a['seats']) : '')
                     . (!empty($a['addons']) ? "\n\nExtras: " . implode(', ', $a['addons']) . ". Show any ticket from this order to collect them at the event." : '')
@@ -561,6 +561,19 @@ function tpl_text(string $name, array $a): array
         case 'newsletterUpdate':
             return ['subject' => $a['subject'],
                 'body' => rtrim($a['message']) . "\n\n-- \nYou're getting this because you subscribed to TicketRoom updates on ticketroom.co.za. To stop them, unsubscribe here: {$a['unsubscribeUrl']}\nTicketRoom (Pty) Ltd"];
+        case 'organiserGuide':
+            return ['subject' => 'Your TicketRoom organiser guide',
+                'body' => $hi . "Welcome to TicketRoom. Here is how {$a['organiser']} goes from sign-up to a sold-out event.\n\n"
+                    . "1. We review your organisation, usually within one working day. You can build events while you wait.\n"
+                    . "2. Verify your organisation: add your ID and accept the organiser terms under Verification.\n"
+                    . "3. Create your event: name, poster, venue and dates. For a run club, tour or attraction, set a daily calendar instead of one date.\n"
+                    . "4. Add ticket types: free or paid, how many, and when sales open and close.\n"
+                    . "5. Submit it for approval. Once it is live, changes to the name, date or venue come to us first, so ticket holders are never caught out.\n"
+                    . "6. Share your event link, make a free poster under Poster templates, and email your followers under Marketing.\n"
+                    . "7. Before the day, add your gate staff on the event's Gate staff tab. They scan at $B/scan, even without signal.\n"
+                    . "8. To be paid for paid tickets, add your bank details under Settings. Free events are listed at no cost.\n\n"
+                    . "The full guide, with a link to each step, is in your portal: $B/organisers#/guide\n\n"
+                    . "If you'd like a hand setting up your first event, ask us to call you at $B/contact." . FOOTER];
         case 'organiserApproved':
             return ['subject' => "{$a['organiser']} is approved on TicketRoom",
                 'body' => $hi . "{$a['organiser']} has been approved. You can now send your events to us for review, and email people who asked to hear from you.\n\nGo to the organiser portal: $B/organisers\n\nFor now, free events are listed at no cost. Paid ticket sales are coming soon.\n\nIf you'd like a hand setting up your first event, ask us to call you at $B/contact." . FOOTER];
@@ -821,6 +834,7 @@ function email_catalog(): array
         ['key' => 'unsubscribeLink', 'name' => 'Unsubscribe link', 'audience' => 'Everyone', 'trigger' => 'From the Unsubscribe page', 'sample' => fn() => tpl('unsubscribeLink', ['name' => 'Lerato Mokoena', 'url' => "$B/unsubscribe?t=sample"])],
         ['key' => 'newsletterConfirm', 'name' => 'Confirm updates subscription', 'audience' => 'Subscriber', 'trigger' => 'When someone subscribes to updates on the website', 'sample' => fn() => tpl('newsletterConfirm', ['url' => "$B/subscribe?t=sample"])],
         ['key' => 'newsletterUpdate', 'name' => 'TicketRoom update', 'audience' => 'Subscriber', 'trigger' => 'Sent from Admin portal → Subscribers', 'sample' => fn() => tpl('newsletterUpdate', ['subject' => 'New this month on TicketRoom', 'message' => "Hi there,\n\nThree big free events have just been listed in Soweto and Pretoria, and the Derby Day tickets open on Friday.\n\nSee what's on: $B/", 'unsubscribeUrl' => "$B/unsubscribe?t=sample"])],
+        ['key' => 'organiserGuide', 'name' => 'Organiser guide', 'audience' => 'Organiser', 'trigger' => 'Once per person, when a new organiser has a confirmed email and an organisation', 'sample' => fn() => tpl('organiserGuide', ['name' => 'Naledi Dlamini', 'organiser' => 'Soweto Community Arts'])],
         ['key' => 'organiserApproved', 'name' => 'Organiser approved', 'audience' => 'Organiser', 'trigger' => 'When admin approves an organiser', 'sample' => fn() => tpl('organiserApproved', ['name' => 'Naledi Dlamini', 'organiser' => 'Soweto Community Arts'])],
         ['key' => 'wrapped', 'name' => 'Year in review', 'audience' => 'Customer', 'trigger' => 'At year end, once Year in review is on and emails are started (customers who agreed to TicketRoom emails)', 'sample' => fn() => tpl('wrapped', ['name' => 'Lerato Mokoena', 'stats' => wrapped_sample(2026), 'themeName' => 'Golden Hour', 'url' => "$B/account#/wrapped"])],
         ['key' => 'organiserDetailsReviewed', 'name' => 'Organiser details change reviewed', 'audience' => 'Organiser', 'trigger' => 'When staff approve or reject a change to an organiser\'s name, contact details, about text or logo', 'sample' => fn() => tpl('organiserDetailsReviewed', ['organiser' => 'Soweto Community Arts', 'approved' => true, 'note' => '', 'fields' => ['Name', 'Contact email']])],
@@ -875,6 +889,16 @@ function email_catalog(): array
 }
 
 // ============================================================== automated emails
+// The organiser guide, sent once per person: when a new organiser has both a
+// confirmed email and an organisation (so it never goes to an unconfirmed address).
+function send_organiser_guide(string $userId): bool
+{
+    $u = row("SELECT id, email, full_name, email_verified_at, account_type FROM users WHERE id = ? AND status = 'active' AND guest = 0", [$userId]);
+    if (!$u || empty($u['email_verified_at']) || ($u['account_type'] ?? '') !== 'organiser') return false;
+    $org = val("SELECT o.name FROM organiser_members m JOIN organisers o ON o.id = m.organiser_id WHERE m.user_id = ? AND m.role = 'owner' ORDER BY m.created_at LIMIT 1", [$userId]);
+    if ($org === null || $org === false) return false;
+    return notify_once("orgguide:{$u['id']}", ['to' => $u['email'], 'userId' => $u['id']] + tpl('organiserGuide', ['name' => $u['full_name'], 'organiser' => $org]));
+}
 function notify_once(string $key, array $msg): bool
 {
     return tx(function () use ($key, $msg) {
@@ -891,15 +915,16 @@ function send_reminders(): int
     if ($s['reminderDayBefore']) $windows[] = ['day', false, 4 * 3600, 24 * 3600];
     if ($s['reminderSoon']) $windows[] = ['soon', true, 0, 3 * 3600];
     foreach ($windows as [$kind, $soon, $from, $to]) {
-        $list = rows("SELECT e.id, e.title, e.starts_at, e.venue_name, e.address, e.city, e.age_restriction, e.transfers_enabled,
+        // A run club or attraction booking is reminded about its own session.
+        $list = rows("SELECT e.id, e.title, MIN(COALESCE(t.visit_starts_at, e.starts_at)) AS starts_at, t.visit_at AS visit, e.venue_name, e.address, e.city, e.age_restriction, e.transfers_enabled,
                              e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.secret_location, e.reveal_at,
                              u.id AS user_id, u.email, u.full_name, count(*) AS tickets
                         FROM tickets t JOIN events e ON e.id = t.event_id JOIN users u ON u.id = t.owner_user_id
-                       WHERE t.status = 'valid' AND e.status = 'published' AND u.status = 'active' AND e.starts_at > ? AND e.starts_at <= ?
-                         AND NOT EXISTS (SELECT 1 FROM notification_log n WHERE n.key = 'reminder:' || ? || ':' || e.id || ':' || u.id)
-                       GROUP BY e.id, u.id LIMIT 300", [iso_in($from), iso_in($to), $kind]);
+                       WHERE t.status = 'valid' AND e.status = 'published' AND u.status = 'active' AND COALESCE(t.visit_starts_at, e.starts_at) > ? AND COALESCE(t.visit_starts_at, e.starts_at) <= ?
+                         AND NOT EXISTS (SELECT 1 FROM notification_log n WHERE n.key = 'reminder:' || ? || ':' || e.id || ':' || u.id || COALESCE(':' || t.visit_at, ''))
+                       GROUP BY e.id, u.id, t.visit_at LIMIT 300", [iso_in($from), iso_in($to), $kind]);
         foreach ($list as $x) {
-            if (notify_once("reminder:$kind:{$x['id']}:{$x['user_id']}", ['to' => $x['email'], 'userId' => $x['user_id']] + tpl('eventReminder', ['name' => $x['full_name'], 'event' => $x, 'ticketCount' => (int) $x['tickets'], 'soon' => $soon]))) $sent++;
+            if (notify_once("reminder:$kind:{$x['id']}:{$x['user_id']}" . ($x['visit'] ? ":{$x['visit']}" : ''), ['to' => $x['email'], 'userId' => $x['user_id']] + tpl('eventReminder', ['name' => $x['full_name'], 'event' => $x, 'ticketCount' => (int) $x['tickets'], 'soon' => $soon]))) $sent++;
         }
     }
     return $sent;

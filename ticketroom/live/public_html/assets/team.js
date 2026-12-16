@@ -71,7 +71,7 @@ export async function teamSection(el, { base, list, canEdit, viewer = "organiser
 // ---------------------------------------------------------------- activity
 const KINDS = [["", "Everything"], ["scan", "Ticket scans"], ["wristband", "Wristbands"], ["topup", "Top-ups"], ["cashout", "Cash-outs"], ["box_office", "Box office"]];
 const ACTIONS = {
-  admitted: "Admitted", already_used: "Already scanned", invalid: "Not valid", replaced: "Replaced code", refund_pending: "Refund in progress", wrong_event: "Wrong event",
+  admitted: "Admitted", already_used: "Already scanned", invalid: "Not valid", replaced: "Replaced code", refund_pending: "Refund in progress", wrong_event: "Wrong event", wrong_day: "Wrong day",
   event_not_live: "Event not open", test_ticket: "Test ticket", resold: "Resold ticket", listed: "Up for resale", revoked: "Cancelled ticket", refunded: "Refunded ticket",
   linked: "Wristband linked", blocked: "Wristband blocked", unblocked: "Wristband unblocked", cancelled: "Wristband cancelled",
   topup: "Top-up", topup_undone: "Undid a top-up", topup_reversed: "Reversed a top-up", cashout_paid: "Cash-out paid",
