@@ -1,10 +1,12 @@
 // Free poster templates for organisers (organiser portal, Poster templates).
 // Drawn in the browser on a canvas from the event's own details. Nothing
 // leaves the browser until the organiser downloads a file or sets it as the
-// event poster. Six designs, six colour sets, five sizes, an optional photo
+// event poster. Thirteen designs, nine colour sets, five sizes, an optional photo
 // and the event's QR code. The helpers come from organiser.js (one copy of
 // core.js).
 const TZ = "Africa/Johannesburg";
+import { storyKit, STORY } from "./storyvideo.js?build=2026-10-22-phases";
+
 export const POSTER_FORMATS = [
   { key: "print", name: "Print poster", size: "A4 and A3", w: 2480, h: 3508, hint: "300 dpi. Prints sharp at A4 and at A3." },
   { key: "event", name: "Event page", size: "1600 × 900", w: 1600, h: 900, hint: "The picture on your event page and event cards." },
@@ -19,6 +21,9 @@ export const PALETTES = [
   { key: "plum", name: "Plum", bg: "#2B1239", deep: "#170820", ink: "#FFF8EE", soft: "#E3D0EC", accent: "#F5C85C", onAccent: "#2B1239" },
   { key: "ocean", name: "Ocean", bg: "#06343F", deep: "#021C23", ink: "#FFFFFF", soft: "#C8E7EA", accent: "#41D3CB", onAccent: "#06343F" },
   { key: "paper", name: "Paper", bg: "#F5EFE3", deep: "#E6DCC7", ink: "#1C1B19", soft: "#4F4A41", accent: "#C93F24", onAccent: "#FFFFFF", light: true },
+  { key: "jacaranda", name: "Jacaranda", bg: "#2E2260", deep: "#1A133D", ink: "#FFFFFF", soft: "#D9D0F5", accent: "#B79CFF", onAccent: "#1A133D" },
+  { key: "sunrise", name: "Sunrise", bg: "#FFF3E3", deep: "#F6DEC2", ink: "#2A160C", soft: "#5A4033", accent: "#E4572E", onAccent: "#FFFFFF", light: true },
+  { key: "mono", name: "Black ink", bg: "#FFFFFF", deep: "#E9E9E9", ink: "#111111", soft: "#3D3D3D", accent: "#111111", onAccent: "#FFFFFF", light: true },
 ];
 const TAGS = ["Tickets on sale", "Just announced", "Selling fast", "Last tickets", "This weekend", "Tonight", "Free entry"];
 
@@ -99,12 +104,33 @@ function qrTile(g, qr, x, y, s, p, label) {
 
 // ---------------------------------------------------------------- the event in words
 const fmt = (iso, o) => new Intl.DateTimeFormat("en-ZA", { timeZone: TZ, ...o }).format(new Date(iso));
-function whenOf(e) {
+const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const andList = (a) => (a.length < 2 ? a[0] || "" : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+// A run club, tour or attraction: the days and times of its daily calendar.
+export function dailyOf(e) {
+  let c = null;
+  try { c = e && e.format && e.format !== "event" && e.schedule_json ? JSON.parse(e.schedule_json) : null; } catch { c = null; }
+  if (!c || !Array.isArray(c.days) || !c.days.length) return null;
+  const days = [...new Set(c.days.map(Number))].filter((n) => n >= 1 && n <= 7).sort((a, b) => a - b);
+  const key = days.join("");
+  const short = key === "1234567" ? "Every day" : key === "12345" ? "Weekdays" : key === "67" ? "Weekends" : andList(days.map((n) => WD[n - 1]));
+  const times = Array.isArray(c.times) ? c.times.filter((t) => /^\d{2}:\d{2}$/.test(t)) : [];
+  return { days, times, short, hours: c.opens && c.closes ? `${c.opens} to ${c.closes}` : "", until: c.until || "" };
+}
+export function whenOf(e) {
   const s = e.starts_at, f = e.ends_at || e.starts_at;
+  const num = (o) => Number(fmt(s, o));
+  const parts = { y: num({ year: "numeric" }), m: num({ month: "numeric" }), n: num({ day: "numeric" }) };
+  const daily = dailyOf(e);
+  if (daily) {
+    return { day: fmt(s, { day: "numeric" }), mon: fmt(s, { month: "short" }).replace(".", "").toUpperCase(), weekday: fmt(s, { weekday: "long" }), parts, monthYear: fmt(s, { month: "long", year: "numeric" }),
+      date: daily.until ? `${daily.short} until ${fmt(`${daily.until}T12:00:00Z`, { day: "numeric", month: "long" })}` : daily.short,
+      time: daily.times.length ? `Sessions at ${andList(daily.times)}` : daily.hours ? `Open ${daily.hours}` : "Any time on the day" };
+  }
   const sameDay = fmt(s, { day: "numeric", month: "numeric", year: "numeric" }) === fmt(f, { day: "numeric", month: "numeric", year: "numeric" });
   const time = (iso) => fmt(iso, { hour: "2-digit", minute: "2-digit", hour12: false });
   return {
-    day: fmt(s, { day: "numeric" }), mon: fmt(s, { month: "short" }).replace(".", "").toUpperCase(), weekday: fmt(s, { weekday: "long" }),
+    day: fmt(s, { day: "numeric" }), mon: fmt(s, { month: "short" }).replace(".", "").toUpperCase(), weekday: fmt(s, { weekday: "long" }), parts, monthYear: fmt(s, { month: "long", year: "numeric" }),
     date: sameDay ? fmt(s, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : `${fmt(s, { day: "numeric", month: "long" })} to ${fmt(f, { day: "numeric", month: "long", year: "numeric" })}`,
     time: sameDay ? `${time(s)} to ${time(f)}` : `From ${time(s)}`,
   };
@@ -312,21 +338,374 @@ function stub(g, d, p, x, y, w, h, u) {
 }
 function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
+// ---------------------------------------------------------------- seven more designs
+// The details (date, time, place, price, QR code, link) under a design's own artwork.
+const details = (g, d, p, box, o = {}) => textBlock(g, { ...d, title: "", tag: "" }, p, box, o);
+const artH = (W, H) => H * (H / W >= 1.6 ? 0.44 : H / W >= 1.35 ? 0.38 : H / W >= 1.15 ? 0.3 : 0.24);
+// Same marks every time a design is drawn (preview, thumbnail and file match).
+function seeded(n) { let s = n >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+// Centred lines, returning the height used.
+function centred(g, t, x, y, color, weight, spacing = 0) { g.font = font(weight, t.size); track(g, spacing * t.size); g.textAlign = "center"; const h = lines(g, t, x, y, color); track(g, 0); g.textAlign = "left"; return h; }
+// A photo as a screen of dots in the accent colour (light parts on dark colours, dark parts on light ones).
+function halftone(g, img, x, y, w, h, p, cell) {
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  g.fillStyle = p.deep; g.fillRect(x, y, w, h);
+  const cols = Math.ceil(w / cell) + 1, rows = Math.ceil(h / cell) + 1;
+  let px = null;
+  if (img) { const c = document.createElement("canvas"); c.width = cols; c.height = rows; const cg = c.getContext("2d", { willReadFrequently: true }); cover(cg, img, 0, 0, cols, rows); try { px = cg.getImageData(0, 0, cols, rows).data; } catch { px = null; } }
+  g.fillStyle = p.accent;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    let v;
+    if (px) { const k = (j * cols + i) * 4, lum = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) / 255; v = p.light ? 1 - lum : lum; }
+    else v = Math.max(0, 1 - Math.hypot(i / cols - 0.82, (j / rows - 0.2) * (h / w)) * 1.5);
+    const r = cell * 0.56 * Math.sqrt(v);
+    if (r > cell * 0.05) { g.beginPath(); g.arc(x + (i + (j % 2 ? 0 : 0.5)) * cell, y + (j + 0.5) * cell, r, 0, Math.PI * 2); g.fill(); }
+  }
+  g.restore();
+}
+// The date's year, month and day (today if the data has none).
+const partsOf = (d) => d.when.parts || (() => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth() + 1, n: t.getDate() }; })();
+const monthOf = (d) => d.when.monthYear || new Date(Date.UTC(partsOf(d).y, partsOf(d).m - 1, 15)).toLocaleDateString("en-ZA", { month: "long", year: "numeric" });
+function monthGrid(g, d, p, x, y, w, h, u) {
+  const { y: yr, m, n } = partsOf(d);
+  const first = (new Date(Date.UTC(yr, m - 1, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(yr, m, 0)).getUTCDate();
+  const weeks = Math.ceil((first + days) / 7), cw = w / 7, head = Math.min(u * 7, h * 0.16), ch = Math.min(cw * 0.78, (h - head * 1.6) / (weeks + 0.4));
+  g.textAlign = "left"; g.font = font(900, head * 0.62); track(g, head * 0.04); g.fillStyle = p.ink; g.fillText(monthOf(d).toUpperCase(), x, y + head * 0.62); track(g, 0);
+  const gy = y + head * 1.5;
+  g.textAlign = "center"; g.font = font(800, Math.min(cw * 0.26, ch * 0.34)); g.fillStyle = p.soft;
+  "MTWTFSS".split("").forEach((c, i) => g.fillText(c, x + cw * (i + 0.5), gy));
+  for (let k = 0; k < days; k++) {
+    const i = (first + k) % 7, row = Math.floor((first + k) / 7), cx = x + cw * (i + 0.5), cy = gy + ch * (row + 0.95);
+    const on = k + 1 === n;
+    if (on) { g.fillStyle = p.accent; g.beginPath(); g.arc(cx, cy - ch * 0.12, Math.min(cw, ch) * 0.46, 0, Math.PI * 2); g.fill(); }
+    g.font = font(on ? 900 : 500, Math.min(cw * 0.3, ch * 0.4)); g.fillStyle = on ? p.onAccent : hexA(p.ink, 0.72); g.fillText(String(k + 1), cx, cy);
+  }
+  g.textAlign = "left";
+  return head * 1.5 + ch * (weeks + 0.4);
+}
+// The week of a one-off date: seven tiles with the day ringed (for square posters, where a month is too small to read).
+function weekOf(g, d, p, x, y, w, h, u) {
+  const { y: yr, m, n } = partsOf(d), day = Date.UTC(yr, m - 1, n), dow = (new Date(day).getUTCDay() + 6) % 7;
+  const gap = Math.max(u * 0.8, w * 0.012), s = Math.min((w - gap * 6) / 7, h - u * 6), head = u * 3;
+  g.textAlign = "left"; g.font = font(900, head); track(g, head * 0.06); g.fillStyle = p.ink; g.fillText(monthOf(d).toUpperCase(), x, y + head); track(g, 0);
+  const ty = y + head + u * 2.4;
+  ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].forEach((label, i) => {
+    const tx = x + i * (s + gap), on = i === dow, date = new Date(day + (i - dow) * 864e5).getUTCDate();
+    if (on) { g.fillStyle = p.accent; rr(g, tx, ty, s, s, s * 0.16); g.fill(); }
+    else { g.strokeStyle = hexA(p.soft, 0.45); g.lineWidth = Math.max(2, s * 0.03); rr(g, tx + g.lineWidth / 2, ty + g.lineWidth / 2, s - g.lineWidth, s - g.lineWidth, s * 0.16); g.stroke(); }
+    g.textAlign = "center"; g.fillStyle = on ? p.onAccent : hexA(p.soft, 0.75);
+    g.font = font(800, s * 0.17); g.fillText(label, tx + s / 2, ty + s * 0.3);
+    g.font = font(900, s * 0.4); g.fillStyle = on ? p.onAccent : p.ink; g.fillText(String(date), tx + s / 2, ty + s * 0.78);
+  });
+  g.textAlign = "left";
+  return head + u * 2.4 + s;
+}
+function weekStrip(g, d, p, x, y, w, h, u) {
+  const gap = Math.max(u * 0.8, w * 0.012), s = Math.min((w - gap * 6) / 7, h * 0.5);
+  const on = new Set(d.daily.days);
+  ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].forEach((label, i) => {
+    const tx = x + i * (s + gap), active = on.has(i + 1);
+    if (active) { g.fillStyle = p.accent; rr(g, tx, y, s, s, s * 0.16); g.fill(); }
+    else { g.strokeStyle = hexA(p.soft, 0.45); g.lineWidth = Math.max(2, s * 0.03); rr(g, tx + g.lineWidth / 2, y + g.lineWidth / 2, s - g.lineWidth, s - g.lineWidth, s * 0.16); g.stroke(); }
+    g.textAlign = "center"; g.font = font(900, s * 0.27); track(g, s * 0.01); g.fillStyle = active ? p.onAccent : hexA(p.soft, 0.7); g.fillText(label, tx + s / 2, y + s * 0.6); track(g, 0);
+  });
+  g.textAlign = "left";
+  let used = s + u * 3;
+  const times = d.daily.times.length ? d.daily.times.slice(0, 6) : (d.daily.hours ? [d.daily.hours] : []);
+  if (times.length) {
+    let tx = x; const size = Math.min(u * 3.2, s * 0.24);
+    g.font = font(800, size); g.fillStyle = p.soft; g.fillText(d.daily.times.length ? "SESSIONS" : "OPEN", x, y + used + size); used += size * 1.9;
+    for (const t of times) { const pw = pill(g, t, tx, y + used, size, hexA(p.accent, 0.18), p.ink).w; tx += pw + size * 0.6; if (tx > x + w - size * 6) break; }
+    g.textAlign = "left"; used += size * 2.4;
+  }
+  return used;
+}
+function route(g, p, x, y, w, h, u, kind) {
+  // Map lines first, then the route over them.
+  const rnd = seeded(7), ox = x + w * 0.72, oy = y + h * 0.3;
+  g.strokeStyle = hexA(p.soft, p.light ? 0.28 : 0.14); g.lineWidth = Math.max(1.5, u * 0.22);
+  for (let k = 1; k <= 11; k++) {
+    const base = Math.max(w, h) * 0.07 * k, a = rnd() * 6, b = rnd() * 6;
+    g.beginPath();
+    for (let t = 0; t <= 64; t++) { const th = (t / 64) * Math.PI * 2, r = base * (1 + 0.09 * Math.sin(3 * th + a) + 0.05 * Math.sin(5 * th + b)); const px = ox + r * Math.cos(th), py = oy + r * 0.72 * Math.sin(th); t ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.closePath(); g.stroke();
+  }
+  const sx = x + w * 0.1, sy = y + h * 0.86, ex = x + w * 0.86, ey = y + h * 0.16;
+  g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = p.accent; g.lineWidth = u * 1.5; g.setLineDash([u * 0.1, u * 2.8]);
+  g.beginPath(); g.moveTo(sx, sy);
+  g.bezierCurveTo(x + w * 0.62, y + h * 1.02, x + w * 0.02, y + h * 0.42, x + w * 0.46, y + h * 0.4);
+  g.bezierCurveTo(x + w * 0.86, y + h * 0.38, x + w * 0.5, y + h * 0.05, ex, ey);
+  g.stroke(); g.setLineDash([]); g.lineCap = "butt";
+  g.fillStyle = p.ink; g.beginPath(); g.arc(sx, sy, u * 2.2, 0, Math.PI * 2); g.fill();
+  g.fillStyle = p.bg; g.beginPath(); g.arc(sx, sy, u * 0.9, 0, Math.PI * 2); g.fill();
+  if (kind === "run_club") {
+    // A chequered finish flag.
+    const f = u * 1.6; g.fillStyle = p.ink; g.fillRect(ex - u * 0.25, ey - f * 3.2, u * 0.5, f * 3.6);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? p.bg : p.ink; g.fillRect(ex + u * 0.25 + i * f, ey - f * 3.2 + j * f, f, f); }
+    g.strokeStyle = p.ink; g.lineWidth = u * 0.2; g.strokeRect(ex + u * 0.25, ey - f * 3.2, f * 3, f * 2);
+    g.font = font(800, u * 2.4); track(g, u * 0.2); g.fillStyle = p.ink; g.textAlign = "left";
+    g.fillText("START", sx + u * 3.6, sy + u * 0.9); g.textAlign = "right"; g.fillText("FINISH", ex - u * 1.4, ey + u * 3.6); g.textAlign = "left"; track(g, 0);
+  } else {
+    // A map pin at the end.
+    const r = u * 2.6; g.fillStyle = p.accent; g.beginPath(); g.arc(ex, ey - r * 1.6, r, Math.PI, 0); g.lineTo(ex, ey); g.closePath(); g.fill();
+    g.fillStyle = p.bg; g.beginPath(); g.arc(ex, ey - r * 1.6, r * 0.42, 0, Math.PI * 2); g.fill();
+  }
+}
+
+const MORE = [
+  { key: "letters", name: "Big letters", note: "Your event name in giant letters, edge to edge", draw(g, W, H, d, p) {
+    const { u, land, pad } = layout(W, H);
+    g.fillStyle = p.bg; g.fillRect(0, 0, W, H);
+    const colW = land ? W * 0.56 - pad * 1.4 : W - pad * 2;
+    let rows = d.title.toUpperCase().split(/\s+/).filter(Boolean);
+    // At most five lines: the two shortest neighbours share a line until it fits.
+    while (rows.length > 5) { let at = 0, best = Infinity; for (let i = 0; i < rows.length - 1; i++) { const n = rows[i].length + rows[i + 1].length; if (n < best) { best = n; at = i; } } rows.splice(at, 2, `${rows[at]} ${rows[at + 1]}`); }
+    g.font = font(900, 100); track(g, -2);
+    let sizes = rows.map((r) => Math.min((colW / Math.max(1, g.measureText(r).width)) * 100, H * 0.3));
+    track(g, 0);
+    let y = pad;
+    if (d.tag) { y += pill(g, d.tag, pad, y, u * 2.6, p.accent, p.onAccent).h + u * 3; g.textAlign = "left"; }
+    const room = land ? H - y - pad : H * (d.qr || d.photo ? 0.55 : 0.6) - y;
+    const total = sizes.reduce((a, s) => a + s * 0.86, 0);
+    if (total > room) sizes = sizes.map((s) => (s * room) / total);
+    g.textAlign = "left";
+    rows.forEach((r, i) => { const s = sizes[i]; g.font = font(900, s); track(g, -0.02 * s); y += s * 0.86; g.fillStyle = i % 2 ? p.accent : p.ink; g.fillText(r, pad - s * 0.035, y); });
+    track(g, 0);
+    g.fillStyle = p.accent;
+    if (land) { g.fillRect(W * 0.56, pad, u * 0.6, H - pad * 2); details(g, { ...d, extra: "" }, p, { x: W * 0.56 + pad * 0.7, y: pad, w: W * 0.44 - pad * 1.7, h: H - pad * 2, u }, { qrMax: u * 20 }); }
+    else { g.fillRect(pad, y + u * 3, u * 16, u * 1.1); details(g, d, p, { x: pad, y: y + u * 7, w: W - pad * 2, h: H - y - u * 7 - pad, u }, { qrMax: u * 22 }); }
+  } },
+  { key: "bill", name: "Gig bill", note: "An old-school printed bill, stacked and centred", draw(g, W, H, d, p) {
+    const { u, land } = layout(W, H);
+    g.fillStyle = p.bg; g.fillRect(0, 0, W, H);
+    g.strokeStyle = p.ink; g.lineWidth = u * 0.9; g.strokeRect(u * 3, u * 3, W - u * 6, H - u * 6);
+    g.lineWidth = u * 0.3; g.strokeRect(u * 4.8, u * 4.8, W - u * 9.6, H - u * 9.6);
+    const side = u * (land ? 10 : 9), w = W - side * 2, cx = W / 2;
+    const rule = (yy) => { g.fillStyle = p.ink; g.fillRect(cx - w * 0.36, yy, w * 0.72, u * 0.35); g.beginPath(); g.moveTo(cx, yy - u * 1.1); g.lineTo(cx + u * 1.3, yy + u * 0.18); g.lineTo(cx, yy + u * 1.45); g.lineTo(cx - u * 1.3, yy + u * 0.18); g.closePath(); g.fillStyle = p.accent; g.fill(); return u * 1.6; };
+    const fitC = (text, weight, size, maxLines = 1, spacing = 0.02) => fit(g, text, { weight, size, min: size * 0.4, maxW: w, maxLines, spacing });
+    // The bottom, upwards: link, QR code, price, place, time, the date band.
+    let yb = H - u * 9;
+    if (d.link) { const t = fitC(d.link, 500, u * 2.4); yb -= t.size * 1.2; centred(g, t, cx, yb - t.size * 0.2, p.soft, 500); yb -= u * 1.8; }
+    if (d.qr) { const s = Math.min(u * (land ? 15 : 17), H * 0.16); yb -= s; qrTile(g, d.qrImg, cx - s / 2, yb, s, p, ""); yb -= u * 2.6; }
+    if (d.price) { const t = fitC(d.price.toUpperCase(), 900, u * 3.4, 1, 0.06); yb -= t.size * 1.2; centred(g, t, cx, yb - t.size * 0.15, p.accent, 900, 0.06); yb -= u * 2; }
+    const small = [d.place, d.when.time].filter(Boolean).map((s) => fitC(s, 500, u * 3.2, 2));
+    for (const t of small) { yb -= t.lines.length * t.lh; centred(g, t, cx, yb - t.size * 0.12, p.soft, 500); yb -= u * 1.2; }
+    const dt = fitC(d.when.date.toUpperCase(), 900, u * 3.8, 1, 0.04), bandH = dt.size * 2.1;
+    yb -= bandH; g.fillStyle = p.ink; g.fillRect(side - u * 1.5, yb, w + u * 3, bandH);
+    centred(g, dt, cx, yb + (bandH - dt.size) / 2 - dt.size * 0.12, p.bg, 900, 0.04);
+    yb -= u * 3;
+    // The top, downwards: who presents it, a rule, the title, the extra line.
+    let yt = u * (land ? 8 : 10);
+    if (d.organiser) { const t = fitC(`${d.organiser} presents`.toUpperCase(), 800, u * 2.8, 1, 0.16); yt += centred(g, t, cx, yt, p.soft, 800, 0.16) + u * 2.2; }
+    if (d.tag) { const t = fitC(d.tag.toUpperCase(), 900, u * 2.4, 1, 0.2); yt += centred(g, t, cx, yt, p.accent, 900, 0.2) + u * 2; }
+    yt += rule(yt + u * 1) + u * 3;
+    const ex = d.extra ? fitC(d.extra, 500, u * 3.4, 2) : null;
+    const exH = ex ? ex.lines.length * ex.lh + u * 2.4 : 0;
+    const room = yb - yt - exH - u * 3.2;
+    let t = null;
+    for (let s = u * (land ? 15 : 17); s >= u * 4 && !t; s *= 0.94) { const f = fit(g, d.title.toUpperCase(), { weight: 900, size: s, min: s, maxW: w, maxLines: 3, spacing: -0.01 }); if (!f.lines.some((l) => l.endsWith("...")) && f.lines.length * f.lh <= room) t = f; }
+    t ||= fitC(d.title.toUpperCase(), 900, u * 4, 3, -0.01);
+    yt += Math.max(0, (room - t.lines.length * t.lh) / 2);
+    yt += centred(g, t, cx, yt, p.ink, 900, -0.01);
+    if (ex) { yt += u * 2.4; centred(g, ex, cx, yt, p.soft, 500); yt += ex.lines.length * ex.lh; }
+    rule(Math.min(yt + u * 3, yb - u * 1.5));
+  } },
+  { key: "swiss", name: "Swiss grid", note: "A strict grid with a giant date, for design-led events", draw(g, W, H, d, p) {
+    const { u, land, pad } = layout(W, H);
+    g.fillStyle = p.bg; g.fillRect(0, 0, W, H);
+    const cols = land ? 8 : 6, cw = (W - pad * 2) / cols;
+    g.strokeStyle = hexA(p.soft, p.light ? 0.22 : 0.12); g.lineWidth = Math.max(1, u * 0.12);
+    for (let i = 0; i <= cols; i++) { g.beginPath(); g.moveTo(pad + i * cw, 0); g.lineTo(pad + i * cw, H); g.stroke(); }
+    const LW = land ? cw * 5 : W - pad * 2, sideW = land ? cw * 1.5 : cw * 1.9;
+    const bigText = d.daily ? (d.daily.times[0] || "Daily") : d.when.day;
+    g.font = font(900, 100); track(g, -4);
+    const big = Math.min((land ? H * 0.4 : H * (H / W < 1.15 ? 0.22 : 0.2)) / 0.74, ((LW - sideW - u * 3) / g.measureText(bigText).width) * 100);
+    g.font = font(900, big); track(g, -0.04 * big); g.fillStyle = p.accent; g.textAlign = "left";
+    g.fillText(bigText, pad - big * 0.04, pad + big * 0.74); const bw = g.measureText(bigText).width; track(g, 0);
+    const sx = pad + bw + u * 3, sw = LW - bw - u * 3;
+    const s1 = fit(g, d.daily ? d.daily.short : d.when.mon, { weight: 900, size: Math.min(big * 0.22, u * 7), min: u * 2.2, maxW: sw, maxLines: 3 });
+    const s2 = fit(g, (d.daily ? (d.daily.times.length > 1 ? `Also ${d.daily.times.slice(1, 4).join(", ")}` : d.daily.hours || "Sessions") : d.when.weekday).toUpperCase(), { weight: 800, size: Math.min(big * 0.1, u * 3), min: u * 1.6, maxW: sw, maxLines: 2, spacing: 0.1 });
+    let sy = pad + big * 0.74 - (s1.lines.length * s1.lh + s2.lines.length * s2.lh + u * 0.8);
+    g.font = font(900, s1.size); sy += lines(g, s1, sx, sy, p.ink);
+    g.font = font(800, s2.size); track(g, 0.1 * s2.size); lines(g, s2, sx, sy + u * 0.8, p.soft); track(g, 0);
+    let y = pad + big * 0.74 + u * 4;
+    g.fillStyle = p.ink; g.fillRect(pad, y, LW, u * 0.9); y += u * 4;
+    const cells = [["When", `${d.when.date}. ${d.when.time}`], ["Where", d.place || "Venue to be announced"], ["Tickets", [d.price, d.link.replace(/\//g, "/ ")].filter(Boolean).join(". ")]].filter(([, v]) => v);
+    const lab = u * 2.2;
+    let titleBottom;
+    if (land) {
+      // Right-hand column: the details stacked, the QR code at the foot.
+      const rx = pad + cw * 5.5, rw = W - pad - rx, qrS = d.qr ? Math.min(rw * 0.62, u * 18) : 0;
+      let ry = pad;
+      for (const [l, v] of cells) {
+        const t = fit(g, v, { weight: 500, size: u * 2.7, min: u * 2, maxW: rw, maxLines: 3 });
+        if (ry + lab * 1.6 + t.lines.length * t.lh > H - pad - (qrS ? qrS + u * 3 : 0)) break;
+        g.fillStyle = p.ink; g.fillRect(rx, ry, rw, u * 0.3);
+        g.font = font(800, lab); track(g, lab * 0.12); g.fillStyle = p.accent; g.fillText(l.toUpperCase(), rx, ry + lab * 1.9); track(g, 0);
+        g.font = font(500, t.size); ry += lab * 2.5 + lines(g, t, rx, ry + lab * 2.5, p.ink) + u * 2.4;
+      }
+      if (qrS) qrTile(g, d.qrImg, rx, H - pad - qrS, qrS, p, "");
+      titleBottom = H - pad;
+    } else {
+      const qrS = d.qr ? Math.min(cw * 1.6, u * 20) : 0;
+      const colsW = W - pad * 2 - (qrS ? qrS + u * 4 : 0), c3 = (colsW - u * 4) / 3, val = u * 2.9;
+      const fitted = cells.map(([l, v]) => [l, fit(g, v, { weight: 500, size: val, min: val * 0.7, maxW: c3, maxLines: 4 })]);
+      const colH = lab * 2 + Math.max(...fitted.map(([, t]) => t.lines.length * t.lh));
+      const by = H - pad - Math.max(colH, qrS);
+      g.fillStyle = p.ink; g.fillRect(pad, by - u * 2.4, W - pad * 2, u * 0.3);
+      fitted.forEach(([l, t], i) => { const cx = pad + i * (c3 + u * 2); g.font = font(800, lab); track(g, lab * 0.12); g.fillStyle = p.accent; g.fillText(l.toUpperCase(), cx, by + lab); track(g, 0); g.font = font(500, t.size); lines(g, t, cx, by + lab * 1.6, p.ink); });
+      if (qrS) qrTile(g, d.qrImg, W - pad - qrS, by, qrS, p, "");
+      titleBottom = by - u * 6;
+    }
+    // The title fills the space left under the rule.
+    let tag = 0;
+    if (d.tag) { tag = pill(g, d.tag, pad, y, u * 2.4, p.ink, p.bg).h + u * 2.6; g.textAlign = "left"; }
+    const room = titleBottom - y - tag;
+    const t = fit(g, d.title, { weight: 800, size: Math.min(u * (land ? 9 : 13), room / 2.3), min: u * 3.2, maxW: LW, maxLines: 4, spacing: -0.03 });
+    g.font = font(800, t.size); track(g, -0.03 * t.size); const ty = y + tag + lines(g, t, pad, y + tag, p.ink); track(g, 0);
+    if (d.extra) { const e = fit(g, d.extra, { weight: 500, size: u * 3, min: u * 2.2, maxW: LW, maxLines: 2 }); if (ty + u * 2 + e.lines.length * e.lh < titleBottom) { g.font = font(500, e.size); lines(g, e, pad, ty + u * 2, p.soft); } }
+  } },
+  { key: "halftone", name: "Halftone", note: "Your photo as a print-shop dot screen", draw(g, W, H, d, p) {
+    const { u, land, pad } = layout(W, H);
+    g.fillStyle = p.bg; g.fillRect(0, 0, W, H);
+    const cell = Math.max(6, u * 1.7);
+    if (land) { halftone(g, d.photo, W * 0.5, 0, W * 0.5, H, p, cell); textBlock(g, d, p, { x: pad, y: pad, w: W * 0.5 - pad * 1.6, h: H - pad * 2, u }, { upper: true, qrMax: u * 20, titleSize: 9.5 }); return; }
+    const hh = artH(W, H) * 1.08;
+    halftone(g, d.photo, 0, 0, W, hh, p, cell);
+    g.fillStyle = p.accent; g.fillRect(0, hh, W, u * 1.2);
+    textBlock(g, d, p, { x: pad, y: hh + u * 6, w: W - pad * 2, h: H - hh - u * 6 - pad, u }, { upper: true, titleSize: 10 });
+  } },
+  { key: "notice", name: "Noticeboard", note: "A pinned-up flyer with tear-off tabs, for clubs and community days", draw(g, W, H, d, p) {
+    const { u, land } = layout(W, H);
+    g.fillStyle = p.deep; g.fillRect(0, 0, W, H);
+    const rnd = seeded(31); g.fillStyle = hexA(p.soft, 0.08);
+    for (let i = 0; i < 900; i++) { g.beginPath(); g.arc(rnd() * W, rnd() * H, u * (0.15 + rnd() * 0.35), 0, Math.PI * 2); g.fill(); }
+    const paper = "#FBF8F1", ink = "#1E1C19", soft = "#4F4A41";
+    const mx = u * 7, my = u * 8, x = mx, y = my, w = W - mx * 2, h = H - my * 2;
+    g.save(); g.translate(W / 2, H / 2); g.rotate(-0.014); g.translate(-W / 2, -H / 2);
+    g.shadowColor = "rgba(0,0,0,.38)"; g.shadowBlur = u * 3; g.shadowOffsetY = u * 1.2; g.fillStyle = paper; g.fillRect(x, y, w, h); g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadowOffsetY = 0;
+    const tabH = Math.min(h * (land ? 0.3 : H / W < 1.15 ? 0.14 : 0.17), u * 26), n = land ? 9 : 6, tw = w / n, ty = y + h - tabH;
+    g.strokeStyle = hexA(ink, 0.45); g.lineWidth = Math.max(2, u * 0.22); g.setLineDash([u * 1.2, u * 1]);
+    g.beginPath(); g.moveTo(x, ty); g.lineTo(x + w, ty); for (let i = 1; i < n; i++) { g.moveTo(x + i * tw, ty); g.lineTo(x + i * tw, y + h); } g.stroke(); g.setLineDash([]);
+    const tabText = (d.link || d.title).replace(/\//g, "/ ");
+    for (let i = 0; i < n; i++) {
+      g.save(); g.translate(x + i * tw + tw / 2, ty + tabH / 2); g.rotate(-Math.PI / 2);
+      const t = fit(g, tabText, { weight: 800, size: Math.min(tw * 0.24, u * 2.6), min: u * 1.2, maxW: tabH * 0.84, maxLines: 3 });
+      g.font = font(800, t.size); g.textAlign = "center"; lines(g, t, 0, -(t.lines.length * t.lh) / 2 - t.size * 0.15, ink); g.restore();
+    }
+    const tape = (tx, rot) => { g.save(); g.translate(tx, y + u * 0.4); g.rotate(rot); g.fillStyle = hexA(p.accent, 0.78); g.fillRect(-u * 7, -u * 2.2, u * 14, u * 4.4); g.restore(); };
+    tape(x + w * 0.14, -0.22); tape(x + w * 0.86, 0.18);
+    const pin = { ...p, ink, soft, accent: p.light ? p.accent : "#C93F24", onAccent: "#FFFFFF" };
+    if (land) {
+      const pw = d.photo ? w * 0.34 : 0;
+      if (pw) picture(g, d.photo, x + u * 4, y + u * 4, pw - u * 4, ty - y - u * 8, p, 0);
+      textBlock(g, d, pin, { x: x + pw + u * 5, y: y + u * 5, w: w - pw - u * 10, h: ty - y - u * 9, u }, { ink, soft, dateColor: ink, qrMax: u * 16, titleSize: 8 });
+    } else {
+      const ph = d.photo && H / W >= 1.15 ? Math.min((ty - y) * 0.36, artH(W, H) * 0.72) : 0;
+      if (ph) picture(g, d.photo, x + u * 5, y + u * 6, w - u * 10, ph, p, 0);
+      textBlock(g, d, pin, { x: x + u * 6, y: y + u * 7 + (ph ? ph + u * 2 : 0), w: w - u * 12, h: ty - y - u * 12 - (ph ? ph + u * 2 : 0), u }, { ink, soft, dateColor: ink, titleSize: 10 });
+    }
+    g.restore();
+  } },
+  { key: "calendar", name: "Calendar", note: "The days it runs, for run clubs, classes and tours", draw(g, W, H, d, p) {
+    const { u, pad } = layout(W, H);
+    const side = W / H > 1.3, sq = !side && H / W < 1.15;
+    g.fillStyle = p.bg; g.fillRect(0, 0, W, H);
+    const colW = side ? W * 0.5 - pad * 1.2 : W - pad * 2;
+    let y = pad;
+    if (d.tag) { y += pill(g, d.tag, pad, y, u * 2.6, p.accent, p.onAccent).h + u * 3; g.textAlign = "left"; }
+    const t = fit(g, d.title, { weight: 900, size: u * (side ? 7.5 : sq ? 7 : 10), min: u * 4, maxW: colW, maxLines: sq ? 2 : 3, spacing: -0.02 });
+    g.font = font(900, t.size); track(g, -0.02 * t.size); y += lines(g, t, pad, y, p.ink); track(g, 0);
+    if (d.extra && !sq) { const e = fit(g, d.extra, { weight: 500, size: u * 3, min: u * 2.2, maxW: colW, maxLines: 2 }); g.font = font(500, e.size); y += u * 1.6 + lines(g, e, pad, y + u * 1.6, p.soft); }
+    const cx = side ? W * 0.52 + u * 2 : pad + u * 2, cw = side ? W * 0.48 - pad - u * 4 : W - pad * 2 - u * 4;
+    // Stacked: the details need about 34 units at the foot.
+    const ch = side ? H - pad * 2 - u * 4 : Math.max(H * 0.12, Math.min(H * 0.34, H - y - pad - u * (sq ? 39 : 41)));
+    // How tall the calendar is, so its panel fits it.
+    let need;
+    if (d.daily) { const gap = Math.max(u * 0.8, cw * 0.012), s = Math.min((cw - gap * 6) / 7, ch * 0.5), size = Math.min(u * 3.2, s * 0.24); need = s + u * 3 + (d.daily.times.length || d.daily.hours ? size * 4.3 : 0); }
+    else if (sq) { const gap = Math.max(u * 0.8, cw * 0.012); need = u * 5.4 + Math.min((cw - gap * 6) / 7, ch - u * 6); }
+    else need = ch;
+    const panelH = Math.min(ch, need) + u * 4;
+    const cy = side ? (H - panelH) / 2 + u * 2 : y + u * (sq ? 4 : 6);
+    g.fillStyle = hexA(p.soft, p.light ? 0.12 : 0.07); rr(g, cx - u * 2, cy - u * 2, cw + u * 4, panelH, u * 3); g.fill();
+    if (d.daily) weekStrip(g, d, p, cx, cy, cw, ch, u); else if (sq) weekOf(g, d, p, cx, cy, cw, ch, u); else monthGrid(g, d, p, cx, cy, cw, ch, u);
+    const top = side ? y + u * 5 : cy - u * 2 + panelH + u * 5;
+    details(g, { ...d, extra: "" }, p, { x: pad, y: top, w: side ? colW : W - pad * 2, h: H - top - pad, u }, { qrMax: u * 20 });
+  } },
+  { key: "route", name: "Route", note: "A winding route from start to finish, for runs, walks and tours", draw(g, W, H, d, p) {
+    const { u, land, pad } = layout(W, H);
+    g.fillStyle = p.bg; g.fillRect(0, 0, W, H);
+    if (land) { route(g, p, W * 0.5, pad, W * 0.5 - pad, H - pad * 2, u, d.kind); textBlock(g, d, p, { x: pad, y: pad, w: W * 0.5 - pad * 1.5, h: H - pad * 2, u }, { qrMax: u * 20, titleSize: 9 }); return; }
+    const rh = artH(W, H);
+    route(g, p, pad, pad * 0.6, W - pad * 2, rh, u, d.kind);
+    textBlock(g, d, p, { x: pad, y: pad * 0.6 + rh + u * 5, w: W - pad * 2, h: H - rh - pad * 1.6 - u * 5, u }, { titleSize: 10 });
+  } },
+];
+TEMPLATES.push(...MORE);
+
+// The TicketRoom mark: a small ticket in the accent colour (notched sides and a perforation).
+function ticketGlyph(g, x, y, w, h, p) {
+  const r = h * 0.14, n = h * 0.18;
+  g.beginPath();
+  g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.arcTo(x + w, y, x + w, y + r, r);
+  g.lineTo(x + w, y + h / 2 - n); g.arc(x + w, y + h / 2, n, -Math.PI / 2, Math.PI / 2, true);
+  g.lineTo(x + w, y + h - r); g.arcTo(x + w, y + h, x + w - r, y + h, r);
+  g.lineTo(x + r, y + h); g.arcTo(x, y + h, x, y + h - r, r);
+  g.lineTo(x, y + h / 2 + n); g.arc(x, y + h / 2, n, Math.PI / 2, -Math.PI / 2, true);
+  g.lineTo(x, y + r); g.arcTo(x, y, x + r, y, r); g.closePath();
+  g.fillStyle = p.accent; g.fill();
+  g.strokeStyle = p.deep; g.lineWidth = Math.max(1, h * 0.07); g.setLineDash([h * 0.11, h * 0.1]);
+  g.beginPath(); g.moveTo(x + w * 0.68, y + h * 0.16); g.lineTo(x + w * 0.68, y + h * 0.84); g.stroke(); g.setLineDash([]);
+}
+// Every poster ends in the same quiet footer: "Tickets available on TicketRoom.co.za".
+// It has its own strip, so it never sits on top of a design's words, photo or QR code.
+export const brandH = (W, H) => Math.round((Math.min(W, H) / 100) * 8);
+function brandStrip(g, W, H, p) {
+  const h = brandH(W, H), y = H - h, rule = Math.max(2, h * 0.05);
+  g.fillStyle = p.deep; g.fillRect(0, y, W, h);
+  g.fillStyle = hexA(p.accent, 0.9); g.fillRect(0, y, W, rule);
+  const a = "Tickets available on ", b = "TicketRoom.co.za";
+  let size = h * 0.34, wa, wb, iw;
+  for (let i = 0; i < 8; i++) {
+    g.font = font(500, size); track(g, size * 0.01); wa = g.measureText(a).width;
+    g.font = font(800, size); wb = g.measureText(b).width; track(g, 0);
+    iw = size * 1.5;
+    if (iw + size * 0.6 + wa + wb <= W * 0.86) break;
+    size *= 0.9;
+  }
+  const total = iw + size * 0.6 + wa + wb, x = (W - total) / 2, mid = y + rule / 2 + (h - rule) / 2;
+  g.save(); g.translate(x + iw / 2, mid); g.rotate(-0.17); ticketGlyph(g, -iw / 2, -size * 0.52, iw, size * 1.04, p); g.restore();
+  const tx = x + iw + size * 0.6, base = mid + size * 0.36;
+  g.textAlign = "left"; g.textBaseline = "alphabetic";
+  g.font = font(500, size); track(g, size * 0.01); g.fillStyle = p.soft; g.fillText(a, tx, base);
+  g.font = font(800, size); track(g, 0); g.fillStyle = p.ink; g.fillText(b, tx + wa, base);
+}
+
 // Draws one poster. scale < 1 for previews; the files are drawn at full size.
+// The design gets the space above the TicketRoom footer strip.
 export function drawPoster(canvas, { template, format, palette, data, scale = 1 }) {
   canvas.width = Math.round(format.w * scale); canvas.height = Math.round(format.h * scale);
   const g = canvas.getContext("2d");
   g.setTransform(scale, 0, 0, scale, 0, 0);
   g.textBaseline = "alphabetic"; g.textAlign = "left";
-  template.draw(g, format.w, format.h, data, palette);
+  const top = format.h - brandH(format.w, format.h);
+  g.save(); g.beginPath(); g.rect(0, 0, format.w, top); g.clip();
+  template.draw(g, format.w, top, data, palette);
+  g.restore();
+  g.textBaseline = "alphabetic"; g.textAlign = "left";
+  brandStrip(g, format.w, format.h, palette);
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 const toBlob = (c, type, q) => new Promise((ok) => c.toBlob(ok, type, q));
 
 // ---------------------------------------------------------------- the studio
+const SV = storyKit({ loadFonts, font, track, fit, whole });
+const PLAY = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.6v10.8l8.6-5.4z" fill="currentColor"/></svg>';
 export function posterKit(h) {
   const { html, raw, render, $, $$, api, put, patch, toast, svgIcon, confirmDialog, categoryLabel } = h;
-  return async function posterStudio(main, { base, event: e, ticketTypes = [], canEdit, head }) {
+  return async function posterStudio(main, { base, event: e, ticketTypes = [], canEdit, head, organiser = "" }) {
+    // Posters are for events published on TicketRoom only (organiser.js explains this before it gets here).
+    if (e.status !== "published") { render(main, html`<p class="callout warn">Posters are only for events published on TicketRoom.</p>`); return; }
     await loadFonts();
     // A poster made here and put on the event is not offered as the photo by default (no poster inside a poster).
     const madeKey = `tr_poster_made_${e.id}`;
@@ -339,7 +718,8 @@ export function posterKit(h) {
     } catch { qrImg = null; }
     const link = `${location.host}/events/${e.slug}`;
     const data = () => ({ title: e.title, when: whenOf(e), place: [e.venue_name, e.city].filter(Boolean).join(", "), price: s.price ? priceOf(e, ticketTypes) : "",
-      tag: s.tag.trim().slice(0, 28), extra: s.extra.trim().slice(0, 90), qr: s.qr && !!qrImg, qrImg, link, photo: s.photo === "none" ? null : photoImg });
+      tag: s.tag.trim().slice(0, 28), extra: s.extra.trim().slice(0, 90), qr: s.qr && !!qrImg, qrImg, link, photo: s.photo === "none" ? null : photoImg,
+      organiser, daily: dailyOf(e), kind: e.format || "event" });
     const pick = (list, key) => list.find((x) => x.key === key);
     async function loadPhoto() { photoImg = s.photo === "event" && e.image_upload_id ? await loadImage(`/media/${e.image_upload_id}`) : s.photo === "upload" && upload ? await loadImage(upload) : null; }
     await loadPhoto();
@@ -369,7 +749,18 @@ export function posterKit(h) {
           </div>
           <p class="small muted mb-0" data-use-hint></p>
         </section>
-      </div>`);
+      </div>
+      <section class="card sv-card" aria-labelledby="sv-h">
+        <div class="sv-stage"><canvas data-sv width="540" height="960" role="img" aria-label="Story video preview: the TicketRoom door opens onto ${e.title}"></canvas></div>
+        <div class="stack sv-side">
+          <div><h2 class="sv-h" id="sv-h">Story video</h2>
+            <p class="mb-0">A 12 second video for Stories, Reels, WhatsApp Status and TikTok (1080 × 1920). The TicketRoom door opens and your event is waiting inside.</p></div>
+          <p class="small muted mb-0">It uses the photo, label and price chosen above. It is made on this device and nothing is uploaded. It has no sound, so you can add music in the app you post it to.</p>
+          <div class="row"><button type="button" class="btn btn-ghost" data-sv-play aria-pressed="false">${raw(PLAY)}<span>Play preview</span></button>
+            <button type="button" class="btn btn-primary" data-sv-make>${svgIcon("download", 16)}Make the video</button></div>
+          <div class="sv-progress" data-sv-progress hidden><progress max="100" value="0" aria-label="Making the video"></progress><span class="small muted" data-sv-state role="status"></span></div>
+        </div>
+      </section>`);
     const preview = $("[data-preview]", main);
     function draw() {
       const format = pick(POSTER_FORMATS, s.format), d = data();
@@ -390,7 +781,45 @@ export function posterKit(h) {
       const sq = pick(POSTER_FORMATS, "feed"), d = data();
       $$("[data-tpl] canvas", main).forEach((c) => drawPoster(c, { template: pick(TEMPLATES, c.parentElement.dataset.tpl), format: sq, palette: pick(PALETTES, s.palette), data: d, scale: 0.16 }));
     }
-    const redraw = () => { draw(); thumbs(); };
+    // ---- the story video
+    const sv = $("[data-sv]", main);
+    let svFn = null, svKey = "", svRun = 0, svBusy = false;
+    async function storyFn() {
+      const d = data(), key = JSON.stringify([d.title, d.tag, d.price, d.place, s.photo, upload, !!d.photo]);
+      if (!svFn || key !== svKey) { svFn = await SV.story(d); svKey = key; }
+      return svFn;
+    }
+    async function svStill() { const f = await storyFn(); if (!svRun) f(sv.getContext("2d"), STORY.seconds, sv.width / STORY.w); }
+    const playBtn = $("[data-sv-play]", main);
+    function svStop() { svRun = 0; playBtn.setAttribute("aria-pressed", "false"); $("span", playBtn).textContent = "Play preview"; svStill(); }
+    playBtn.addEventListener("click", async () => {
+      if (svRun) { svStop(); return; }
+      const f = await storyFn(), run = svRun = performance.now();
+      playBtn.setAttribute("aria-pressed", "true"); $("span", playBtn).textContent = "Stop";
+      const step = (now) => {
+        if (svRun !== run) return;
+        const t = (now - run) / 1000;
+        f(sv.getContext("2d"), Math.min(t, STORY.seconds), sv.width / STORY.w);
+        if (t < STORY.seconds) requestAnimationFrame(step); else svStop();
+      };
+      requestAnimationFrame(step);
+    });
+    $("[data-sv-make]", main).addEventListener("click", async (ev) => {
+      if (svBusy) return;
+      svBusy = true;
+      const btn = ev.currentTarget, box = $("[data-sv-progress]", main), bar = $("progress", box), state = $("[data-sv-state]", main);
+      btn.disabled = true; box.hidden = false; bar.value = 0; state.textContent = "Making the video. Keep this page open.";
+      try {
+        const f = await storyFn();
+        const { blob, ext } = await SV.encode(f, { onProgress: (p) => { bar.value = Math.round(p * 100); } });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = `${e.slug}-story-video.${ext}`;
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+        state.textContent = ext === "mp4" ? "Done. Your video is in your downloads." : "Done. This browser made a WebM file. Instagram and WhatsApp prefer MP4, which Chrome, Edge and Safari make.";
+      } catch (err) { state.textContent = err.message || "The video could not be made on this device."; toast(state.textContent, "bad"); }
+      finally { svBusy = false; btn.disabled = false; }
+    });
+    const redraw = () => { draw(); thumbs(); svStill(); };
     redraw();
     $$("[data-tpl]", main).forEach((b) => b.addEventListener("click", () => { s.template = b.dataset.tpl; draw(); }));
     $$("[data-pal]", main).forEach((b) => b.addEventListener("click", () => { s.palette = b.dataset.pal; redraw(); }));
@@ -434,3 +863,4 @@ export function posterKit(h) {
     });
   };
 }
+export { SV as storyVideo }; // the story video kit, for scripted checks

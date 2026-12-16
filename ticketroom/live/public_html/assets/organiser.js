@@ -2,7 +2,8 @@
 // staff, vendors & terminals, refunds, finance & payouts, marketing.
 import { rankList, funnel, svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut, siteInfo } from "/assets/core.js?build=2026-10-22-phases";
 import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
-import { posterKit } from "/assets/posters.js?build=2026-10-22-phases";
+import { posterKit, whenOf, dailyOf } from "/assets/posters.js?build=2026-10-22-phases";
+import { documentsKit } from "/assets/documents.js?build=2026-10-22-phases";
 import { deskApp } from "/assets/cashdesk.js";
 import { boxOfficeApp } from "/assets/boxoffice.js?build=2026-10-22-phases";
 import { teamSection, teamActivity } from "/assets/team.js";
@@ -24,7 +25,7 @@ function nav() {
   render($("#sidenav"), html`
     ${ORGS.length > 1 ? html`<div class="org-switch"><label class="sr-only" for="orgsel">Organisation</label><select id="orgsel">${ORGS.map((o) => html`<option value="${o.id}" ${raw(o.id === ORG?.id ? "selected" : "")}>${o.name}</option>`)}</select></div>` : ORG ? html`<div class="sect">${ORG.name}</div>` : ""}
     ${ORG?.ref ? html`<div class="org-id">Organiser ID <span class="mono">${ORG.ref}</span></div>` : ""}
-    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/posters">Poster templates</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a><a href="#/guide">Organiser guide</a>
+    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/posters">Poster templates</a><a href="#/letters">Letter templates</a><a href="#/business-profile">Business profile</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a><a href="#/guide">Organiser guide</a>
     <div class="sect">Tools</div><a href="/scan">Gate scanner</a><a href="/pos" data-feature="pos">Vendor POS</a>`);
   $("#orgsel")?.addEventListener("change", (e) => { localStorage.setItem("tr_org", e.target.value); location.hash = "#/"; location.reload(); });
 }
@@ -97,7 +98,8 @@ const GUIDE = [
   ]],
   ["Sell", [
     ["share", "Share your event link", "Every event has its own page. Share it on social media, WhatsApp and email."],
-    ["image", "Make a poster", "Free poster templates fill in your event details for you.", "#/posters", "Poster templates"],
+    ["image", "Make a poster", "Once your event is published, free poster templates and a 12 second story video fill in its details for you.", "#/posters", "Poster templates"],
+    ["file", "Write to sponsors and venues", "Ready-written letters on your own letterhead, and a two-page business profile built from your events.", "#/letters", "Letter templates"],
     ["send", "Email your followers", "People who follow you or asked to hear from you get your news.", "#/marketing", "Marketing"],
     ["bell", "Collect interest early", "Turn on pre-registration before sales open, or a waitlist for when tickets sell out. We email people who pre-register when sales open."],
     ["user", "Answer buyers' questions", "Questions from ticket buyers arrive under Customer queries, where you can reply.", "#/queries", "Customer queries", "", "manage"],
@@ -154,18 +156,30 @@ async function dashboard() {
 }
 
 // ---------------- events list & editor ----------------
-// Poster templates (assets/posters.js): free designs filled in from an event.
+// Poster templates (assets/posters.js): free designs filled in from an event. Posters are
+// for events published on TicketRoom only, and every one carries the TicketRoom footer.
+const POSTER_OK = (e) => e.status === "published";
 async function posterEvents() {
   const list = (await get(`${base()}/events`)).filter((e) => !["cancelled"].includes(e.status));
-  render(main, html`${head("Poster templates", "Free poster designs for print, social media and your event page. Pick an event: its name, date, venue, price and QR code are filled in for you.")}
-    ${list.length ? html`<div class="ps-events">${list.map((e) => html`<a class="card flat ps-event" href="#/posters/${e.id}">
-      <span class="ps-event-img">${e.image_upload_id ? html`<img src="/media/${e.image_upload_id}" alt="" loading="lazy">` : svgIcon("image", 28)}</span>
-      <span><strong>${e.title}</strong><span class="small muted">${fmtDateTime(e.starts_at)} · ${badge(e.status)}</span></span>${svgIcon("arrow", 16)}</a>`)}</div>`
-    : empty("Create an event first, then come back for its posters.")}`);
+  const ok = list.filter(POSTER_OK), later = list.filter((e) => !POSTER_OK(e) && e.status !== "completed");
+  const row = (e, open) => html`<span class="ps-event-img">${e.image_upload_id ? html`<img src="/media/${e.image_upload_id}" alt="" loading="lazy">` : svgIcon("image", 28)}</span>
+      <span><strong>${e.title}</strong><span class="small muted">${fmtDateTime(e.starts_at)} · ${badge(e.status)}</span>${open ? "" : html`<span class="small muted">Posters open once it is published.</span>`}</span>${open ? svgIcon("arrow", 16) : ""}`;
+  render(main, html`${head("Poster templates", "Free poster designs and a story video for print, social media and your event page, for events published on TicketRoom. Pick an event: its name, date, venue, price and QR code are filled in for you.")}
+    ${ok.length ? html`<div class="ps-events">${ok.map((e) => html`<a class="card flat ps-event" href="#/posters/${e.id}">${row(e, true)}</a>`)}</div>`
+      : empty(list.length ? "Posters are made for published events. Submit an event for approval, and once it is live its posters are here." : "Create an event first. Once it is published on TicketRoom, its posters are here.", can("owner", "manager") ? html`<a class="btn btn-primary" href="#/events${list.length ? "" : "/new"}">${list.length ? "My events" : "Create event"}</a>` : "")}
+    ${later.length ? html`<h2 class="ps-h mt">Not published yet</h2><div class="ps-events">${later.map((e) => html`<div class="card flat ps-event is-off" aria-disabled="true">${row(e, false)}</div>`)}</div>` : ""}`);
 }
+// Letter templates and a business profile (assets/documents.js), printed from the browser.
+const DOCS = documentsKit({ html, raw, render, $, $$, get, toast, svgIcon, categoryLabel, whenOf, dailyOf, me });
+const letterPage = () => DOCS.letters(main, { base: base(), org: ORG, head });
+const profilePage = () => DOCS.profile(main, { base: base(), org: ORG, head });
 async function posterPage({ id }) {
   const d = await get(`${base()}/events/${id}`);
-  return posterKit({ html, raw, render, $, $$, api, put, patch, toast, svgIcon, confirmDialog, categoryLabel })(main, { base: base(), event: d.event, ticketTypes: d.ticketTypes || [], canEdit: can("owner", "manager"), head });
+  if (!POSTER_OK(d.event)) {
+    return render(main, html`${head("Poster templates", "", html`<a class="btn btn-ghost" href="#/posters">All events</a>`)}
+      <section class="card" data-poster-locked>${empty(html`Posters are only for events published on TicketRoom. <strong>${d.event.title}</strong> is ${String(d.event.status).replace(/_/g, " ")}, so its posters open once it is published.`, html`<a class="btn btn-primary" href="#/events/${d.event.id}">Open the event</a>`)}</section>`);
+  }
+  return posterKit({ html, raw, render, $, $$, api, put, patch, toast, svgIcon, confirmDialog, categoryLabel })(main, { base: base(), event: d.event, ticketTypes: d.ticketTypes || [], canEdit: can("owner", "manager"), head, organiser: ORG?.name || "" });
 }
 
 async function events() {
@@ -2153,7 +2167,7 @@ async function loadVerif() {
   if (!ORG) { render($("#sidenav"), ""); return apply(); }
   router([
     ["/", dashboard], ["/apply", apply], ["/events", events], ["/events/new", newEvent], ["/events/:id", (p) => eventWorkspace(p)], ["/events/:id/:tab", (p) => eventWorkspace(p)], ["/events/:id/vendors/:vendor", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor })], ["/events/:id/vendors/:vendor/:section", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor, section: p.section })],
-    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings], ["/guide", guidePage],
+    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/letters", letterPage], ["/business-profile", profilePage], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings], ["/guide", guidePage],
   ], () => { location.hash = "#/"; });
 })();
 

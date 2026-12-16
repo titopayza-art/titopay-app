@@ -1,10 +1,13 @@
 // Free poster templates for organisers (assets/posters.js, organiser portal
 // "Poster templates"), PT1-PT6:
-//   PT1 the menu link, the event list and the studio: 6 designs, 6 colour sets, 5 sizes
-//   PT2 every design draws in every size, with and without a photo, without errors
+//   PT1 the menu link, the event list and the studio: 13 designs, 9 colour sets, 5 sizes;
+//       posters are for published events only (a draft is listed as not yet, and its
+//       studio does not open)
+//   PT2 every design draws in every size, with and without a photo, without errors, and
+//       ends in the TicketRoom footer strip ("Tickets available on TicketRoom.co.za")
 //   PT3 Download gives a PNG of the chosen size (print: 2480 x 3508)
-//   PT4 "Use on my event page": a draft event gets a 1600 x 900 JPEG under 2 MB as its
-//       poster; a live event changes through the live-poster route (listed for staff)
+//   PT4 "Use on my event page": a live event gets a 1600 x 900 JPEG under 2 MB through
+//       the live-poster route (listed for staff)
 //   PT5 nothing is fetched from outside the site; works on a phone without sideways scrolling
 //   PT6 the same check in dark mode, and the poster stays put when nothing is chosen
 //
@@ -70,11 +73,18 @@ async function main() {
       P = await open("/organisers#/posters");
       await P.waitForSelector(".ps-events, .empty", { timeout: 15000 });
       assert(await P.locator(".sidenav a[href='#/posters']").count() === 1, "no Poster templates link in the menu");
-      assert(await P.locator(`.ps-event[href='#/posters/${draft.id}']`).count() === 1, "the draft event is not listed");
-      await P.click(`.ps-event[href='#/posters/${draft.id}']`);
+      assert(await P.locator(`.ps-event[href='#/posters/${draft.id}']`).count() === 0, "a draft event opens the poster studio");
+      assert(await P.locator(".ps-event.is-off", { hasText: draft.title }).count() === 1, "the draft is not listed as not published yet");
+      // Straight to a draft's studio: refused, with the reason.
+      await P.goto(`${BASE}/organisers#/posters/${draft.id}`);
+      await P.waitForSelector("[data-poster-locked]", { timeout: 15000 });
+      assert(await P.locator("[data-preview]").count() === 0 && /only for events published on TicketRoom/.test(await P.locator("[data-poster-locked]").innerText()), "a draft's studio opened");
+      await P.goto(`${BASE}/organisers#/posters`);
+      await P.waitForSelector(`.ps-event[href='#/posters/${live.id}']`, { timeout: 15000 });
+      await P.click(`.ps-event[href='#/posters/${live.id}']`);
       await P.waitForSelector("[data-preview]", { timeout: 15000 });
-      assert(await P.locator("[data-tpl]").count() === 6, "not 6 designs");
-      assert(await P.locator("[data-pal]").count() === 6, "not 6 colour sets");
+      assert(await P.locator("[data-tpl]").count() === 13, "not 13 designs");
+      assert(await P.locator("[data-pal]").count() === 9, "not 9 colour sets");
       assert(await P.locator("[data-fmt]").count() === 5, "not 5 sizes");
       const w = await P.evaluate(() => document.querySelector("[data-preview]").width);
       assert(w > 300, "the preview did not draw: width " + w);
@@ -91,19 +101,27 @@ async function main() {
         const base = { title: "A very long event title that has to wrap over a few lines to fit", when: { day: "24", mon: "JAN", weekday: "Saturday", date: "Saturday, 24 January 2027", time: "19:00 to 23:00" },
           place: "The Old Biscuit Hall, Woodstock, Cape Town", price: "Tickets from R150", tag: "Tickets on sale", extra: "With DJ Lerato and friends", qr: true, qrImg: qr, link: "example.test/events/a-very-long-event-slug-name-x1y2" };
         const out = [];
-        for (const t of m.TEMPLATES) for (const f of m.POSTER_FORMATS) for (const ph of [photo, null]) for (const p of [m.PALETTES[0], m.PALETTES[5]]) {
+        // A run club's daily calendar too (Tue, Thu and Sat), as the studio builds it.
+        const club = m.whenOf({ starts_at: "2027-01-05T03:30:00Z", ends_at: "2027-02-10T16:00:00Z", format: "run_club", schedule_json: JSON.stringify({ days: [2, 4, 6], times: ["05:30", "17:30"], until: "2027-02-10" }) });
+        const daily = m.dailyOf({ format: "run_club", schedule_json: JSON.stringify({ days: [2, 4, 6], times: ["05:30", "17:30"] }) });
+        for (const t of m.TEMPLATES) for (const f of m.POSTER_FORMATS) for (const ph of [photo, null]) for (const p of [m.PALETTES[0], m.PALETTES[5], m.PALETTES[8]]) {
           const c = document.createElement("canvas");
+          const kind = p === m.PALETTES[8] ? { when: club, daily, kind: "run_club" } : {};
           try {
-            m.drawPoster(c, { template: t, format: f, palette: p, data: { ...base, photo: ph }, scale: 0.2 });
+            m.drawPoster(c, { template: t, format: f, palette: p, data: { ...base, ...kind, photo: ph }, scale: 0.2 });
             const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
             let ink = 0; for (let i = 0; i < px.length; i += 400) if (px[i + 3] > 0) ink++;
-            out.push({ k: `${t.key}/${f.key}/${ph ? "photo" : "none"}/${p.key}`, ok: c.width === Math.round(f.w * 0.2) && ink > 10 });
+            // The footer strip: the palette's deep colour across the bottom edge.
+            const at = (x, y) => [...c.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3)];
+            const deep = [1, 3, 5].map((i) => parseInt(p.deep.slice(i, i + 2), 16));
+            const foot = [at(1, c.height - 2), at(c.width - 2, c.height - 2)].every((v) => v.every((x, i) => Math.abs(x - deep[i]) < 6));
+            out.push({ k: `${t.key}/${f.key}/${ph ? "photo" : "none"}/${p.key}`, ok: c.width === Math.round(f.w * 0.2) && ink > 10 && foot, foot });
           } catch (e) { out.push({ k: `${t.key}/${f.key}`, ok: false, err: e.message }); }
         }
         return out;
       });
       const bad = r.filter((x) => !x.ok);
-      assert(r.length === 6 * 5 * 2 * 2 && bad.length === 0, `${bad.length} of ${r.length} failed: ` + JSON.stringify(bad.slice(0, 4)));
+      assert(r.length === 13 * 5 * 2 * 3 && bad.length === 0, `${bad.length} of ${r.length} failed: ` + JSON.stringify(bad.slice(0, 4)));
     });
 
     await test("PT3 Download gives a PNG of the chosen size", async () => {
@@ -120,17 +138,8 @@ async function main() {
       fs.unlinkSync(file);
     });
 
-    await test("PT4 Use on my event page: draft through the event, live through the live-poster route", async () => {
-      P.once("dialog", (d) => d.accept());
-      await P.click("[data-use]");
-      await P.locator("dialog[open] button", { hasText: "Use this poster" }).click();
-      await P.waitForFunction(() => /now uses this poster/.test(document.body.innerText), null, { timeout: 20000 });
-      const row = one("SELECT e.image_upload_id AS id, u.mime_type, u.size_bytes FROM events e JOIN uploads u ON u.id = e.image_upload_id WHERE e.id = ?", [draft.id]);
-      assert(row && row.mime_type === "image/jpeg" && row.size_bytes < 2 * 1024 * 1024, "draft poster " + JSON.stringify(row));
-      const img = fs.readFileSync(path.join(DATA, "uploads", row.id));
-      const s = jpegSize(img);
-      assert(s && s.w === 1600 && s.h === 900, "event page size " + JSON.stringify(s));
-      // A live event: same button, the change shows at once and is listed for staff.
+    await test("PT4 Use on my event page: a live event, through the live-poster route", async () => {
+      // The change shows at once and is listed for staff.
       const L = await open(`/organisers#/posters/${live.id}`);
       await L.waitForSelector("[data-use]", { timeout: 15000 });
       await L.click("[data-tpl='festival']");
@@ -139,13 +148,17 @@ async function main() {
       await L.waitForFunction(() => /now uses this poster/.test(document.body.innerText), null, { timeout: 20000 });
       const after = one("SELECT image_upload_id FROM events WHERE id = ?", [live.id]).image_upload_id;
       assert(after && after !== before, "the live poster did not change");
+      const row = one("SELECT mime_type, size_bytes FROM uploads WHERE id = ?", [after]);
+      assert(row && row.mime_type === "image/jpeg" && row.size_bytes < 2 * 1024 * 1024, "event page poster " + JSON.stringify(row));
+      const s = jpegSize(fs.readFileSync(path.join(DATA, "uploads", after)));
+      assert(s && s.w === 1600 && s.h === 900, "event page size " + JSON.stringify(s));
       const audit = one("SELECT count(*) AS n FROM audit_log WHERE entity_id = ? AND action LIKE '%poster%'", [live.id]);
       assert(Number(audit.n) >= 1, "the live poster change is not in the audit log");
       assert(L.errors.length === 0, "errors: " + L.errors.join(" | "));
     });
 
     await test("PT5 nothing fetched from outside; a phone shows it without sideways scrolling", async () => {
-      const M = await open(`/organisers#/posters/${draft.id}`, { viewport: { width: 390, height: 844 } });
+      const M = await open(`/organisers#/posters/${live.id}`, { viewport: { width: 390, height: 844 } });
       await M.waitForSelector("[data-preview]", { timeout: 15000 });
       await M.waitForTimeout(400);
       assert(await noSideways(M), "the studio scrolls sideways on a phone");
@@ -157,13 +170,13 @@ async function main() {
     });
 
     await test("PT6 dark mode, and the poster stays put when Use is cancelled", async () => {
-      const D = await open(`/organisers#/posters/${draft.id}`, { colorScheme: "dark" });
+      const D = await open(`/organisers#/posters/${live.id}`, { colorScheme: "dark" });
       await D.waitForSelector("[data-preview]", { timeout: 15000 });
-      const was = one("SELECT image_upload_id FROM events WHERE id = ?", [draft.id]).image_upload_id;
+      const was = one("SELECT image_upload_id FROM events WHERE id = ?", [live.id]).image_upload_id;
       await D.click("[data-use]");
       await D.locator("dialog[open] button", { hasText: /Cancel|Keep/ }).first().click();
       await D.waitForTimeout(600);
-      assert(one("SELECT image_upload_id FROM events WHERE id = ?", [draft.id]).image_upload_id === was, "the poster changed after Cancel");
+      assert(one("SELECT image_upload_id FROM events WHERE id = ?", [live.id]).image_upload_id === was, "the poster changed after Cancel");
       if (SHOTS) await D.screenshot({ path: path.join(SHOTS, "posters-dark.png") });
       assert(D.errors.length === 0, "errors: " + D.errors.join(" | "));
     });
