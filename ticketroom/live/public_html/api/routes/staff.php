@@ -43,6 +43,7 @@ route('GET', '/api/staff/events/:eventId/door-shifts/current', function ($a) {
 });
 route('GET', '/api/staff/events/:eventId/box-office', function ($a) {
     $u = require_auth(); $ev = event_staff_access($u, $a['eventId'], 'can_sell_tickets');
+    tt_end_sales($ev['id']);
     $ticketTypes = rows('SELECT id, name, price_cents, quantity_total, quantity_sold, quantity_held, per_order_limit, status, sales_start_at, sales_end_at FROM ticket_types WHERE event_id = ? ORDER BY created_at', [$ev['id']]);
     $manager = in_array($ev['member_role'] ?? '', ['owner','manager'], true);
     $pending = rows("SELECT o.id AS order_id, o.reference, o.total_cents, o.expires_at, i.tender_method, i.created_at FROM door_order_intents i JOIN orders o ON o.id = i.order_id

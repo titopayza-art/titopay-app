@@ -5,6 +5,7 @@ declare(strict_types=1);
 const PUBLIC_EVENT = "e.id, e.slug, e.title, e.is_free, e.summary, e.category, e.venue_name, e.address, e.city, e.province, e.starts_at, e.ends_at,
   e.doors_open_at, e.image_upload_id, e.featured, e.age_restriction, e.age_groups, e.ref, e.status, e.sales_start_at, e.sales_end_at, e.presale_queue_enabled, e.waitlist_enabled, e.prereg_enabled, e.cashless_enabled, e.service_fee_payer, e.format, e.schedule_json, o.name AS organiser_name, o.ref AS organiser_ref,
   (SELECT MIN(price_cents) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale') AS from_price_cents,
+  (SELECT count(*) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale' AND tt.regular_price_cents IS NOT NULL) AS on_sale_specials,
   (SELECT COALESCE(SUM(quantity_total - quantity_sold - quantity_held),0) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale') AS remaining,
   (SELECT count(*) FROM event_likes l WHERE l.event_id = e.id) AS likes";
 
@@ -120,7 +121,8 @@ route('GET', '/api/public/events/:slug', function ($a) {
     unset($ev['organiser_id']);
     // Waitlist offers that ran out pass to the next person before anyone looks.
     if (val("SELECT 1 FROM waitlist_entries WHERE event_id = ? AND status = 'offered' AND offer_expires_at < ? LIMIT 1", [$ev['id'], now_iso()])) waitlist_expire_offers($ev['id']);
-    $types = rows("SELECT id, event_id, name, description, kind, admits, group_name, release_after, price_cents, per_order_limit, sales_start_at, sales_end_at, MAX(quantity_total - quantity_sold - quantity_held, 0) AS remaining
+    tt_end_sales($ev['id']); // a sale that has just ended shows the usual price again
+    $types = rows("SELECT id, event_id, name, description, kind, admits, group_name, release_after, price_cents, regular_price_cents, sale_label, sale_ends_at, per_order_limit, sales_start_at, sales_end_at, MAX(quantity_total - quantity_sold - quantity_held, 0) AS remaining
                      FROM ticket_types WHERE event_id = ? AND status = 'on_sale' ORDER BY sort_order, price_cents", [$ev['id']]);
     $cust = user() && account_type(user()) === 'customer' ? user() : null;
     $mine = $cust ? array_column(rows("SELECT ticket_type_id, status FROM waitlist_entries WHERE event_id = ? AND user_id = ? AND status IN ('waiting','offered')", [$ev['id'], $cust['id']]), 'status', 'ticket_type_id') : [];

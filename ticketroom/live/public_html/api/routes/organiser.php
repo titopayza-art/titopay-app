@@ -435,6 +435,7 @@ function org_ticket_change_assert(array $event, array $b, ?array $current): void
     if ($price > 0 && $price < 1000) throw bad('Paid tickets must cost at least R10.', ['priceCents' => 'Minimum R10, or R0 for free.']);
     if (!$current) return;
     $taken = (int) $current['quantity_sold'] + (int) $current['quantity_held'];
+    if (isset($b['priceCents']) && $b['priceCents'] !== (int) $current['price_cents'] && $current['regular_price_cents'] !== null) throw conflict('This ticket is on sale. End the sale before changing its usual price.', 'sale_on');
     if (isset($b['priceCents']) && $b['priceCents'] !== (int) $current['price_cents'] && $taken > 0) throw conflict('Price cannot change after tickets of this type are sold. Create a new ticket type (e.g. a new release) instead.', 'price_locked');
     if (isset($b['quantityTotal']) && $b['quantityTotal'] < $taken) throw conflict("Quantity cannot go below $taken (sold + reserved).", 'quantity_below_sold');
     if (isset($b['admits']) && $b['admits'] !== (int) $current['admits'] && $taken > 0) throw conflict('People per ticket cannot change after tickets of this type are sold. Create a new ticket type instead.', 'admits_locked');
@@ -910,6 +911,7 @@ route('GET', '/api/organiser/:orgId/events/:eventId', function ($a) {
         unset($r['changes_json'], $r['before_json']);
     }
     unset($r);
+    tt_end_sales($event['id']);
     return [
         'event' => $event, 'role' => $role,
         'ticketTypes' => rows("SELECT tt.*, (SELECT count(*) FROM waitlist_entries w WHERE w.ticket_type_id = tt.id AND w.status IN ('waiting','offered')) AS waiting
@@ -965,7 +967,8 @@ route('POST', '/api/organiser/:orgId/events/:eventId/duplicate', function ($a) {
             if (!empty($ticket['release_after'])) $links[$newId] = $ticket['release_after'];
             insert('ticket_types', [
                 'id' => $newId, 'event_id' => $event['id'], 'name' => $ticket['name'], 'description' => $ticket['description'],
-                'price_cents' => (int) $ticket['price_cents'], 'quantity_total' => (int) $ticket['quantity_total'],
+                // A copy starts at the usual price, never at a sale price.
+                'price_cents' => (int) ($ticket['regular_price_cents'] ?? $ticket['price_cents']), 'quantity_total' => (int) $ticket['quantity_total'],
                 'quantity_sold' => 0, 'quantity_held' => 0, 'per_order_limit' => (int) $ticket['per_order_limit'],
                 'sales_start_at' => null, 'sales_end_at' => null, 'status' => $ticket['status'], 'sort_order' => (int) $ticket['sort_order'],
                 'created_at' => $now, 'kind' => $ticket['kind'], 'admits' => (int) $ticket['admits'], 'group_name' => $ticket['group_name'] ?? null,
@@ -1148,6 +1151,7 @@ route('PATCH', '/api/organiser/:orgId/events/:eventId/ticket-types/:ttId', funct
     if ($event['is_free'] && $price > 0) throw conflict('This is a free event, so every ticket type costs R0.', 'free_event');
     if ($price > 0 && $price < 1000) throw bad('Paid tickets must cost at least R10.', ['priceCents' => 'Minimum R10, or R0 for free.']);
     $taken = (int) $cur['quantity_sold'] + (int) $cur['quantity_held'];
+    if ($price !== null && $price !== (int) $cur['price_cents'] && $cur['regular_price_cents'] !== null) throw conflict('This ticket is on sale. End the sale before changing its usual price.', 'sale_on');
     if ($price !== null && $price !== (int) $cur['price_cents'] && $taken > 0) throw conflict('Price cannot change after tickets of this type are sold. Create a new ticket type (e.g. a new release) instead.', 'price_locked');
     if (isset($b['quantityTotal']) && $b['quantityTotal'] < $taken) throw conflict("Quantity cannot go below $taken (sold + reserved).", 'quantity_below_sold');
     if (isset($b['admits']) && $b['admits'] !== (int) $cur['admits'] && $taken > 0) throw conflict('People per ticket cannot change after tickets of this type are sold. Create a new ticket type instead.', 'admits_locked');
@@ -1161,12 +1165,54 @@ route('PATCH', '/api/organiser/:orgId/events/:eventId/ticket-types/:ttId', funct
     $guard = '';
     if (isset($b['quantityTotal'])) { $guard .= ' AND quantity_sold + quantity_held <= ?'; $p[] = $b['quantityTotal']; }
     if (($price !== null && $price !== (int) $cur['price_cents']) || (isset($b['admits']) && $b['admits'] !== (int) $cur['admits'])) $guard .= ' AND quantity_sold + quantity_held = 0';
+    if ($price !== null && $price !== (int) $cur['price_cents']) $guard .= ' AND regular_price_cents IS NULL';
     if (affected('UPDATE ticket_types SET ' . implode(', ', $sets) . ' WHERE id = ?' . $guard, $p) === 0) {
         $taken = (int) val('SELECT quantity_sold + quantity_held FROM ticket_types WHERE id = ?', [$cur['id']]);
         throw conflict("Tickets were booked while you were editing. Quantity cannot go below $taken (sold + reserved), and the price and people per ticket are fixed once tickets are sold. Check the numbers and save again.", 'quantity_below_sold');
     }
     audit('ticket_type.updated', ['actor' => $u, 'entityType' => 'ticket_type', 'entityId' => $cur['id'], 'organiserId' => $event['organiser_id'], 'details' => ['fields' => array_keys($b)]]);
     if (function_exists('kyc_recheck_live_event')) kyc_recheck_live_event($cur['event_id']);
+    return ['ticketType' => row('SELECT * FROM ticket_types WHERE id = ?', [$cur['id']])];
+});
+
+// ---------- ticket sales (specials) ----------
+// The organiser puts a paid ticket type on sale for a while: buyers pay the sale
+// price and see the usual price crossed out. Only ever lower than the usual
+// price and at least R10; it works on live events and on types that have sold,
+// because it never charges more than the approved price. Ending the sale (by
+// hand, or at its end time through tt_end_sales) brings the usual price back.
+route('PUT', '/api/organiser/:orgId/events/:eventId/ticket-types/:ttId/sale', function ($a) {
+    $u = require_auth();
+    ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ORG_MKT);
+    if (in_array($event['status'], ['cancelled', 'completed', 'suspended'], true)) throw conflict('Sales cannot be set on this event now.', 'event_locked');
+    $b = check(body(), ['salePriceCents' => R::int(['min' => 1000, 'max' => 10000000]), 'label' => R::text(['optional' => true, 'max' => 30]), 'endsAt' => R::date(['optional' => true])]);
+    tt_end_sales($event['id']);
+    $cur = row('SELECT * FROM ticket_types WHERE id = ? AND event_id = ?', [$a['ttId'], $event['id']]);
+    if (!$cur) throw not_found('Ticket type not found.');
+    $usual = (int) ($cur['regular_price_cents'] ?? $cur['price_cents']);
+    if ($event['is_free'] || $usual <= 0) throw conflict('Free tickets cannot go on sale.', 'free_ticket');
+    if ($b['salePriceCents'] >= $usual) throw bad('The sale price must be lower than the usual price of ' . format_zar($usual) . '.', ['salePriceCents' => 'Lower than ' . format_zar($usual) . '.']);
+    $ends = $b['endsAt'] ?? null;
+    if ($ends !== null && $ends <= now_iso()) throw bad('Choose an end time in the future.', ['endsAt' => 'Pick a later date and time.']);
+    if ($ends !== null && $ends > $event['ends_at']) $ends = $event['ends_at'];
+    $label = trim((string) ($b['label'] ?? '')) ?: 'Special';
+    // One statement: the usual price is kept the first time and never overwritten by a sale price.
+    $n = affected('UPDATE ticket_types SET regular_price_cents = COALESCE(regular_price_cents, price_cents), price_cents = ?, sale_label = ?, sale_ends_at = ? WHERE id = ? AND COALESCE(regular_price_cents, price_cents) = ?',
+        [$b['salePriceCents'], $label, $ends, $cur['id'], $usual]);
+    if ($n !== 1) throw conflict('This ticket changed while you were editing. Open it again and retry.', 'changed');
+    audit('ticket_type.sale_set', ['actor' => $u, 'entityType' => 'ticket_type', 'entityId' => $cur['id'], 'organiserId' => $event['organiser_id'],
+        'details' => ['usual' => $usual, 'sale' => $b['salePriceCents'], 'label' => $label, 'endsAt' => $ends]]);
+    return ['ticketType' => row('SELECT * FROM ticket_types WHERE id = ?', [$cur['id']])];
+});
+
+route('DELETE', '/api/organiser/:orgId/events/:eventId/ticket-types/:ttId/sale', function ($a) {
+    $u = require_auth();
+    ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ORG_MKT);
+    $cur = row('SELECT * FROM ticket_types WHERE id = ? AND event_id = ?', [$a['ttId'], $event['id']]);
+    if (!$cur) throw not_found('Ticket type not found.');
+    if ($cur['regular_price_cents'] === null) return ['ticketType' => $cur];
+    affected('UPDATE ticket_types SET price_cents = regular_price_cents, regular_price_cents = NULL, sale_label = NULL, sale_ends_at = NULL WHERE id = ? AND regular_price_cents IS NOT NULL', [$cur['id']]);
+    audit('ticket_type.sale_ended', ['actor' => $u, 'entityType' => 'ticket_type', 'entityId' => $cur['id'], 'organiserId' => $event['organiser_id'], 'details' => ['usual' => (int) $cur['regular_price_cents'], 'sale' => (int) $cur['price_cents']]]);
     return ['ticketType' => row('SELECT * FROM ticket_types WHERE id = ?', [$cur['id']])];
 });
 

@@ -305,9 +305,24 @@ function tt_release_state(array $tt): array
     return ['state' => 'on_sale'];
 }
 
+// Ticket sales (specials): while a sale is on, price_cents is the sale price and
+// regular_price_cents the usual price, so checkout, the box office and fees all
+// use the sale price. When sale_ends_at passes, the usual price comes back here
+// (before any price is shown or charged) and in the cron. A read first, so a
+// page view only writes when a sale has just ended.
+function tt_end_sales(?string $eventId = null): int
+{
+    $now = now_iso();
+    $where = 'regular_price_cents IS NOT NULL AND sale_ends_at IS NOT NULL AND sale_ends_at <= ?' . ($eventId !== null ? ' AND event_id = ?' : '');
+    $p = $eventId !== null ? [$now, $eventId] : [$now];
+    if (!val("SELECT 1 FROM ticket_types WHERE $where LIMIT 1", $p)) return 0;
+    return affected("UPDATE ticket_types SET price_cents = regular_price_cents, regular_price_cents = NULL, sale_label = NULL, sale_ends_at = NULL WHERE $where", $p);
+}
+
 function order_quote(array $event, array $items, ?string $promoCode, array $addons = []): array
 {
     if (!sales_open($event)) throw conflict('Ticket sales for this event are closed.', 'sales_closed');
+    tt_end_sales($event['id']);
     $promo = null;
     if ($promoCode) {
         $promo = promo_find($event, $promoCode);

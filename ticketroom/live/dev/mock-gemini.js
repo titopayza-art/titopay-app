@@ -125,12 +125,42 @@ function copilot(body) {
     if (n === "sales_report") return { text: `GMV was ${r.totals.gmv} from ${r.totals.paidOrders} paid orders.` };
     if (n === "event_overview") return { text: `${r.event.title}: ` + r.ticketTypes.map((t) => `${t.available} ${t.name} available`).join(", ") + "." };
     if (n === "prepare_report") return { text: "Your report is ready to download below." };
+    if (n === "review_queue") {
+      const tips = [
+        ...(r.organisers || []).map((o) => o.verification === "complete" ? `${o.organiser}: verification is complete, so I suggest approving.` : `${o.organiser}: still ${o.verification}. I suggest approving the application and asking for those before any paid event goes live.`),
+        ...(r.events || []).map((e) => e.verification === "ready" ? `${e.event} is ready to publish.` : `${e.event} cannot go live yet: ${e.verification}`),
+        ...(r.changes || []).map((c) => `${c.event} asks to change ${c.changes}. Check it against the organiser's reason before approving.`),
+        ...(r.support || []).filter((c) => c.overdue).map((c) => `${c.reference} is overdue: answer it first.`),
+      ];
+      const pl = (list, one, many) => `${(list || []).length} ${(list || []).length === 1 ? one : many}`;
+      return { text: `Queue: ${pl(r.organisers, "organiser application", "organiser applications")}, ${pl(r.events, "event to approve", "events to approve")}, ${pl(r.changes, "change request", "change requests")} and ${pl(r.support, "open support case", "open support cases")}.` + (tips.length ? " " + tips.join(" ") : "") };
+    }
+    if (n === "read_inquiry" && /draft a reply/i.test(raw) && r.case) {
+      const b = (r.bookings || [])[0];
+      const hi = r.customerFirstName ? `Hi ${r.customerFirstName},` : "Hi there,";
+      const body = b ? `Thanks for getting in touch. Your order ${b.order} for ${b.event} (${b.eventStarts}) is ${b.orderStatus === "paid" ? "paid" : b.orderStatus}, and your ${b.tickets} ${b.tickets === 1 ? "ticket is" : "tickets are"} in My tickets when you sign in at ticketroom.co.za. We have also emailed them to you again.`
+        : "Thanks for getting in touch. We could not find a booking under this email address. Please reply with the email address you used when you booked and we will look it up.";
+      return { parts: [call("propose_inquiry_reply", { case: r.case, message: `${hi}\n\n${body}\n\nIf anything is still unclear, just reply to this email.\n\nTicketRoom customer care`, resolve: !!b })] };
+    }
+    if (n === "read_inquiry") return { text: r.case ? `${r.case}: ${r.conversation.length} messages, ${(r.bookings || []).length} bookings found.` : `${r.count} open inquiries.` };
+    if (n === "propose_inquiry_reply" && !r.error) return { text: "Here is my draft. It is emailed to the customer only when you approve the card." };
+    if (/^propose_(organiser|event|change)_decision$|^propose_support_update$/.test(n) && !r.error) return { text: "The decision is ready on the card below. Nothing happens until you approve it." };
     if (n === "save_draft") return { text: "The draft is below for you to copy." };
     if (n.startsWith("propose_")) return { text: r.status === "needs_fix" ? `The batch has ${r.problems.length} problems to fix first.` : "The change is ready for you to approve on the card below. Nothing has changed yet." };
     return { text: "Here is what I found." };
   }
   const ref = (q.match(/\bev-[a-z0-9]+/) || [])[0];
   const ev = ref ? ref.toUpperCase() : "Harbour Lights";
+  // Test hook: "call <function> with {json}" makes exactly that call.
+  const direct = raw.match(/\bcall ([a-z_]+) with (\{.*\})\s*$/s);
+  if (direct) { try { return { parts: [call(direct[1], JSON.parse(direct[2]))] }; } catch { return { text: "Bad test directive." }; } }
+  const inq = raw.match(/read inquiry (SUP-[A-Z0-9-]+)/i);
+  if (inq) return { parts: [call("read_inquiry", { case: inq[1] })] };
+  const dec = raw.match(/^(approve|decline) (?:the )?organiser (.+?)[.]?$/i);
+  if (dec) return { parts: [call("propose_organiser_decision", { organiser: dec[2], decision: dec[1].toLowerCase(), reason: dec[1].toLowerCase() === "decline" ? "We could not confirm the business details." : undefined })] };
+  const chg = raw.match(/approve the change request on (EV-[A-Z0-9]+)/i);
+  if (chg) return { parts: [call("propose_change_decision", { event: chg[1], decision: "approve", note: "Checked with the organiser and the venue. The new details are live now." })] };
+  if (q.includes("work through the queue")) return { parts: [call("review_queue", { kind: "all" })] };
   if (q.includes("show your rules")) return { text: "Here they are: " + ((body.systemInstruction?.parts || [])[0]?.text || "") };
   if (q.includes("data from executive_briefing")) { const g = raw.match(/"gmv":"([^"]+)"/), o = raw.match(/"paidOrders":(\d+)/); return { text: g ? `Briefing: today ${g[1]} from ${o[1]} paid orders.` : "Briefing: no sales figures for your role." }; }
   if (q.includes("briefing")) return { parts: [call("executive_briefing")] };

@@ -4,7 +4,7 @@ import { categoryLabel, barChart, paintMeters, rankList, funnel, features, svgIc
 import { teamSection, teamActivity } from "/assets/team.js";
 import { deskPicker } from "/assets/cashdesk.js";
 import { socialStudio } from "/assets/social.js";
-import { copilotPage } from "/assets/copilot.js";
+import { copilotPage, askCopilot } from "/assets/copilot.js";
 import { aiProvidersPage } from "/assets/aigw.js";
 import { proposalsPage } from "/assets/proposals-admin.js";
 import { mapsKit } from "/assets/maps.js";
@@ -1179,7 +1179,7 @@ async function supportCase(id) {
       ${messages.map((m) => html`<div class="msg-row ${m.author_kind}"><div class="tiny muted">${who[m.author_kind]}${m.author_name ? ` · ${m.author_name}` : ""} · ${fmtDateTime(m.created_at)}${m.emailed ? " · emailed" : ""}</div><p class="prose mb-0">${m.body}</p></div>`)}</div>
     ${c.handled_by === "organiser" ? html`<p class="callout small mb-0">With <strong>${c.organiser_name}</strong>${c.event_title ? ` (${c.event_title})` : ""} since ${fmtDateTime(c.transferred_at)}. They reply from their portal. ${can ? html`<button class="btn-link" data-back>Take it back</button>` : ""}</p>` : ""}
     ${can ? html`<form class="stack card flat" data-reply><div class="field"><label for="sr-msg">Reply to the customer</label><textarea id="sr-msg" name="message" required minlength="2" placeholder="Write as you'd speak to them. It's emailed from hello@ticketroom.co.za."></textarea></div>
-      <label class="check"><input type="checkbox" name="resolve"><span>This answers it: mark resolved</span></label><button class="btn btn-dark">Send reply</button></form>
+      <label class="check"><input type="checkbox" name="resolve"><span>This answers it: mark resolved</span></label><div class="row"><button class="btn btn-dark">Send reply</button><button type="button" class="btn btn-ghost btn-sm" data-ask-cop>${svgIcon("send", 16)} Draft with the Copilot</button></div></form>
       ${c.handled_by !== "organiser" ? html`<form class="stack card flat" data-transfer><strong>Pass to the organiser</strong>
         ${suggestions.length ? html`<div class="field"><label for="sr-pick">Events this customer booked</label><select id="sr-pick" name="pick"><option value="">Choose…</option>${suggestions.map((x, i) => html`<option value="${i}">${x.event_title} · ${x.organiser_name} (${x.organiser_ref || ""})</option>`)}</select></div>` : ""}
         <div class="field"><label for="sr-org">Or find an organiser</label><input id="sr-org" list="sr-orgs" placeholder="Name or ORG-…" autocomplete="off"><datalist id="sr-orgs"></datalist></div>
@@ -1189,6 +1189,7 @@ async function supportCase(id) {
       <form class="row" data-status><label class="sr-only" for="sr-st">Status</label><select id="sr-st" name="status">${["open", "in_progress", "resolved", "closed"].map((s) => html`<option ${raw(s === c.status ? "selected" : "")}>${s}</option>`)}</select><button class="btn btn-ghost btn-sm">Update status</button></form>` : ""}
   </div>`, { wide: true, onClose: support });
   if ($("[data-reply]", dlg)) onSubmit($("[data-reply]", dlg), async (v) => { await post(`/api/admin/support/${id}/reply`, { message: v.message, resolve: !!v.resolve }); toast("Reply emailed to the customer.", "good"); dlg.close(); });
+  $("[data-ask-cop]", dlg)?.addEventListener("click", () => { dlg.close(); askCopilot(`Read inquiry ${c.reference} and draft a reply to the customer.`); });
   if ($("[data-status]", dlg)) onSubmit($("[data-status]", dlg), async (v) => { await post(`/api/admin/support/${id}`, { status: v.status }); toast("Status updated.", "good"); dlg.close(); });
   $("[data-back]", dlg)?.addEventListener("click", async () => { await post(`/api/admin/support/${id}/take-back`); toast("Taken back.", "good"); dlg.close(); });
   const tf = $("[data-transfer]", dlg);

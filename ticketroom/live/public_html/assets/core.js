@@ -2163,6 +2163,10 @@ function drawTabBar() {
   const tabs = cfg.tabs.map(([href, label]) => [side.querySelector(`a[href="${href}"]`), href, label]).filter(([a]) => shownLink(a)).slice(0, 4);
   // Something waiting in a section that has no tab of its own: a dot on More.
   const elsewhere = $$(".count", side).some((c) => shownLink(c.closest("a")) && !tabs.some(([a]) => a.contains(c)));
+  // Drawn again only when a tab, a count or the dot changed, so the bar does not blink.
+  const sig = JSON.stringify([tabPortal, tabs.map(([a, href, label]) => [href, label, a.querySelector(".count")?.textContent.trim() || "", getComputedStyle(a).getPropertyValue("--ico")]), elsewhere]);
+  if (bar.dataset.sig === sig) { syncTabBar(); return; }
+  bar.dataset.sig = sig;
   render(bar, html`${tabs.map(([a, href, label]) => { const n = a.querySelector(".count")?.textContent.trim(); return html`<a href="${href}"><span class="tab-ico" aria-hidden="true"></span><span class="tab-label">${label}</span>${n ? html`<span class="tab-badge">${n}</span>` : ""}</a>`; })}
     <button type="button" class="tab-more" data-tab-more aria-haspopup="dialog">${svgIcon(cfg.more[1], 22)}<span class="tab-label">${cfg.more[0]}</span>${elsewhere ? html`<span class="tab-dot"><span class="sr-only">, something needs you</span></span>` : ""}</button>`);
   $$("a", bar).forEach((t, i) => copyIcon(tabs[i][0], t));
@@ -2282,8 +2286,9 @@ export function pullToRefresh(when, run) {
 }
 
 // Cards and sections that start below the fold rise in as they scroll into view.
+// Not on touch screens: there a quick swipe outruns it and cards blink in late.
 function revealOnScroll() {
-  if (navigator.webdriver || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (navigator.webdriver || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches || matchMedia("(hover: none) and (pointer: coarse)").matches) return;
   if (document.querySelector(".shell > #sidenav, .side")) return;
   const io = new IntersectionObserver((entries) => entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("rv-in"); io.unobserve(en.target); } }), { rootMargin: "0px 0px -8% 0px" });
   const seen = new WeakSet();

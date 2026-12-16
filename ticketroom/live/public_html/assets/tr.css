@@ -117,6 +117,8 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .badge.warn { background: var(--warn-bg); color: var(--warn); } .badge.info { background: var(--info-bg); color: var(--info); }
 .badge.amber { background: var(--amber-100); color: #7A4C00; }
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+/* On a phone a wide table scrolls sideways in its box instead of squeezing names and dates to a word a line. */
+@media (max-width: 720px) { .table-wrap td:not(.num) { min-width: 7.5em; } }
 table { border-collapse: collapse; width: 100%; font-size: .92rem; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
 th { font-size: .76rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--card-2); font-weight: 700; white-space: nowrap; }
@@ -705,7 +707,9 @@ html.maint-on body > *:not(.maint-screen) { display: none !important; }
 
 /* ---------- calm first paint (see pageReady in core.js) ---------- */
 html.booting #main, html.booting #footer, html.booting .site-banner, html.booting .pw-nag, html.booting #sidenav, html.booting #header nav, html.booting .menu-toggle { visibility: hidden; }
-html.booting body::after { content: ""; position: fixed; left: 50%; top: 40vh; width: 28px; height: 28px; margin-left: -14px; border: 3px solid var(--line); border-top-color: var(--navy-900); border-radius: 50%; animation: spin .8s linear infinite; }
+html.booting body::after { content: ""; position: fixed; left: 50%; top: 40vh; width: 28px; height: 28px; margin-left: -14px; border: 3px solid var(--line); border-top-color: var(--navy-900); border-radius: 50%; opacity: 0; animation: spin .8s linear infinite, boot-spin-in .2s ease .5s forwards; }
+/* The spinner only shows when a page is slow, so a quick page change does not flash it. */
+@keyframes boot-spin-in { to { opacity: 1; } }
 body.venue main#main { min-height: 0; }
 #main { min-height: calc(100vh - 64px); }
 /* Moving between sections of a portal: the page keeps its height and fades a
@@ -725,6 +729,9 @@ body:has(> .shell) > .shell { flex: 1 1 auto; min-width: 0; min-height: 0; }
 .site-header { view-transition-name: site-header; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+/* Phones and tablets switch pages straight away: on iPhone the fade ran into the
+   half-loaded next page and read as a flicker. */
+@media (hover: none) and (pointer: coarse) { @view-transition { navigation: none; } }
 
 /* ---------- QR codes ---------- */
 .qr-panel { display: grid; gap: 12px; justify-items: start; }
@@ -983,6 +990,7 @@ body.venue .desk .field label, body.venue .desk .check span { color: #C8D4EA; }
 .active-chip:hover span { background: var(--amber-500); color: var(--navy-950); }
 .event-card .dist { color: var(--t-navy-900); font-weight: 700; }
 .empty-filters { grid-column: 1 / -1; padding: 32px 20px; }
+.empty-actions { justify-content: center; flex-wrap: wrap; gap: 10px; }
 dialog .filters { display: grid; gap: 4px; }
 .filters section { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .filters section:first-child { padding-top: 0; }
@@ -1248,6 +1256,10 @@ button.side-profile:hover { background: rgba(255,255,255,.13); }
 .tix-single { max-width: 640px; margin: 0 auto; }
 .tix-bar { position: sticky; bottom: 0; z-index: 30; margin: 16px calc(-1 * var(--gutter)) 0; padding: 10px var(--gutter); background: rgba(255,255,255,.97); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(11,29,63,.08); }
 .tix-bar strong { display: block; font-size: 1.1rem; }
+/* Ticket sales (specials): a small label, the usual price crossed out. */
+.tt-sale, .sale-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--amber-500); color: var(--navy-950); font-size: .72rem; font-weight: 800; letter-spacing: .02em; line-height: 1.5; vertical-align: middle; }
+.tt-was { color: var(--muted); font-weight: 500; }
+.tt-sale-ends { color: var(--ink-2); }
 @media (min-width: 900px) { .tix-bar { display: none; } }
 /* organiser: ticket groups editor */
 .tg-row { display: flex; gap: 14px; align-items: flex-start; }
@@ -1407,7 +1419,7 @@ body.venue .spinner.skel::before, body.venue .spinner.skel::after, body.venue #m
 @keyframes skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 /* A new section fades in. */
 .view-in { animation: view-in .2s ease-out; }
-@keyframes view-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes view-in { from { opacity: .55; } }
 @keyframes sheet-up { from { transform: translateY(32px); opacity: .5; } }
 
 /* Tab bar at the bottom of the portals on a phone; the side menu on a computer. */
@@ -2147,6 +2159,8 @@ fieldset.pp-fields { border: 0; padding: 0; margin: 0; min-width: 0; border-radi
   html[data-theme="dark"] .more-soon { border-color: var(--input-line); }
   html[data-theme="dark"] body.has-side .main tbody tr:hover td { background: var(--card-2); }
   html[data-theme="dark"] .tab-dot { box-shadow: 0 0 0 2px var(--card); }
+  html[data-theme="dark"] .og-n { background: var(--navy-600); }
+  html[data-theme="dark"] :is(.ev2-bar, .tix-bar) { background: rgba(19,28,46,.97); box-shadow: 0 -6px 18px rgba(0,0,0,.35); }
   html[data-theme="dark"] :is(.btn-primary, .side-action, .skip, .portal-tag, .cat-badge, .desk-amt[aria-pressed="true"], .pw-nag a):focus-visible { outline-color: #F1F5FC; box-shadow: 0 0 0 2px var(--page); }
   html[data-theme="dark"] body:not(.venue) .spinner.skel::before, html[data-theme="dark"] body:not(.venue) .spinner.skel::after, html[data-theme="dark"] body:not(.venue) #main > .spinner:only-child::before, html[data-theme="dark"] body:not(.venue) #main > .spinner:only-child::after { background-image: linear-gradient(90deg, #182338 0%, #22304A 50%, #182338 100%); }
 }
@@ -2300,7 +2314,7 @@ html.wr-open { overflow: hidden; }
 @container (min-width: 600px) { .ov-hero .ov-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @container (max-width: 150px) { .ov-hero .ov-stat .v { font-size: 1.08rem; } }
 .ov-hero h3.small.muted { color: rgba(255,255,255,.7); }
-.ov-hero .ov-stat { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 10px 12px; backdrop-filter: blur(2px); }
+.ov-hero .ov-stat { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 10px 12px; }
 .ov-hero .ov-stat .k { color: rgba(255,255,255,.72); }
 .ov-hero .ov-stat .v { color: #fff; }
 .ov-hello { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
@@ -2563,3 +2577,19 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 @keyframes trs-gone { to { opacity: 0; visibility: hidden; } }
 @media print { html.tr-splash::before, .trs { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { html.tr-splash::before, .trs { display: none !important; } }
+.cop-checks { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 10px 0 0; display: grid; gap: 6px; }
+.cop-checks legend { padding: 0 4px; }
+.cop-card td strong { white-space: pre-line; }
+/* On phones a proposal card's rows stack (field, then the value), so long
+   text such as a drafted reply wraps instead of running off the screen. */
+@media (max-width: 600px) {
+  .cop-card .table-wrap { overflow: visible; }
+  .cop-card table, .cop-card tbody, .cop-card tr, .cop-card .table-wrap td { display: block; width: auto; min-width: 0; }
+  .cop-card thead { display: none; }
+  .cop-card tr { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .cop-card tr:last-child { border-bottom: 0; }
+  .cop-card .table-wrap td { padding: 2px 0; border: 0; text-align: left; }
+  .cop-card .table-wrap td:first-child { font-size: .78rem; color: var(--muted); }
+  .cop-card .table-wrap td[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: .78rem; }
+  .cop-card .table-wrap td.cop-none { display: none; }
+}

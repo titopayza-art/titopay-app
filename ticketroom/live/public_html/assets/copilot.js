@@ -23,6 +23,10 @@ const rid = () => "r" + Array.from(crypto.getRandomValues(new Uint8Array(10)), (
 
 let st = null;
 
+// Other admin screens open the Copilot with a question ready (not sent, so
+// nothing is spent until the admin presses Send).
+let prefill = "";
+export function askCopilot(text) { prefill = String(text || ""); location.hash = "#/copilot"; }
 export async function copilotPage(main, { head }) {
   const info = await get(BASE);
   const tab = TABS.some(([k]) => k === store.get(KEEP + "_tab")) ? store.get(KEEP + "_tab") : "chat";
@@ -31,7 +35,7 @@ export async function copilotPage(main, { head }) {
   const action = s.stopped
     ? (info.isAdmin ? html`<button class="btn btn-primary" data-start>${svgIcon("power", 16)} Turn back on</button>` : "")
     : html`<button class="btn btn-ghost" data-stop>${svgIcon("power", 16)} Emergency stop</button>`;
-  render(main, html`${head("AI Copilot", "Ask about sales, stock and what needs doing. Every figure comes from TicketRoom's records. Changes are only proposed: nothing happens until you approve the card.", action)}
+  render(main, html`${head("AI Copilot", "Ask about sales, stock and what needs doing, or have it draft answers to customer inquiries and prepare the team's decisions. Every figure comes from TicketRoom's records. Nothing is sent or changed until you approve the card.", action)}
     ${info.blocked ? html`<p class="callout ${s.stopped ? "bad" : "warn"} cop-banner">${info.blockedText}</p>` : ""}
     <div class="tabs" role="tablist">${TABS.map(([k, l]) => html`<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`)}</div>
     <div id="cop-body"></div>`);
@@ -71,7 +75,7 @@ async function chatTab(body) {
       <div class="cop-msgs" data-msgs aria-live="polite"></div>
       <form class="cop-input" data-form>
         <div class="cop-files" data-files></div>
-        <textarea rows="2" maxlength="${s.maxChars}" placeholder="Ask about sales, stock, orders or the queue" aria-label="Your question" ${raw(st.info.blocked ? "disabled" : "")}></textarea>
+        <textarea rows="2" maxlength="${s.maxChars}" placeholder="Ask about sales, stock, orders, inquiries or the queue" aria-label="Your question" ${raw(st.info.blocked ? "disabled" : "")}></textarea>
         <div class="cop-input-row">
           ${s.attachments ? html`<label class="btn btn-ghost btn-sm cop-attach" title="Attach a CSV, Excel, PDF, text file or image">${svgIcon("clip", 16)}<span class="sr-only">Attach a file</span><input type="file" class="sr-only" accept=".csv,.xlsx,.pdf,.txt,.png,.jpg,.jpeg,.webp" multiple data-file ${raw(st.info.blocked ? "disabled" : "")}></label>` : ""}
           ${s.advanced ? html`<label class="check small cop-adv"><input type="checkbox" data-adv> Deeper analysis</label>` : ""}
@@ -92,6 +96,7 @@ async function chatTab(body) {
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(ta.value); } });
   $("[data-file]", body)?.addEventListener("change", (e) => { attach([...e.target.files]); e.target.value = ""; });
   $("[data-msgs]", body).addEventListener("click", onThreadClick);
+  if (prefill) { await openConv(null); ta.value = prefill; prefill = ""; ta.focus(); return; }
   await openConv(st.convId && list.some((c) => c.id === st.convId) ? st.convId : null);
 }
 
@@ -174,16 +179,17 @@ function cardView(a) {
   const open = a.status === "proposed";
   const stock = (x) => x ? html`<p class="small cop-stock">Sold ${x.sold} · held in baskets ${x.held} · available to buy now ${x.availableNow}, after the change <strong>${x.availableAfter}</strong>${x.onSaleAfter ? "" : " (not on sale)"}</p>` : "";
   return html`<article class="cop-card" data-action="${a.id}">
-    <div class="cop-card-head"><div><span class="tiny muted">${a.revertOf ? "Undo, for approval" : "Proposed change"}${a.count > 1 ? ` · ${a.count} records, all or nothing` : ""}</span><h4 class="mb-0">${a.title}</h4></div><span class="badge ${tone}">${label}</span></div>
+    <div class="cop-card-head"><div><span class="tiny muted">${a.revertOf ? "Undo, for approval" : a.decision ? "Decision, for your approval" : "Proposed change"}${a.count > 1 ? ` · ${a.count} records, all or nothing` : ""}</span><h4 class="mb-0">${a.title}</h4></div><span class="badge ${tone}">${label}</span></div>
     ${a.ops.map((op) => html`<div class="cop-op">${a.ops.length > 1 ? html`<p class="small mb-0"><strong>${op.label}</strong></p>` : ""}
-      <div class="table-wrap"><table><thead><tr><th>Field</th><th>Now</th><th>After</th><th class="num">Change</th></tr></thead><tbody>${op.lines.map((l) => html`<tr><td>${l.field}</td><td>${l.now || "–"}</td><td><strong>${l.proposed}</strong></td><td class="num">${l.diff}</td></tr>`)}</tbody></table></div>${stock(op.stock)}</div>`)}
+      <div class="table-wrap"><table><thead><tr><th>Field</th><th>Now</th><th>After</th><th class="num">Change</th></tr></thead><tbody>${op.lines.map((l) => html`<tr><td>${l.field}</td><td class="${l.now ? "" : "cop-none"}" data-l="Now">${l.now || "–"}</td><td><strong>${l.proposed}</strong></td><td class="num${l.diff ? "" : " cop-none"}" data-l="Change">${l.diff}</td></tr>`)}</tbody></table></div>${stock(op.stock)}
+      ${open && st.info.canAct && op.checks ? html`<fieldset class="cop-checks"><legend class="small"><strong>Review checks</strong> (all needed to approve)</legend>${op.checks.map((c) => html`<label class="check small"><input type="checkbox" data-check="${c.key}"> ${c.label}</label>`)}</fieldset>` : ""}</div>`)}
     ${a.warnings.length ? html`<div class="callout warn small"><strong>Check before approving</strong><ul class="mb-0">${a.warnings.map((w) => html`<li>${w}</li>`)}</ul></div>` : ""}
     ${a.problems.length ? html`<div class="callout bad small"><strong>These rows must be fixed first. Nothing will be applied.</strong><ul class="mb-0">${a.problems.map((p) => html`<li>${p.row}: ${p.problem}</li>`)}</ul></div>` : ""}
     ${a.error ? html`<p class="callout bad small mb-0">${a.error}</p>` : ""}
     ${open && st.info.canAct ? html`${a.highImpact ? html`<label class="check small"><input type="checkbox" data-hi> I checked these figures. This change touches many records or a lot of stock.</label>` : ""}
       <div class="row end"><span class="tiny muted grow">Expires at ${fmtTime(a.expiresAt)}</span><button type="button" class="btn btn-ghost btn-sm" data-reject>Reject</button><button type="button" class="btn btn-good btn-sm" data-approve>${svgIcon("check", 16)} Approve and apply</button></div>` : ""}
     ${a.status === "needs_fix" ? html`<div class="row end"><button type="button" class="btn btn-ghost btn-sm" data-reject>Discard</button></div>` : ""}
-    ${a.status === "executed" ? html`<div class="row end"><span class="tiny muted grow">Applied ${fmtDateTime(a.executedAt)}. Recorded in the Audit log.</span><a class="btn btn-ghost btn-sm" href="${BASE}/actions/${a.id}/report" download>${svgIcon("download", 16)} Report</a>${a.canRevert && st.info.isAdmin ? html`<button type="button" class="btn btn-ghost btn-sm" data-revert>${svgIcon("undo", 16)} Undo</button>` : ""}</div>` : ""}
+    ${a.status === "executed" ? html`<div class="row end"><span class="tiny muted grow">${a.decision ? "Decided" : "Applied"} ${fmtDateTime(a.executedAt)}. Recorded in the Audit log.</span><a class="btn btn-ghost btn-sm" href="${BASE}/actions/${a.id}/report" download>${svgIcon("download", 16)} Report</a>${a.canRevert && st.info.isAdmin ? html`<button type="button" class="btn btn-ghost btn-sm" data-revert>${svgIcon("undo", 16)} Undo</button>` : ""}</div>` : ""}
   </article>`;
 }
 
@@ -206,7 +212,10 @@ async function onThreadClick(e) {
     if (b.hasAttribute("data-approve")) {
       const hi = $("[data-hi]", cardEl);
       if (hi && !hi.checked) { toast("Tick the box to confirm you checked the figures.", "bad"); b.disabled = false; return; }
-      const { action } = await post(`${BASE}/actions/${a.id}/approve`, { digest: a.digest, confirmHighImpact: hi ? hi.checked : undefined }, { timeoutMs: 60000 });
+      const boxes = [...cardEl.querySelectorAll("[data-check]")];
+      if (boxes.some((x) => !x.checked)) { toast("Tick every review check before approving.", "bad"); b.disabled = false; return; }
+      const checks = boxes.length ? Object.fromEntries(boxes.map((x) => [x.dataset.check, true])) : undefined;
+      const { action } = await post(`${BASE}/actions/${a.id}/approve`, { digest: a.digest, confirmHighImpact: hi ? hi.checked : undefined, checks }, { timeoutMs: 60000 });
       swap(action); toast("Applied.", "good");
     } else if (b.hasAttribute("data-reject")) {
       const { action } = await post(`${BASE}/actions/${a.id}/reject`, {});

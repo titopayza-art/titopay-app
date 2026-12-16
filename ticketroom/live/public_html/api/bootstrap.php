@@ -249,7 +249,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 73;
+const SCHEMA_VERSION = 74;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -688,6 +688,19 @@ const UPGRADES = [
         ],
     ],
     // AI Copilot in the admin portal: conversations, proposed changes and files (lib/copilot.php).
+    // Ticket sales (specials) set by organisers (routes/organiser.php,
+    // tt_end_sales in lib/domain.php): three added columns, all empty, so
+    // every existing ticket keeps its price.
+    74 => [
+        'ALTER TABLE ticket_types ADD COLUMN regular_price_cents INTEGER',
+        'ALTER TABLE ticket_types ADD COLUMN sale_label TEXT',
+        'ALTER TABLE ticket_types ADD COLUMN sale_ends_at TEXT',
+        'mysql' => [
+            'ALTER TABLE ticket_types ADD COLUMN regular_price_cents BIGINT NULL',
+            'ALTER TABLE ticket_types ADD COLUMN sale_label MEDIUMTEXT NULL',
+            'ALTER TABLE ticket_types ADD COLUMN sale_ends_at MEDIUMTEXT NULL',
+        ],
+    ],
     // Run clubs and tours or attractions on a calendar (lib/schedule.php):
     // added columns and one new table; existing events stay one-off events.
     73 => [
@@ -1013,6 +1026,8 @@ function jobs(): array
 {
     return [
         ['expire-orders', 60, fn() => expire_due_orders()],
+        // Ticket sales (specials) that have reached their end time go back to the usual price.
+        ['end-ticket-sales', 60, fn() => tt_end_sales()],
         ['event-reminders', 600, fn() => send_reminders()], ['venue-reveals', 600, fn() => maps_send_reveals()], ['prereg-on-sale', 300, fn() => prereg_send_on_sale()], ['wrapped-email', 300, fn() => wrapped_send_batch()],
         ['scanner-guides', 3600, fn() => send_scanner_guides()],
         // Every 5 days while an event sells: tickets sold and left, and how to sell faster.

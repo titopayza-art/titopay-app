@@ -45,7 +45,7 @@ function setting_defaults(): array
         // switches it on after a passed connection test. Every limit is finite.
         // Money in rand cents. Empty models mean the AI Chatbot's model.
         'copilot' => ['enabled' => false, 'stopped' => false, 'stoppedAt' => null, 'stoppedBy' => null, 'model' => '', 'advancedModel' => '',
-            'features' => array_fill_keys(array_keys(COP_FEATURES), true), 'actions' => array_fill_keys(array_keys(COP_ACTION_GROUPS), true),
+            'features' => array_fill_keys(array_keys(COP_FEATURES), true), 'actions' => ['adminDesk' => false, 'inquiries' => false] + array_fill_keys(array_keys(COP_ACTION_GROUPS), true),
             'requestsPerDay' => 300, 'perAdminHour' => 60, 'dailyRandCents' => 5000, 'monthlyRandCents' => 50000, 'maxInputTokens' => 30000, 'maxOutputTokens' => 2048,
             'maxToolCalls' => 6, 'timeoutSeconds' => 60, 'maxMessages' => 120, 'bulkLimit' => 100, 'highImpactRows' => 10, 'approvalMinutes' => 60, 'maxAttachmentKb' => 2048,
             'retentionDays' => 90, 'lastTest' => null, 'liveCheck' => null],

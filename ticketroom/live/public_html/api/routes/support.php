@@ -40,16 +40,21 @@ route('POST', '/api/admin/support/:id/reply', function ($a) {
     $u = adm_admin_or_support();
     limit('supreply', 120, 3600, $u['id']);
     $b = check(body(), ['message' => R::text(['min' => 2, 'max' => 5000]), 'resolve' => R::bool()]);
-    $c = sup_case($a['id']);
-    tx(function () use ($u, $b, $c) {
-        sup_note($c['id'], $u['id'], 'ticketroom', $b['message'], true);
-        outbox_enqueue(['to' => $c['email'], 'userId' => $c['user_id']] + tpl('supportReply', ['name' => $c['full_name'], 'subject' => $c['subject'], 'reference' => $c['reference'], 'message' => $b['message'],
-            'from' => explode(' ', $u['fullName'])[0] . ', TicketRoom customer care']));
-        q('UPDATE support_cases SET status = ?, assigned_to = COALESCE(assigned_to, ?), updated_at = ? WHERE id = ?', [$b['resolve'] ? 'resolved' : 'in_progress', $u['id'], now_iso(), $c['id']]);
-        audit('support.replied', ['actor' => $u, 'entityType' => 'support_case', 'entityId' => $c['id']]);
-    });
+    sup_reply($u, sup_case($a['id']), $b['message'], $b['resolve']);
     return ['ok' => true];
 });
+// Email a reply to the customer and keep it on the case. Also used when an
+// admin approves a reply the Copilot drafted (lib/copilot.php).
+function sup_reply(array $u, array $c, string $message, bool $resolve, array $auditExtra = []): void
+{
+    tx(function () use ($u, $c, $message, $resolve, $auditExtra) {
+        sup_note($c['id'], $u['id'], 'ticketroom', $message, true);
+        outbox_enqueue(['to' => $c['email'], 'userId' => $c['user_id']] + tpl('supportReply', ['name' => $c['full_name'], 'subject' => $c['subject'], 'reference' => $c['reference'], 'message' => $message,
+            'from' => explode(' ', $u['fullName'])[0] . ', TicketRoom customer care']));
+        q('UPDATE support_cases SET status = ?, assigned_to = COALESCE(assigned_to, ?), updated_at = ? WHERE id = ?', [$resolve ? 'resolved' : 'in_progress', $u['id'], now_iso(), $c['id']]);
+        audit('support.replied', ['actor' => $u, 'entityType' => 'support_case', 'entityId' => $c['id']] + ($auditExtra ? ['details' => $auditExtra] : []));
+    });
+}
 // Pass a question to the organiser it belongs to.
 route('POST', '/api/admin/support/:id/transfer', function ($a) {
     $u = adm_admin_or_support();

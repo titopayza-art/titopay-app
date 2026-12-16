@@ -216,7 +216,12 @@ route('GET', '/api/admin/organisers', function () {
 route('POST', '/api/admin/organisers/:id/status', function ($a) {
     $u = adm_admin();
     $b = check(body(), ['status' => R::oneOf(['approved', 'rejected', 'suspended']), 'reason' => R::str(['optional' => true, 'max' => 400])]);
-    $id = $a['id'];
+    return ['organiser' => adm_organiser_status($u, $a['id'], $b)];
+});
+// Approve, decline or suspend an organiser (also used by the AI Copilot, lib/copilot.php,
+// once an admin approves its card): the owner is emailed as before.
+function adm_organiser_status(array $u, string $id, array $b): array
+{
     $org = tx(function () use ($b, $u, $id) {
         $approved = $b['status'] === 'approved';
         if (!affected('UPDATE organisers SET status = ?, approved_at = CASE WHEN ? THEN ? ELSE approved_at END, approved_by = CASE WHEN ? THEN ? ELSE approved_by END WHERE id = ?',
@@ -241,8 +246,8 @@ route('POST', '/api/admin/organisers/:id/status', function ($a) {
         return row('SELECT id, status FROM organisers WHERE id = ?', [$id]);
     });
     audit("organiser.{$b['status']}", ['actor' => $u, 'entityType' => 'organiser', 'entityId' => $id, 'organiserId' => $id, 'details' => ['reason' => $b['reason'] ?? null]]);
-    return ['organiser' => $org];
-});
+    return $org;
+}
 
 // Negotiated commission for one organiser (null = platform default).
 route('POST', '/api/admin/organisers/:id/commission', function ($a) {
@@ -364,6 +369,13 @@ route('POST', '/api/admin/event-change-requests/:id/review', function ($a) {
             'attendeeImpactReviewed' => R::bool(), 'complianceAndOperationsChecked' => R::bool(),
         ]),
     ]);
+    return adm_change_review($u, $a['id'], $b);
+});
+// Approve or reject an organiser's change request on a live event, with the four
+// review checks (also used by the AI Copilot: the admin ticks the same checks on its card).
+function adm_change_review(array $u, string $id, array $b): array
+{
+    $a = ['id' => $id];
     if ($b['action'] === 'approve' && in_array(false, $b['checks'], true)) throw bad('Complete every review check before approving the changes.', ['checks' => 'All checks are required.']);
     $result = tx(function () use ($a, $b, $u) {
         $request = row("SELECT * FROM event_change_requests WHERE id = ?", [$a['id']]);
@@ -453,7 +465,7 @@ route('POST', '/api/admin/event-change-requests/:id/review', function ($a) {
         if ($result['resaleWasEnabled']) resale_close_event($u, $result['event']['id'], 'resale_off');
     }
     return ['ok' => true, 'status' => $b['action'] === 'approve' ? 'approved' : 'rejected', 'attendeeNoticeSent' => $result['noticeCount'] > 0, 'attendeeNoticesQueued' => $result['noticeCount']];
-});
+}
 
 // Platform admins may create or disable event-bound promo codes and vouchers.
 // Finance/support roles can view the standard event tools, but cannot change
@@ -485,8 +497,15 @@ route('PATCH', '/api/admin/promo-codes/:id', function ($a) {
 route('POST', '/api/admin/events/:id/status', function ($a) {
     $u = adm_admin();
     $b = check(body(), ['action' => R::oneOf(['publish', 'reject', 'suspend', 'reinstate', 'feature', 'unfeature']), 'reason' => R::str(['optional' => true, 'max' => 400])]);
+    adm_event_status($u, $a['id'], $b);
+    return ['ok' => true];
+});
+// Publish, send back, suspend, reinstate or feature an event (also used by the
+// AI Copilot once an admin approves its card). Publishing still needs FICA.
+function adm_event_status(array $u, string $id, array $b): void
+{
     $reason = $b['reason'] ?? null;
-    $ev = row('SELECT * FROM events WHERE id = ?', [$a['id']]);
+    $ev = row('SELECT * FROM events WHERE id = ?', [$id]);
     if (!$ev) throw not_found('Event not found.');
     if ($b['action'] === 'feature' && $ev['status'] !== 'published') throw conflict('Only published events can be featured.', 'event_not_published');
     if ($b['action'] === 'feature' && !(int) $ev['featured'] && (int) val("SELECT count(*) FROM events WHERE featured = 1 AND status = 'published' AND ends_at > ?", [now_iso()]) >= 6) throw conflict('The featured rail is full. Unfeature an event before adding another.', 'featured_limit');
@@ -518,8 +537,7 @@ route('POST', '/api/admin/events/:id/status', function ($a) {
         q('UPDATE events SET featured = ? WHERE id = ?', [$b['action'] === 'feature' ? 1 : 0, $ev['id']]);
     }
     audit("event.{$b['action']}", ['actor' => $u, 'entityType' => 'event', 'entityId' => $ev['id'], 'organiserId' => $ev['organiser_id'], 'details' => ['reason' => $reason]]);
-    return ['ok' => true];
-});
+}
 
 // Cancelling an event stops sales. Every paid order gets a full refund raised
 // for finance; an order that already has a refund on its way is listed, and
@@ -1051,10 +1069,14 @@ route('GET', '/api/admin/support', function () {
 route('POST', '/api/admin/support/:id', function ($a) {
     $u = adm_admin_or_support();
     $b = check(body(), ['status' => R::oneOf(['open', 'in_progress', 'resolved', 'closed']), 'resolution' => R::text(['optional' => true, 'max' => 2000])]);
-    q('UPDATE support_cases SET status = ?, resolution = COALESCE(?, resolution), assigned_to = COALESCE(assigned_to, ?), updated_at = ? WHERE id = ?',
-        [$b['status'], ($b['resolution'] ?? '') !== '' ? $b['resolution'] : null, $u['id'], now_iso(), $a['id']]);
+    adm_support_update($u, $a['id'], $b);
     return ['ok' => true];
 });
+function adm_support_update(array $u, string $id, array $b): int
+{
+    return affected('UPDATE support_cases SET status = ?, resolution = COALESCE(?, resolution), assigned_to = COALESCE(assigned_to, ?), updated_at = ? WHERE id = ?',
+        [$b['status'], ($b['resolution'] ?? '') !== '' ? $b['resolution'] : null, $u['id'], now_iso(), $id]);
+}
 
 route('GET', '/api/admin/outbox', function () {
     adm_any();

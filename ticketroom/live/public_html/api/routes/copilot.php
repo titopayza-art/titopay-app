@@ -146,8 +146,9 @@ route('POST', '/api/admin/copilot/conversations/:id/messages', function ($a) {
 route('POST', '/api/admin/copilot/actions/:id/approve', function ($a) {
     $u = cop_user();
     limit('copapprove', 60, 3600, $u['id']);
-    $b = check(body(), ['digest' => R::str(['min' => 8, 'max' => 80]), 'confirmHighImpact' => R::bool(['optional' => true])]);
-    return ['action' => cop_execute($a['id'], $u, $b['digest'], !empty($b['confirmHighImpact']))];
+    $b = check(body(), ['digest' => R::str(['min' => 8, 'max' => 80]), 'confirmHighImpact' => R::bool(['optional' => true]),
+        'checks' => R::obj(array_map(fn() => R::bool(['optional' => true]), COP_CHANGE_CHECKS), ['optional' => true])]);
+    return ['action' => cop_execute($a['id'], $u, $b['digest'], !empty($b['confirmHighImpact']), (array) ($b['checks'] ?? []))];
 });
 route('POST', '/api/admin/copilot/actions/:id/reject', function ($a) {
     $u = cop_user();

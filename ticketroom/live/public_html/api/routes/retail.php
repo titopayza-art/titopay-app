@@ -200,6 +200,7 @@ route('GET', '/api/retail/events/:eventId/box-office', function ($a) {
     retail_require_enabled();
     $u = require_auth(); $p = retail_member($u);
     $ev = row("SELECT * FROM events WHERE id = ? AND status = 'published' AND ends_at > ?", [$a['eventId'], now_iso()]); if (!$ev) throw not_found('Event not found.');
+    tt_end_sales($ev['id']);
     $ticketTypes = rows('SELECT id,name,price_cents,quantity_total,quantity_sold,quantity_held,per_order_limit,status,sales_start_at,sales_end_at FROM ticket_types WHERE event_id = ? ORDER BY created_at', [$ev['id']]);
     $shift = retail_open_shift($ev['id'], $p['id'], $u['id']);
     $pending = rows("SELECT o.id AS order_id,o.reference,o.total_cents,o.expires_at,i.tender_method,i.created_at FROM door_order_intents i JOIN orders o ON o.id=i.order_id WHERE i.event_id=? AND i.retail_partner_id=? AND (?=1 OR i.cashier_id=?) AND i.status='awaiting_tender' AND o.status='pending_payment' ORDER BY i.created_at", [$ev['id'],$p['id'],$p['role']==='owner'?1:0,$u['id']]);

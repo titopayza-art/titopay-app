@@ -381,6 +381,11 @@ CREATE TABLE ticket_types (
   admits          INTEGER NOT NULL DEFAULT 1 CHECK (admits BETWEEN 1 AND 20),
   group_name      TEXT,
   release_after   TEXT,
+  -- A sale (special): price_cents is the sale price while regular_price_cents
+  -- holds the usual price; when the sale ends the usual price comes back.
+  regular_price_cents INTEGER,
+  sale_label      TEXT,
+  sale_ends_at    TEXT,
   CHECK (quantity_sold + quantity_held <= quantity_total)
 );
 CREATE INDEX ticket_types_event_idx ON ticket_types (event_id);

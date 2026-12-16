@@ -1,4 +1,4 @@
-// The public home page (landing page), L1-L10:
+// The public home page (landing page), L1-L11:
 //   L1 the announcement is a slim, dismissible bar above the site header (still
 //      set in Admin > Site settings), and the events follow the hero directly
 //   L2 the sample ticket: in the opening section on a phone (realistic size),
@@ -16,6 +16,9 @@
 //   L9 on a phone the plain list shows the first 4 events and "See all N events";
 //      a search shows them all
 //   L10 the stock announcement ("Start selling") is off until an admin saves one
+//   L11 phone: tapping quick filters one after another keeps the chips row (the
+//      side-scroll fade must not turn it into "Show more events"); a filter with no
+//      events offers Change filters and Clear filters, and Clear filters brings them back
 //
 //   node ticketroom/live/dev/tests/landing.js <dir from serve.sh> [port]
 //   TR_ONLY=L3 runs one item.
@@ -346,6 +349,34 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
       sql(DATA, "DELETE FROM site_settings WHERE \"key\" = 'banner'");
       for (const row of stock) sql(DATA, "INSERT INTO site_settings (\"key\", value, updated_at) VALUES ('banner', ?, ?)", [row.value, new Date().toISOString()]);
     }
+  });
+
+  await test("L11 phone: quick filters keep working tap after tap; an empty result offers Clear filters", async () => {
+    const p = await open(PHONE);
+    // "Today" finds nothing here, whatever the seeded dates are.
+    await p.route(/\/api\/public\/events\?.*when=today/, async (route) => {
+      try { const res = await route.fetch(); const b = await res.json(); await route.fulfill({ response: res, json: { ...b, events: [], total: 0 } }); } catch { /* page closed */ }
+    });
+    const row = () => p.evaluate(() => { const r = document.querySelector(".chips[aria-label='Quick filters']"); return { n: r.querySelectorAll("button.chip").length, text: r.textContent }; });
+    const settle = async () => { await p.waitForFunction(() => !document.querySelector("#grid .spinner")); await p.waitForTimeout(400); };
+    const start = await row();
+    assert(start.n >= 4, `quick chips at the start: ${start.n}`);
+    for (const when of ["week", "today", "weekend", "today"]) {
+      await p.click(`.chips [data-when='${when}']`); await settle();
+      const r = await row();
+      assert(r.n === start.n && !/Show more events/.test(r.text), `after ${when}: ${r.n} chips, row says "${r.text.trim().slice(0, 40)}"`);
+      assert(await p.evaluate(() => { const b = document.querySelector("[data-more-events]"); return !!b && b.tagName === "BUTTON" && !!b.closest("[data-more-wrap]"); }), `after ${when}: the Show more events button moved`);
+    }
+    assert(await p.locator("#grid .empty-filters").isVisible(), "no empty message for Today");
+    assert(await p.locator("[data-filters-again]").isVisible() && await p.locator("[data-clear-filters]").isVisible(), "the empty message lacks Change filters or Clear filters");
+    await shot(p, "L11-empty");
+    await p.click("[data-clear-filters]"); await settle();
+    assert(await p.locator("#grid .event-card").count() > 0, "Clear filters did not bring the events back");
+    assert(await p.evaluate(() => !document.querySelector("[data-active] .active-chip")), "a filter is still on after Clear filters");
+    assert((await row()).n === start.n, "chips row changed after Clear filters");
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "sideways scroll");
+    assert(!p.problems.length, p.problems.join("; "));
+    await p.ctx.close();
   });
 
   await admin.call("PUT", "/api/admin/settings/banner", bannerBefore).catch(() => {});

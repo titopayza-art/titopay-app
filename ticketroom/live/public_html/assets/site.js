@@ -13,7 +13,10 @@ const FORMAT_ONE = { run_club: "Run club", attraction: "Tour or attraction" };
 const isDaily = (e) => !!(e && e.format && e.format !== "event" && e.schedule);
 const saDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(d);
 const datebadge = (d) => html`<div class="datebadge"><b>${dayNum(d)}</b><span>${monShort(d)}</span></div>`;
-const fromPrice = (e) => e.from_price_cents === null ? "" : e.from_price_cents === 0 ? html`<span class="price">Free</span>` : html`<span class="price"><small>From </small>${money(e.from_price_cents)}</span>`;
+const fromPrice = (e) => e.from_price_cents === null ? "" : e.from_price_cents === 0 ? html`<span class="price">Free</span>` : html`<span class="price">${Number(e.on_sale_specials) > 0 ? html`<span class="sale-tag">Special</span> ` : ""}<small>From </small>${money(e.from_price_cents)}</span>`;
+// A ticket on sale: its label, the usual price crossed out, and until when.
+const onSale = (t) => Number(t.regular_price_cents) > Number(t.price_cents);
+const saleNote = (t) => onSale(t) ? html`<span class="tt-sale">${t.sale_label || "Special"}</span> <s class="tt-was" aria-label="Usual price ${moneyExact(t.regular_price_cents)}">${moneyExact(t.regular_price_cents)}</s> ` : "";
 
 function card(e) {
   return html`<a class="event-card" href="/events/${e.slug}">
@@ -227,7 +230,7 @@ async function home() {
       <div class="event-grid mt" id="grid" aria-live="polite">${spinner()}</div>
       <div class="center mt see-all-wrap" data-see-all-wrap hidden><button type="button" class="btn btn-ghost" data-see-all>See all events</button></div>
       <p class="muted small mt" data-result-count aria-live="polite"></p>
-      <div class="center mt" data-more-wrap hidden><button type="button" class="btn btn-ghost" data-more>Show more events</button></div>
+      <div class="center mt" data-more-wrap hidden><button type="button" class="btn btn-ghost" data-more-events>Show more events</button></div>
     </div></section>
     <section class="section pt-0 hidden" id="cities" aria-labelledby="cities-h"><div class="wrap"><h2 id="cities-h">Browse by city</h2><div class="city-grid mt" id="city-grid"></div></div></section>
     <section class="section pt-0 hidden" id="ads-events"><div class="wrap"><div class="row between"><div><span class="cat-label">Sponsored</span><h2 class="mb-0">Featured for event-goers</h2></div><a class="small" href="/advertise">Advertise with us</a></div><div class="poster-rail mt" id="ad-events-rail"></div></div></section>
@@ -309,7 +312,7 @@ async function home() {
     syncQuick();
     const query = new URLSearchParams(filterQuery(state));
     if (offset) query.set("offset", String(offset));
-    const moreButton = $("[data-more]");
+    const moreButton = $("[data-more-events]");
     moreButton.disabled = false; moreButton.textContent = "Show more events";
     if (append) { moreButton.disabled = true; moreButton.textContent = "Loading…"; }
     try {
@@ -327,8 +330,9 @@ async function home() {
     } else {
       render($("#grid"), events.length ? html`${events.map(card)}` : state.q && FILTER_KEYS.every((k) => k === "q" || !state[k])
         ? html`<div class="empty-filters card flat center" data-no-results><h3>No events found for "${state.q}"</h3><p class="muted">Check the spelling, or search for an artist, venue or town.</p><button type="button" class="btn btn-primary" data-clear-search>Clear search</button></div>`
-        : html`<div class="empty-filters card flat center"><h3>No events match those filters</h3><p class="muted">Try a wider distance, other dates, or fewer filters.</p><button type="button" class="btn btn-primary" data-filters-again>Change filters</button></div>`);
+        : html`<div class="empty-filters card flat center"><h3>No events match those filters</h3><p class="muted">Try a wider distance, other dates, or fewer filters.</p><div class="row empty-actions"><button type="button" class="btn btn-primary" data-filters-again>Change filters</button><button type="button" class="btn btn-ghost" data-clear-filters>Clear filters</button></div></div>`);
       $("[data-clear-search]")?.addEventListener("click", () => { state.q = ""; if ($("#q")) $("#q").value = ""; load(); });
+      $("[data-clear-filters]")?.addEventListener("click", () => { for (const k of FILTER_KEYS) if (k !== "q") state[k] = ""; $("#city").value = ""; load(); });
       // A short list fills the row with wider cards and ends with a way to hear about new events.
       const few = events.length > 0 && total < 4;
       $("#grid").className = few ? `event-grid mt few few-${events.length}` : "event-grid mt";
@@ -363,7 +367,7 @@ async function home() {
       console.warn("Event discovery request failed", err);
     }
   };
-  $("[data-more]").addEventListener("click", () => load(true));
+  $("[data-more-events]").addEventListener("click", () => load(true));
   $("[data-see-all]").addEventListener("click", () => {
     seeAll = true;
     $("#grid").classList.remove("is-trimmed");
@@ -821,8 +825,9 @@ async function eventPage(slug, opts = {}) {
       : t.release_state === "scheduled" ? html`<span class="tt-next">Coming soon</span> · opens ${fmtDate(t.sales_start_at, { day: "numeric", month: "short" })} at ${fmtTime(t.sales_start_at)}`
       : t.release_state === "ended" ? html`<span class="tt-out">Sales ended</span>` : "";
     const row = (t) => html`<div class="tt ${buyable(t) ? "" : "tt-locked"}"><div class="info"><div class="name">${t.name}</div>
-          <div class="meta">${t.price_cents === 0 ? "Free" : html`<strong class="tt-price">${moneyExact(t.price_cents)}</strong>${t.fee_cents ? html` <span>+ ${moneyExact(t.fee_cents)} service fee</span>` : ""}`}${!buyable(t) ? "" : t.remaining === 0 ? html` · <span class="tt-out">Sold out</span>` : t.remaining < 25 ? ` · Only ${t.remaining} left` : ""}</div>
+          <div class="meta">${t.price_cents === 0 ? "Free" : html`${saleNote(t)}<strong class="tt-price">${moneyExact(t.price_cents)}</strong>${t.fee_cents ? html` <span>+ ${moneyExact(t.fee_cents)} service fee</span>` : ""}`}${!buyable(t) ? "" : t.remaining === 0 ? html` · <span class="tt-out">Sold out</span>` : t.remaining < 25 ? ` · Only ${t.remaining} left` : ""}</div>
           ${!buyable(t) ? html`<div class="meta">${phaseNote(t)}</div>` : ""}
+          ${onSale(t) && t.sale_ends_at && buyable(t) ? html`<div class="meta tt-sale-ends">Sale price until ${fmtDate(t.sale_ends_at, { day: "numeric", month: "short" })} at ${fmtTime(t.sale_ends_at)}</div>` : ""}
           ${t.admits > 1 || TICKET_KINDS[t.kind]?.note ? html`<div class="meta">${[t.admits > 1 ? `Admits ${t.admits} people` : "", TICKET_KINDS[t.kind]?.note || ""].filter(Boolean).join(" · ")}</div>` : ""}
           ${t.description ? html`<div class="meta">${t.description}</div>` : ""}
           ${t.unlocked ? html`<div class="meta"><span class="tt-next">Unlocked with your code</span></div>` : ""}

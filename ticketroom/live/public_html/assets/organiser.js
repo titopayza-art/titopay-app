@@ -579,6 +579,9 @@ async function ticketsTab(el, d, reload) {
   const reviewRequired = ["published", "suspended"].includes(d.event.status);
   const pendingChangeRequest = d.eventChangeRequests?.find((r) => r.status === "pending");
   const canEditTicket = editable && (!reviewRequired || !pendingChangeRequest);
+  // Sales (specials) apply straight away, also on a live event: they only ever lower the price.
+  const canSale = can("owner", "manager", "marketing") && !["cancelled", "completed", "suspended"].includes(d.event.status) && !d.event.is_free;
+  const onSale = (t) => t.regular_price_cents !== null && t.regular_price_cents !== undefined && Number(t.regular_price_cents) > Number(t.price_cents);
   render(el, html`<section class="card"><div class="card-title"><h3>Ticket types</h3>${canEditTicket ? html`<button class="btn btn-primary btn-sm" data-add>Add ticket type</button>` : ""}</div>
     ${reviewRequired ? html`<p class="callout small">This event is live or suspended. New ticket types and changes to names, prices, quantities, admissions and sale status must be reviewed by TicketRoom before they apply. Existing prices and available tickets stay unchanged while a request is pending.</p>` : ""}
     ${pendingChangeRequest ? html`<p class="callout warn">An event change request is already awaiting review. See it under <a href="#/events/${d.event.id}/details">Details</a>. Withdraw it there before requesting another change.</p>` : ""}
@@ -586,11 +589,12 @@ async function ticketsTab(el, d, reload) {
       ${d.ticketTypes.map((t) => html`<tr><td><strong>${t.name}</strong>${t.group_name ? html`<div class="small"><span class="badge plain">${t.group_name}</span></div>` : ""}${t.description ? html`<div class="small muted">${t.description}</div>` : ""}
         ${t.release_after ? html`<div class="small tt-phase">Opens when ${d.ticketTypes.find((x) => x.id === t.release_after)?.name || "the previous phase"} sells out</div>` : ""}
         ${t.sales_start_at ? html`<div class="small tt-phase">Opens ${fmtDateTime(t.sales_start_at)}</div>` : ""}${t.sales_end_at ? html`<div class="small muted">Stops ${fmtDateTime(t.sales_end_at)}</div>` : ""}</td>
-        <td>${TICKET_KINDS[t.kind]?.label || t.kind}${t.admits > 1 ? html`<div class="small muted">Admits ${t.admits}</div>` : ""}</td><td class="num">${t.price_cents ? moneyExact(t.price_cents) : "Free"}</td>
+        <td>${TICKET_KINDS[t.kind]?.label || t.kind}${t.admits > 1 ? html`<div class="small muted">Admits ${t.admits}</div>` : ""}</td><td class="num">${onSale(t) ? html`<span class="tt-sale">${t.sale_label || "Special"}</span><div><s class="tt-was">${moneyExact(t.regular_price_cents)}</s> <strong>${moneyExact(t.price_cents)}</strong></div>${t.sale_ends_at ? html`<div class="small muted">until ${fmtDateTime(t.sale_ends_at)}</div>` : ""}` : t.price_cents ? moneyExact(t.price_cents) : "Free"}</td>
         <td>${t.quantity_sold} sold${t.quantity_held ? `, ${t.quantity_held} reserved` : ""} / ${t.quantity_total}${t.waiting ? html`<div class="small wl-count">${t.waiting} on the waitlist</div>` : ""}</td><td>${t.per_order_limit}</td><td>${badge(t.status)}</td>
-        <td>${canEditTicket ? html`<div class="row nowrap"><button class="btn btn-ghost btn-sm" data-edit="${t.id}">Edit</button><button class="btn btn-ghost btn-sm" data-next-phase="${t.id}" title="A new ticket that goes on sale when this one sells out">Add next phase</button></div>` : ""}</td></tr>`)}</tbody></table></div>`
+        <td><div class="row nowrap">${canEditTicket ? html`<button class="btn btn-ghost btn-sm" data-edit="${t.id}">Edit</button><button class="btn btn-ghost btn-sm" data-next-phase="${t.id}" title="A new ticket that goes on sale when this one sells out">Add next phase</button>` : ""}
+          ${canSale && Number(t.regular_price_cents ?? t.price_cents) > 0 ? html`<button class="btn btn-ghost btn-sm" data-sale="${t.id}">${onSale(t) ? "Change sale" : "Put on sale"}</button>${onSale(t) ? html`<button class="btn btn-ghost btn-sm" data-sale-end="${t.id}">End sale</button>` : ""}` : ""}</div></td></tr>`)}</tbody></table></div>`
       : empty("No ticket types yet. Add at least one before submitting.")}
-    <p class="small muted mt mb-0">Sell any kind of ticket: general, early bird, VIP, golden circle, student, child, pensioner, couple, group or table, day and season passes, backstage and hospitality. A couple, group or table ticket lets several people in on one QR code; the gate scanner shows how many. Buyers pay a service fee per paid ticket on top of your price. Once a ticket type has sales its price is locked. To change the price, add a new release such as "Second release".</p>
+    <p class="small muted mt mb-0">Sell any kind of ticket: general, early bird, VIP, golden circle, student, child, pensioner, couple, group or table, day and season passes, backstage and hospitality. A couple, group or table ticket lets several people in on one QR code; the gate scanner shows how many. Buyers pay a service fee per paid ticket on top of your price. Once a ticket type has sales its price is locked. To change the price, add a new release such as "Second release". To run a special, use Put on sale: buyers see the usual price crossed out, and it goes back by itself when the sale ends.</p>
     <p class="small muted mb-0">Crew, artists, media and guests don't need tickets: give them a <a href="#/events/${d.event.id}/passes">gate pass</a>.</p></section>`);
   const form = (t = {}) => {
     const dlg = dialog(t.id ? (reviewRequired ? "Request a ticket change" : "Edit ticket type") : (reviewRequired ? "Request a new ticket type" : "Add ticket type"), html`<form class="stack">
@@ -608,7 +612,7 @@ async function ticketsTab(el, d, reload) {
           <span class="hint">Phase 2 opens by itself the moment phase 1 sells out, or when you pause it. Buyers see the next phase as "Next release".</span></div>
         <div class="field" data-mode="date"><label for="tss">Opens at</label><input id="tss" name="salesStartAt" type="datetime-local" value="${toLocalInput(t.sales_start_at)}"></div>
         <div class="field"><label for="tse">Stop selling at <span class="muted">(optional)</span></label><input id="tse" name="salesEndAt" type="datetime-local" value="${toLocalInput(t.sales_end_at)}"><span class="hint">E.g. end early bird on a date even if it hasn't sold out. The next phase then opens.</span></div></fieldset>
-      <div class="grid-2"><div class="field"><label for="tp">Price (R)</label><input id="tp" name="price" inputmode="decimal" required value="${t.price_cents !== undefined ? t.price_cents / 100 : ""}" ${raw(t.quantity_sold ? "disabled" : "")}><span class="hint">0 for free</span></div>
+      <div class="grid-2"><div class="field"><label for="tp">Price (R)</label><input id="tp" name="price" inputmode="decimal" required value="${t.price_cents !== undefined ? Number(t.regular_price_cents ?? t.price_cents) / 100 : ""}" ${raw(t.quantity_sold || onSale(t) ? "disabled" : "")}><span class="hint">${onSale(t) ? "On sale now. End the sale to change the usual price." : "0 for free"}</span></div>
         <div class="field"><label for="tq">Quantity${scheduleOf(d.event) ? " over all dates" : ""}</label><input id="tq" name="quantityTotal" type="number" min="0" required value="${t.quantity_total ?? (scheduleOf(d.event) ? d.event.capacity : "")}">${scheduleOf(d.event) ? html`<span class="hint">Places per session are set in the event's calendar.</span>` : ""}</div></div>
       <div class="grid-2"><div class="field"><label for="tl">Max per order</label><input id="tl" name="perOrderLimit" type="number" min="1" max="50" value="${t.per_order_limit || 10}"></div>
         <div class="field"><label for="ts">Status</label><select id="ts" name="status">${["on_sale", "paused", "hidden"].map((s) => html`<option value="${s}" ${raw(s === (t.status || "on_sale") ? "selected" : "")}>${s.replace("_", " ")}</option>`)}</select></div></div>
@@ -655,6 +659,30 @@ async function ticketsTab(el, d, reload) {
     form({ name: nextName(t.name), kind: t.kind, admits: t.admits, description: t.description, group_name: t.group_name, per_order_limit: t.per_order_limit, release_after: t.id });
   }));
   $$("[data-edit]", el).forEach((b) => b.addEventListener("click", () => form(d.ticketTypes.find((t) => t.id === b.dataset.edit))));
+  // Put on sale / change sale: a lower price for a while, with a short label.
+  $$("[data-sale]", el).forEach((b) => b.addEventListener("click", () => {
+    const t = d.ticketTypes.find((x) => x.id === b.dataset.sale);
+    const usual = Number(t.regular_price_cents ?? t.price_cents);
+    const dlg = dialog(onSale(t) ? `Change the sale: ${t.name}` : `Put on sale: ${t.name}`, html`<form class="stack">
+      <p class="small muted mb-0">Usual price ${moneyExact(usual)}. Buyers see it crossed out next to the sale price, on the event page and at checkout. Tickets already sold keep the price that was paid.</p>
+      <div class="grid-2"><div class="field"><label for="sp">Sale price (R)</label><input id="sp" name="price" inputmode="decimal" required value="${onSale(t) ? Number(t.price_cents) / 100 : ""}" placeholder="${Math.max(10, Math.round(usual * 0.8 / 100))}"><span class="hint">Lower than ${moneyExact(usual)}, at least R10.</span></div>
+        <div class="field"><label for="sl">Label</label><input id="sl" name="label" maxlength="30" value="${t.sale_label || "Special"}" placeholder="Special"><span class="hint">e.g. Special, Weekend deal, Flash sale.</span></div></div>
+      <div class="field"><label for="se">Sale ends <span class="muted">(optional)</span></label><input id="se" name="endsAt" type="datetime-local" value="${toLocalInput(t.sale_ends_at)}"><span class="hint">The usual price comes back by itself at this time. Leave empty to end it by hand.</span></div>
+      <button class="btn btn-primary">${onSale(t) ? "Save the sale" : "Start the sale"}</button></form>`);
+    onSubmit($("form", dlg), async (v) => {
+      const c = parseRand(v.price);
+      if (c === null || c <= 0) throw Object.assign(new Error("Check the sale price."), { details: { price: "Enter an amount like 120." } });
+      if (c >= usual) throw Object.assign(new Error(`The sale price must be lower than ${moneyExact(usual)}.`), { details: { price: `Lower than ${moneyExact(usual)}.` } });
+      await put(`${base()}/events/${d.event.id}/ticket-types/${t.id}/sale`, { salePriceCents: c, label: (v.label || "").trim() || "Special", ...(v.endsAt ? { endsAt: toIso(v.endsAt) } : {}) });
+      dlg.close(); toast(`${t.name} is on sale at ${moneyExact(c)}.`, "good"); reload();
+    });
+  }));
+  $$("[data-sale-end]", el).forEach((b) => b.addEventListener("click", async () => {
+    const t = d.ticketTypes.find((x) => x.id === b.dataset.saleEnd);
+    if (!await confirmDialog(`End the sale on ${t.name}?`, `The price goes back to ${moneyExact(t.regular_price_cents)} straight away.`, { confirm: "End sale" })) return;
+    try { await del(`${base()}/events/${d.event.id}/ticket-types/${t.id}/sale`); toast("Sale ended. The usual price is back.", "good"); reload(); }
+    catch (err) { toast(err.message, "bad"); }
+  }));
 }
 
 // ---------------- extras (add-ons) ----------------
