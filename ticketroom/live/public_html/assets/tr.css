@@ -2390,4 +2390,6 @@ html.wr-open { overflow: hidden; }
 @media print {
   .og-phase, .og-note { break-inside: avoid; box-shadow: none; border: 1px solid #ccd; }
   .og-n, .og-ic { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .tabbar, .tab-sheet, .chat-fab, .help-fab, .og-go { display: none !important; }
+  body { padding-bottom: 0 !important; }
 }
