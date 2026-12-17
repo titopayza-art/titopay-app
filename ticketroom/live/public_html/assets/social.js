@@ -245,6 +245,14 @@ const BRAND = [
   // "Tickets booked": the platform's real numbers, rounded down, to show momentum.
   { key: "traction", name: "Tickets booked", who: "Everyone", path: "/", layout: "bold", traction: true, big: "", tag: "Thank you, South Africa",
     title: "Tickets booked on TicketRoom", sub: "", cta: "Find events", list: [], tags: "#TicketRoom #SouthAfrica #Events #ThankYou" },
+  // Private events: shared only by link, for free or paid tickets (inviteArt).
+  { key: "private", name: "Private events", who: "Event organisers", path: "/sell", art: "invite", ticketWord: "BY INVITATION",
+    tag: "Private events", title: "Your event, for your guests only", sub: "From free tickets to paid events. Share one link, and only the people you send it to can see your event and book.",
+    list: ["Not listed on TicketRoom or Google", "One link or QR code to share", "Make a new link any time"],
+    stripLabel: "HOST A PRIVATE EVENT AT", note: "Scan the code to get started", tags: "#TicketRoom #PrivateEvents #SouthAfrica" },
+  { key: "boldprivate", name: "Big and bold: private", who: "Event organisers", path: "/sell", layout: "bold", big: "Private",
+    tag: "For event organisers", title: "From free tickets to paid events", sub: "Only the people you send the link to can see your event and book.", cta: "Get started",
+    list: [], tags: "#TicketRoom #PrivateEvents #SouthAfrica" },
   { key: "own", name: "Your own message", who: "Anyone", path: "/", art: "tickets", ticketWord: "ADMIT ONE",
     tag: "", title: "Your headline here", sub: "A line or two about your news or offer.", list: [], stripLabel: "FIND OUT MORE AT", note: "Scan the code to open TicketRoom", tags: "#TicketRoom #SouthAfrica" },
 ];
@@ -283,6 +291,64 @@ function ticketsArt(g, x, y, w, h, d) {
     if (d.qr) { g.imageSmoothingEnabled = false; g.drawImage(d.qr, qx, qy, q, q); g.imageSmoothingEnabled = true; }
     else { g.strokeStyle = NAVY; g.lineWidth = th * 0.02; rr(g, qx, qy, q, q, q * 0.1); g.stroke(); }
   });
+}
+// A padlock and a chain link, drawn (no emoji or font icons on posters).
+function lockGlyph(g, cx, cy, s, ink, hole) {
+  const bw = s * 0.78, bh = s * 0.56, by = cy - s * 0.06, sy = cy - s * 0.23;
+  g.strokeStyle = ink; g.lineWidth = s * 0.13; g.lineCap = "round";
+  g.beginPath(); g.moveTo(cx - bw * 0.3, by + 1); g.lineTo(cx - bw * 0.3, sy); g.arc(cx, sy, bw * 0.3, Math.PI, 0); g.lineTo(cx + bw * 0.3, by + 1); g.stroke(); g.lineCap = "butt";
+  g.fillStyle = ink; rr(g, cx - bw / 2, by, bw, bh, s * 0.1); g.fill();
+  if (hole) { g.fillStyle = hole; g.beginPath(); g.arc(cx, by + bh * 0.4, s * 0.075, 0, Math.PI * 2); g.fill(); g.fillRect(cx - s * 0.032, by + bh * 0.4, s * 0.064, bh * 0.32); }
+}
+function linkGlyph(g, cx, cy, s, ink) {
+  const lw = s * 0.62, lh = s * 0.36;
+  g.save(); g.translate(cx, cy); g.rotate(-Math.PI / 4); g.strokeStyle = ink; g.lineWidth = s * 0.13;
+  rr(g, -lw + s * 0.11, -lh / 2, lw, lh, lh / 2); g.stroke(); rr(g, -s * 0.11, -lh / 2, lw, lh, lh / 2); g.stroke();
+  g.restore();
+}
+// Private events: an envelope with an invitation ticket coming out of it, an
+// amber seal with a padlock, and the private link on a tag in front.
+function inviteArt(g, x, y, w, h, d) {
+  const ew = Math.min(w * 0.8, h / 0.98), eh = ew * 0.6, tw = ew * 0.84, th = tw * 0.5, stick = th * 0.62;
+  const cx = x + w / 2, ex = cx - ew / 2, ey = y + (h - (stick + eh + ew * 0.06)) / 2 + stick;
+  const vY = ey + eh * 0.34, sideY = ey + eh * 0.06, r = ew * 0.035;
+  // The inside of the envelope and its open flap, behind the ticket.
+  g.fillStyle = "#132B5E"; rr(g, ex, ey, ew, eh, r); g.fill();
+  g.fillStyle = "#1F3F7D"; g.strokeStyle = "#1F3F7D"; g.lineJoin = "round"; g.lineWidth = ew * 0.02;
+  g.beginPath(); g.moveTo(ex + r, ey); g.lineTo(cx, ey - eh * 0.48); g.lineTo(ex + ew - r, ey); g.closePath(); g.fill(); g.stroke();
+  // The ticket, half out.
+  g.save(); g.translate(cx + ew * 0.015, ey - stick + th / 2); g.rotate(-3 * Math.PI / 180);
+  g.save(); g.shadowColor = "rgba(0,0,0,0.35)"; g.shadowBlur = th * 0.2; g.shadowOffsetY = th * 0.06; g.fillStyle = WHITE; ticketShape(g, tw, th, 0.7); g.fill(); g.restore();
+  const tx = -tw / 2 + tw * 0.7, lx = -tw / 2 + tw * 0.08, inner = tx - lx - tw * 0.06;
+  g.strokeStyle = "#C3CCDB"; g.lineWidth = th * 0.014; g.setLineDash([th * 0.05, th * 0.05]); g.beginPath(); g.moveTo(tx, -th / 2 + th * 0.14); g.lineTo(tx, th / 2 - th * 0.14); g.stroke(); g.setLineDash([]);
+  const ls = th * 0.082, word = fit(g, d.ticketWord || "BY INVITATION", { weight: 900, size: ls, min: ls * 0.7, maxW: inner, maxLines: 1, spacing: 0.2 });
+  g.font = font(900, word.size); track(g, word.size * 0.2); g.fillStyle = AMBER_DARK; g.textBaseline = "alphabetic"; g.fillText(word.lines[0], lx, -th / 2 + th * 0.25); track(g, 0);
+  [[0.7, 0.1, NAVY], [0.88, 0.06, "#C3CCDB"], [0.5, 0.06, "#C3CCDB"]].forEach(([len, bh, c], i) => { g.fillStyle = c; rr(g, lx, -th / 2 + th * (0.34 + i * 0.14), inner * len, th * bh, th * bh / 2); g.fill(); });
+  lockGlyph(g, tx + (tw / 2 - tx) / 2, -th / 2 + th * 0.33, th * 0.24, NAVY, WHITE);
+  g.restore();
+  // The front of the envelope, with its folds.
+  const fg = g.createLinearGradient(0, sideY, 0, ey + eh); fg.addColorStop(0, "#22468A"); fg.addColorStop(1, "#173470");
+  g.fillStyle = fg; g.beginPath(); g.moveTo(ex, sideY); g.lineTo(cx, vY); g.lineTo(ex + ew, sideY);
+  g.arcTo(ex + ew, ey + eh, ex, ey + eh, r); g.arcTo(ex, ey + eh, ex, sideY, r); g.closePath(); g.fill();
+  g.strokeStyle = "rgba(255,255,255,0.08)"; g.lineWidth = ew * 0.006;
+  g.beginPath(); g.moveTo(ex + r * 0.6, ey + eh - r * 0.6); g.lineTo(cx, ey + eh * 0.6); g.lineTo(ex + ew - r * 0.6, ey + eh - r * 0.6); g.stroke();
+  g.strokeStyle = "rgba(255,255,255,0.2)"; g.beginPath(); g.moveTo(ex, sideY); g.lineTo(cx, vY); g.lineTo(ex + ew, sideY); g.stroke();
+  // The seal: amber, with a padlock.
+  const sr = ew * 0.09, sy = vY + sr * 0.1;
+  g.save(); g.shadowColor = "rgba(0,0,0,0.35)"; g.shadowBlur = sr * 0.4; g.shadowOffsetY = sr * 0.12;
+  const sg = g.createRadialGradient(cx - sr * 0.3, sy - sr * 0.3, sr * 0.1, cx, sy, sr); sg.addColorStop(0, "#F8C46A"); sg.addColorStop(1, AMBER);
+  g.fillStyle = sg; g.beginPath(); g.arc(cx, sy, sr, 0, Math.PI * 2); g.fill(); g.restore();
+  g.strokeStyle = "rgba(138,82,0,0.45)"; g.lineWidth = sr * 0.07; g.beginPath(); g.arc(cx, sy, sr * 0.8, 0, Math.PI * 2); g.stroke();
+  lockGlyph(g, cx, sy, sr * 0.9, NAVY, AMBER);
+  // The private link, on a tag in front of the envelope.
+  const ph = ew * 0.1, pw = ew * 0.7, px = cx - pw / 2 + ew * 0.14, py = ey + eh - ph * 0.5;
+  g.save(); g.translate(px + pw / 2, py + ph / 2); g.rotate(2 * Math.PI / 180);
+  g.save(); g.shadowColor = "rgba(0,0,0,0.35)"; g.shadowBlur = ph * 0.45; g.shadowOffsetY = ph * 0.12; g.fillStyle = WHITE; rr(g, -pw / 2, -ph / 2, pw, ph, ph / 2); g.fill(); g.restore();
+  const ir = ph * 0.36; g.fillStyle = AMBER; g.beginPath(); g.arc(-pw / 2 + ph / 2, 0, ir, 0, Math.PI * 2); g.fill();
+  linkGlyph(g, -pw / 2 + ph / 2, 0, ir * 1.25, NAVY);
+  const lt = fit(g, `${d.host || "ticketroom.co.za"}/events/your-event-k7qwm4bz`, { weight: 700, size: ph * 0.36, min: ph * 0.22, maxW: pw - ph * 1.35, maxLines: 1 });
+  g.font = font(700, lt.size); track(g, 0); g.fillStyle = NAVY; g.textBaseline = "middle"; g.fillText(lt.lines[0], -pw / 2 + ph * 1.05, ph * 0.03);
+  g.restore();
 }
 // Numbered steps or ticked points, in amber circles.
 function listArt(g, items, kind, x, y, w, size) {
@@ -334,6 +400,7 @@ function drawBrand(canvas, fmt, d) {
   let y = startY + spare * (story || !showArt ? 0.5 : 0.35);
   if (showArt) {
     if (d.img) posterCard(g, d.img, P, y, pw, artH, d.title);
+    else if (d.art === "invite") inviteArt(g, P, y, pw, artH, d);
     else ticketsArt(g, P, y, pw, artH, d);
     y += artH + artGap;
   }
