@@ -1,7 +1,9 @@
 // The splash (assets/vt.js and tr.css .trs): the doors of the room open on the first
-// page of a visit. SP1-SP3:
-//   SP1 shown once: the doorway and the TicketRoom name, hidden from screen readers;
-//       it is gone within 2.5 seconds and the page underneath works; a reload does not show it again
+// page of a visit; every later page load shows the closed doors while it loads. SP1-SP4:
+//   SP1 the full show once: the doorway and the TicketRoom name, hidden from screen readers;
+//       it is gone within 2.5 seconds and the page underneath works
+//   SP4 every later page load (a reload, another page): the quick doors at once, gone
+//       within 1.5 seconds, never before the page is ready
 //   SP2 a tap skips it at once
 //   SP3 never on the gate scanner, never for reduced motion, never in an automated browser
 //       (tests and crawlers) unless a test asks for it
@@ -31,7 +33,7 @@ async function main() {
   }
   const state = (p) => p.evaluate(() => ({ splash: !!document.querySelector(".trs"), cover: document.documentElement.classList.contains("tr-splash") }));
   try {
-    await test("SP1 shown once, gone within 2.5 s, the page works after; not again on reload", async () => {
+    await test("SP1 the full show once, gone within 2.5 s, the page works after", async () => {
       const P = await open("/");
       await P.waitForSelector(".trs", { timeout: 3000 });
       const info = await P.evaluate(() => { const s = document.querySelector(".trs"); return { hidden: s.getAttribute("aria-hidden"), word: s.querySelector(".trs-word").textContent, door: !!s.querySelector(".trs-door .trs-leaf.l") && !!s.querySelector(".trs-mark") }; });
@@ -40,9 +42,24 @@ async function main() {
       await P.waitForFunction(() => !document.querySelector(".trs") && !document.documentElement.classList.contains("tr-splash"), null, { timeout: 2500 });
       assert(Date.now() - t0 < 2500, "too slow");
       await P.locator(".site-header a.brand").first().click({ timeout: 3000 });
-      await P.reload({ waitUntil: "domcontentloaded" }); await P.waitForTimeout(300);
-      const s = await state(P);
-      assert(!s.splash && !s.cover, "shown again on reload: " + JSON.stringify(s));
+      assert(!P.errors.length, P.errors.join(" | "));
+      await P.context().close();
+    });
+    await test("SP4 every later page load: the quick doors at once, gone within 1.5 s, only once the page is ready", async () => {
+      const P = await open("/");
+      await P.waitForFunction(() => !document.querySelector(".trs"), null, { timeout: 4000 });
+      for (const go of [() => P.reload({ waitUntil: "commit" }), () => P.goto(BASE + "/organisers", { waitUntil: "commit" })]) {
+        await go();
+        await P.waitForSelector(".trs.quick", { timeout: 3000 });
+        // While the doors are closed the page is still loading or has only just finished.
+        const early = await P.evaluate(() => ({ closed: !document.querySelector(".trs.out"), cover: document.documentElement.classList.contains("tr-splash") }));
+        assert(early.cover, "the quick doors do not cover the page: " + JSON.stringify(early));
+        const t0 = Date.now();
+        await P.waitForFunction(() => !document.querySelector(".trs") && !document.documentElement.classList.contains("tr-splash"), null, { timeout: 3000 });
+        assert(Date.now() - t0 < 1500, `the quick doors took ${Date.now() - t0} ms`);
+        assert(!(await P.evaluate(() => document.documentElement.classList.contains("booting"))), "the doors opened onto a page still loading");
+        assert(await P.evaluate(() => !!document.querySelector("#main h1, #main h2")), "no page under the doors");
+      }
       assert(!P.errors.length, P.errors.join(" | "));
       await P.context().close();
     });

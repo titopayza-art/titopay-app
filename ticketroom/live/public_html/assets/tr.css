@@ -2069,6 +2069,9 @@ fieldset.pp-fields { border: 0; padding: 0; margin: 0; min-width: 0; border-radi
   .rv { opacity: 0; transform: translateY(18px); transition: opacity .6s ease, transform .6s cubic-bezier(.2,.7,.2,1); }
   .rv.rv-in { opacity: 1; transform: none; }
 }
+/* Touch screens (iPad, phones): the opening section does not fade and slide in.
+   Safari drew it soft and half-faded while it moved; the splash covers the load. */
+@media (hover: none) and (pointer: coarse) { .hero .wrap > * { animation: none; } }
 .prereg-box h3 { margin-bottom: 6px; }
 .prereg-form .btn { margin-top: 4px; }
 .prereg-ok { display: flex; gap: 8px; align-items: center; color: var(--good); font-weight: 650; }
@@ -2575,6 +2578,21 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .trs.out { pointer-events: none; animation: trs-gone .5s .14s ease-in forwards; }
 .trs.out .trs-door { animation: trs-walk .62s cubic-bezier(.55, 0, .85, .35) forwards; }
 .trs.out .trs-word { animation: trs-down .3s ease-in forwards; }
+/* Every later page: the closed doors and the name show at once while the page
+   loads (the frame glows softly if it takes a while), then the doors open. */
+.trs.quick .trs-frame { clip-path: none; animation: trs-wait 1.1s ease-in-out .5s infinite alternate; }
+.trs.quick .trs-floor { opacity: 1; animation: none; }
+.trs.quick .trs-word span { opacity: 1; transform: none; animation: none; }
+.trs.quick .trs-leaf, .trs.quick .trs-mark, .trs.quick .trs-spill { animation: none; }
+.trs.quick.out { animation: trs-gone .3s .3s ease-in forwards; }
+.trs.quick.out .trs-frame { animation: none; }
+.trs.quick.out .trs-leaf.l { animation: trs-open-l .42s cubic-bezier(.65, 0, .25, 1) forwards; }
+.trs.quick.out .trs-leaf.r { animation: trs-open-r .42s cubic-bezier(.65, 0, .25, 1) forwards; }
+.trs.quick.out .trs-spill { animation: trs-in .3s ease-out forwards; }
+.trs.quick.out .trs-mark { animation: trs-mark .35s .08s cubic-bezier(.2, .9, .25, 1.15) forwards; }
+.trs.quick.out .trs-door { animation: trs-walk .55s .12s cubic-bezier(.55, 0, .85, .35) forwards; }
+.trs.quick.out .trs-word { animation: trs-down .25s ease-in forwards; }
+@keyframes trs-wait { from { opacity: 1; } to { opacity: .45; } }
 @keyframes trs-draw { to { clip-path: inset(0 0 0 0); } }
 @keyframes trs-open-l { to { transform: rotateY(78deg); } }
 @keyframes trs-open-r { to { transform: rotateY(-78deg); } }
