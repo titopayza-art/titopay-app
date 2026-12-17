@@ -1131,6 +1131,7 @@ function cop_desk_check(array $op): array
                 else $warn[] = 'The event goes back to the organiser with your note.';
             } else {
                 if ($cur['status'] !== 'published') throw conflict('Only published events can be featured.', 'event_not_published');
+                if ($c['decision'] === 'feature' && (int) ($cur['is_private'] ?? 0) === 1) throw conflict('This event is private (shared only by its link), so it cannot be featured.', 'event_private');
                 if ($c['decision'] === 'feature' && (int) $cur['featured']) throw conflict('This event is already featured.', 'already_decided');
                 if ($c['decision'] === 'unfeature' && !(int) $cur['featured']) throw conflict('This event is not featured.', 'already_decided');
                 if ($c['decision'] === 'feature' && (int) val("SELECT count(*) FROM events WHERE featured = 1 AND status = 'published' AND ends_at > ?", [now_iso()]) >= 6) throw conflict('The featured rail is full. Unfeature an event first.', 'featured_limit');

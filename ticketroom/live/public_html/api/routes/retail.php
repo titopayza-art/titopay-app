@@ -45,7 +45,7 @@ function retail_events_for(array $p): array
 {
     return ['events' => rows("SELECT e.id, e.title, e.slug, e.venue_name, e.city, e.starts_at, e.ends_at, e.sales_start_at, e.sales_end_at,
       (SELECT count(*) FROM ticket_types tt WHERE tt.event_id = e.id AND tt.status = 'on_sale' AND tt.quantity_total > tt.quantity_sold + tt.quantity_held) AS ticket_types_available
-      FROM events e WHERE e.status = 'published' AND e.is_test = 0 AND e.ends_at > ? ORDER BY e.starts_at LIMIT 300", [now_iso()]),
+      FROM events e WHERE e.status = 'published' AND e.is_test = 0 AND e.is_private = 0 AND e.ends_at > ? ORDER BY e.starts_at LIMIT 300", [now_iso()]),
       'partner' => ['id' => $p['id'], 'name' => $p['business_name'], 'ref' => $p['ref'], 'salesChannels' => json_decode((string) $p['sales_channels'], true) ?: [], 'locationSet' => $p['location_lat_e6'] !== null && $p['location_lng_e6'] !== null],
       'rates' => ['commissionShareBps' => (int) (settings_all()['fees']['retailCommissionShareBps'] ?? 150), 'serviceShareCents' => (int) (settings_all()['fees']['retailServiceFeeShareCents'] ?? 300), 'serviceFeeCents' => (int) (settings_all()['fees']['ticketFeeFixedCents'] ?? 1000), 'serviceFeeBps' => (int) (settings_all()['fees']['ticketFeeBps'] ?? 0)]];
 }
@@ -199,7 +199,7 @@ route('DELETE', '/api/retail/members/:userId', function ($a) {
 route('GET', '/api/retail/events/:eventId/box-office', function ($a) {
     retail_require_enabled();
     $u = require_auth(); $p = retail_member($u);
-    $ev = row("SELECT * FROM events WHERE id = ? AND status = 'published' AND ends_at > ?", [$a['eventId'], now_iso()]); if (!$ev) throw not_found('Event not found.');
+    $ev = row("SELECT * FROM events WHERE id = ? AND status = 'published' AND is_private = 0 AND ends_at > ?", [$a['eventId'], now_iso()]); if (!$ev) throw not_found('Event not found.');
     tt_end_sales($ev['id']);
     $ticketTypes = rows('SELECT id,name,price_cents,quantity_total,quantity_sold,quantity_held,per_order_limit,status,sales_start_at,sales_end_at FROM ticket_types WHERE event_id = ? ORDER BY created_at', [$ev['id']]);
     $shift = retail_open_shift($ev['id'], $p['id'], $u['id']);
@@ -214,7 +214,7 @@ route('POST', '/api/retail/events/:eventId/door-shifts', function ($a) {
     $u = require_auth(); $p = retail_member($u);
     if (!in_array('physical', json_decode((string) $p['sales_channels'], true) ?: [], true)) throw forbidden('This partner is not approved for in-store sales.');
     $b = check(body(), ['openingFloatCents' => R::int(['min' => 0, 'max' => 100000000])]);
-    $ev = row("SELECT id,status FROM events WHERE id = ? AND status = 'published'", [$a['eventId']]);
+    $ev = row("SELECT id,status FROM events WHERE id = ? AND status = 'published' AND is_private = 0", [$a['eventId']]);
     if (!$ev) throw not_found('Event not found.');
     $s = tx(function () use ($u, $p, $ev, $b) {
         if (retail_open_shift($ev['id'], $p['id'], $u['id'])) throw conflict('You already have an open shift for this event.', 'door_shift_open');
@@ -262,7 +262,7 @@ route('POST', '/api/retail/events/:eventId/door-shifts/:shiftId/close', function
 route('POST', '/api/retail/events/:eventId/door-orders', function ($a) {
     retail_require_enabled();
     $u = require_auth(); $p = retail_member($u);
-    $ev = row("SELECT * FROM events WHERE id = ? AND status = 'published' AND ends_at > ?", [$a['eventId'], now_iso()]);
+    $ev = row("SELECT * FROM events WHERE id = ? AND status = 'published' AND is_private = 0 AND ends_at > ?", [$a['eventId'], now_iso()]);
     if (!$ev) throw not_found('Event not found.');
     return door_create_order($u, $ev, $p);
 });

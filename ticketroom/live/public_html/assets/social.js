@@ -646,7 +646,8 @@ export async function socialStudio(main, { id, head }) {
   if (id === "ticketroom") return brandStudio(main, head);
   if (!id) {
     const { events } = await get("/api/admin/events?status=published");
-    const upcoming = events.filter((e) => Date.parse(e.starts_at) > Date.now() - 86400000).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    // Private events are shared only by their organiser's link, never posted by TicketRoom.
+    const upcoming = events.filter((e) => !Number(e.is_private) && Date.parse(e.starts_at) > Date.now() - 86400000).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
     render(main, html`${head("Social posts", "Pick an event to make posts for Instagram, Facebook, X, WhatsApp and TikTok in TicketRoom's design, ready to download.")}
       <a class="card flat row between social-pick brand-entry" href="#/social/ticketroom"><span><strong>TicketRoom posters</strong><br><span class="small muted">Market TicketRoom itself: find events, how it works, sell with TicketRoom, free events, big and bold, or your own message. Social sizes and an A4 print poster.</span></span><span class="btn btn-primary btn-sm">Make posters</span></a>
       <h2 class="social-sect">Event posts</h2>

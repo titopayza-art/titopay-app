@@ -26,6 +26,13 @@ function org_slugify(string $s): string
     return $s !== '' ? $s : 'event';
 }
 
+// A private event's address: its name and a long random part (about 78
+// bits), so nobody finds it by guessing. A public event keeps a short one.
+function event_private_slug(string $title): string
+{
+    return org_slugify($title) . '-' . strtolower(random_code(16));
+}
+
 // Same rule as R::bool(), but honours the caller's fallback (R::bool() in
 // core.php always falls back to false — see the report). No fallback given:
 // an absent value is skipped (Node's `fallback: undefined`).
@@ -63,7 +70,7 @@ function org_mask(?string $addr): string
 // ============================================================== analytics
 function org_dashboard(string $orgId): array
 {
-    $events = rows("SELECT e.id, e.ref, e.title, e.slug, e.status, e.starts_at, e.ends_at, e.format, e.capacity,
+    $events = rows("SELECT e.id, e.ref, e.title, e.slug, e.status, e.starts_at, e.ends_at, e.format, e.capacity, e.is_private,
                            COALESCE((SELECT SUM(quantity_sold) FROM ticket_types WHERE event_id = e.id),0) AS sold,
                            e.is_free, (SELECT count(*) FROM ticket_types WHERE event_id = e.id) AS ticket_types,
                            COALESCE((SELECT SUM(subtotal_cents - discount_cents) FROM orders WHERE event_id = e.id AND status IN " . ORG_PAID . " AND test = 0 AND resale_listing_id IS NULL),0) AS revenue_cents,
@@ -887,13 +894,15 @@ route('POST', '/api/organiser/:orgId/events', function ($a) {
         $now = now_iso();
         $row = ['id' => uuid(), 'ref' => new_ref('events'), 'organiser_id' => $org['id'], 'slug' => org_slugify($b['title']) . '-' . strtolower(random_code(4)), 'created_by' => $u['id'], 'created_at' => $now, 'updated_at' => $now];
         foreach ($b as $k => $v) if ($v !== null) $row[ORG_EVENT_COLS[$k]] = $v;
+        // Private from the start: only people with the link can open it.
+        if ((body()['isPrivate'] ?? false) === true) { $row['is_private'] = 1; $row['slug'] = event_private_slug($b['title']); }
         insert('events', $row);
         // A free event starts with one free registration type covering its capacity.
         if (!empty($b['isFree'])) {
             insert('ticket_types', ['id' => uuid(), 'event_id' => $row['id'], 'name' => 'Free admission', 'description' => 'Free entry. No payment needed.', 'price_cents' => 0,
                 'quantity_total' => $b['capacity'], 'per_order_limit' => 4, 'created_at' => $now]);
         }
-        audit('event.created', ['actor' => $u, 'entityType' => 'event', 'entityId' => $row['id'], 'organiserId' => $org['id'], 'details' => ['free' => !empty($b['isFree'])]]);
+        audit('event.created', ['actor' => $u, 'entityType' => 'event', 'entityId' => $row['id'], 'organiserId' => $org['id'], 'details' => ['free' => !empty($b['isFree']), 'private' => !empty($row['is_private'])]]);
         return $row['id'];
     });
     return json_out(['event' => row('SELECT * FROM events WHERE id = ?', [$id])], 201);
@@ -941,7 +950,9 @@ route('POST', '/api/organiser/:orgId/events/:eventId/duplicate', function ($a) {
         $now = now_iso();
         $event = [
             'id' => uuid(), 'ref' => new_ref('events'), 'organiser_id' => $org['id'],
-            'slug' => org_slugify($b['title']) . '-' . strtolower(random_code(4)),
+            // A copy of a private event is private too, with a link of its own.
+            'slug' => (int) $source['is_private'] === 1 ? event_private_slug($b['title']) : org_slugify($b['title']) . '-' . strtolower(random_code(4)),
+            'is_private' => (int) $source['is_private'],
             'title' => $b['title'], 'summary' => $source['summary'], 'description' => $source['description'],
             'category' => $source['category'], 'venue_name' => $source['venue_name'], 'address' => $source['address'],
             'city' => $source['city'], 'province' => $source['province'], 'starts_at' => $b['startsAt'], 'ends_at' => $b['endsAt'],
@@ -980,6 +991,42 @@ route('POST', '/api/organiser/:orgId/events/:eventId/duplicate', function ($a) {
         return $event['id'];
     });
     return json_out(['event' => row('SELECT * FROM events WHERE id = ?', [$id])], 201);
+});
+
+// Who can see an event: everyone (listed on TicketRoom), or only people with
+// its link. Making it private gives it a new address with a long random part,
+// so the old one stops working; making it public keeps the address, so links
+// already shared still open it. Nothing about tickets or orders changes.
+route('PUT', '/api/organiser/:orgId/events/:eventId/visibility', function ($a) {
+    $u = require_auth();
+    ['event' => $event, 'organiser' => $org] = event_access($u, $a['orgId'], $a['eventId'], ORG_EDIT);
+    if (!is_bool(body()['private'] ?? null)) throw invalid(['private' => 'Say whether the event is private: true or false.']);
+    $want = body()['private'] ? 1 : 0;
+    if (in_array($event['status'], ['cancelled', 'completed'], true)) throw conflict('This event is over, so who can see it can no longer be changed.', 'event_over');
+    if ((int) $event['is_private'] !== $want) {
+        if ($want && promo_active($event['id'])) throw conflict('This event is being promoted on TicketRoom until it ends, so it cannot be made private.', 'event_promoted');
+        tx(function () use ($u, $org, $event, $want) {
+            // A private event is never featured on the home page.
+            if ($want) q('UPDATE events SET is_private = 1, slug = ?, featured = 0, updated_at = ? WHERE id = ?', [event_private_slug($event['title']), now_iso(), $event['id']]);
+            else q('UPDATE events SET is_private = 0, updated_at = ? WHERE id = ?', [now_iso(), $event['id']]);
+            audit('event.visibility', ['actor' => $u, 'entityType' => 'event', 'entityId' => $event['id'], 'organiserId' => $org['id'], 'details' => ['private' => (bool) $want]]);
+        });
+    }
+    return ['event' => row('SELECT * FROM events WHERE id = ?', [$event['id']])];
+});
+
+// A new private link: the old one stops working straight away (for a link
+// that was shared too widely). Tickets already bought are not affected.
+route('POST', '/api/organiser/:orgId/events/:eventId/private-link', function ($a) {
+    $u = require_auth();
+    ['event' => $event, 'organiser' => $org] = event_access($u, $a['orgId'], $a['eventId'], ORG_EDIT);
+    if ((int) $event['is_private'] !== 1) throw conflict('Only a private event has a private link.', 'event_not_private');
+    if (in_array($event['status'], ['cancelled', 'completed'], true)) throw conflict('This event is over, so its link can no longer be changed.', 'event_over');
+    tx(function () use ($u, $org, $event) {
+        q('UPDATE events SET slug = ?, updated_at = ? WHERE id = ? AND is_private = 1', [event_private_slug($event['title']), now_iso(), $event['id']]);
+        audit('event.private_link_renewed', ['actor' => $u, 'entityType' => 'event', 'entityId' => $event['id'], 'organiserId' => $org['id']]);
+    });
+    return ['event' => row('SELECT * FROM events WHERE id = ?', [$event['id']])];
 });
 
 route('POST', '/api/organiser/:orgId/events/:eventId/change-requests', function ($a) {

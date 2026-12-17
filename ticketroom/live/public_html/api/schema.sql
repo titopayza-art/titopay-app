@@ -289,6 +289,9 @@ CREATE TABLE events (
   -- Upgrade 52: a test event (Admin portal, Test event). Never listed, left
   -- out of reports, and the only kind of event that can be deleted.
   is_test                   INTEGER NOT NULL DEFAULT 0,
+  -- Upgrade 75: a private event opens only from its link (an address with a
+  -- long random part) and is left out of every public list.
+  is_private                INTEGER NOT NULL DEFAULT 0,
   CHECK (ends_at > starts_at)
 );
 CREATE INDEX events_test_idx ON events (is_test, ends_at);

@@ -186,7 +186,7 @@ async function events() {
   const list = await get(`${base()}/events`);
   render(main, html`${head("My events", "", can("owner", "manager") ? html`<a class="btn btn-primary" href="#/events/new">Create event</a>` : "")}${pendingBanner()}
     ${list.length ? html`<div class="table-wrap"><table><thead><tr><th>Event</th><th>Event ID</th><th>Date</th><th>Status</th><th>Sold</th><th class="num">Revenue</th></tr></thead><tbody>
-      ${list.map((e) => html`<tr><td><a href="#/events/${e.id}"><strong>${e.title}</strong></a></td><td class="mono small">${e.ref || ""}</td><td>${fmtDateTime(e.starts_at)}</td><td>${badge(e.status)}</td><td>${e.sold} / ${e.capacity}</td><td class="num">${moneyExact(e.revenue_cents)}</td></tr>`)}
+      ${list.map((e) => html`<tr><td><a href="#/events/${e.id}"><strong>${e.title}</strong></a>${Number(e.is_private) ? html` <span class="badge plain vis-tag">${svgIcon("lock", 12)}Private</span>` : ""}</td><td class="mono small">${e.ref || ""}</td><td>${fmtDateTime(e.starts_at)}</td><td>${badge(e.status)}</td><td>${e.sold} / ${e.capacity}</td><td class="num">${moneyExact(e.revenue_cents)}</td></tr>`)}
     </tbody></table></div>` : empty("No events yet.")}`);
 }
 
@@ -235,6 +235,9 @@ function eventForm(e = {}, submitLabel = "") {
       <div class="check-grid">${Object.entries(AGE_GROUPS).map(([k, l]) => html`<label class="check"><input type="checkbox" name="ag_${k}" ${raw(ageGroupList(e.age_groups).includes(k) ? "checked" : "")}><span>${l}</span></label>`)}</div>
       <span class="hint">Shown on your event page, and people can filter events by age group.</span></fieldset>
     <div class="field"><label for="ageRestriction">Age restriction <span class="muted">(entry rule)</span></label><input id="ageRestriction" name="ageRestriction" maxlength="60" value="${e.age_restriction || ""}" placeholder="e.g. 18+"><span class="hint">Leave empty if anyone may enter.</span></div>
+    ${e.id ? "" : html`<fieldset class="field vis-pick"><legend class="label">Who can see it</legend>
+      <label class="check"><input type="radio" name="visibility" value="public" checked><span><strong>Everyone</strong><br><span class="small muted">Listed on TicketRoom, in search and on Google.</span></span></label>
+      <label class="check"><input type="radio" name="visibility" value="private"><span><strong>Only people with the link</strong><br><span class="small muted">A private event: not listed anywhere. You share the link or QR code with the people you invite. You can change this later.</span></span></label></fieldset>`}
     <label class="check"><input type="checkbox" name="transfersEnabled" ${raw(e.transfers_enabled === false ? "" : "checked")}><span>Allow ticket holders to transfer tickets</span></label>
     <label class="check"><input type="checkbox" name="attendeeNamesRequired" ${raw(e.attendee_names_required ? "checked" : "")}><span>Buyers must name everyone coming <span class="muted">(each ticket in an order needs a guest name at checkout)</span></span></label>
     <label class="check"><input type="checkbox" name="resaleEnabled" ${raw(e.resale_enabled === false ? "" : "checked")}><span>Allow fan resale on TicketRoom Exchange <span class="muted">(never above face value; your waitlist gets first offer; turning it off takes listings down)</span></span></label>
@@ -385,12 +388,14 @@ function newEvent() {
   render(main, html`${head("Create event", "Start with the basics. You'll add ticket types next.", "", html`<a href="#/events">My events</a>`)}<div class="card">${eventForm()}</div>`);
   const f = $("#evf"); wireUpload(f); wireAgeGroups(f); wireTicketGroups(f); wireSchedule(f); MAPS.wireVenuePicker(f, {}, base());
   onSubmit(f, async (v) => {
-    const r = await post(`${base()}/events`, eventPayload(v));
+    const { visibility, ...rest } = v;
+    const r = await post(`${base()}/events`, { ...eventPayload(rest), isPrivate: visibility === "private" });
     const next = () => { location.hash = `#/events/${r.event.id}/tickets`; };
     // The event's QR code, ready to download the moment the event exists.
     try {
       const q = await get(`${base()}/events/${r.event.id}/qr`);
       const d = dialog("Your event is created", html`<div class="stack"><p class="mb-0">Here is the QR code for <strong>${q.title}</strong>. It opens your event page, so put it on posters, flyers and socials. It starts working once TicketRoom has approved the event.</p>
+        ${Number(r.event.is_private) ? html`<p class="small mb-0">${svgIcon("lock", 14)} This event is private: only people with its link or this QR code can open it.</p>` : ""}
         <div data-qr></div><button class="btn btn-primary" data-next>Next: add ticket types</button>
         <p class="tiny muted mb-0">You can download it again any time from the event's Overview tab.</p></div>`, { onClose: next });
       $("[data-qr]", d).append(qrPanel(q.svg, { name: `${q.title} QR code`, caption: q.title }));
@@ -411,7 +416,7 @@ async function eventWorkspace({ id, tab = "", vendor, section }) {
   if (can("owner", "manager") && !["cancelled", "completed"].includes(e.status)) actions.push(html`<button class="btn btn-ghost" data-duplicate>Use as template</button>`);
   if (e.status === "draft" && can("owner", "manager")) actions.push(html`<button class="btn btn-primary" data-submit>Publish</button>`);
   if (can("owner") && !["cancelled", "completed"].includes(e.status)) actions.push(html`<button class="btn btn-ghost" data-cancel>${e.cancellation_requested_at ? "Cancellation requested" : "Cancel event"}</button>`);
-  render(main, html`${head(e.title, html`${badge(e.status)} · ${fmtDateTime(e.starts_at)} · ${e.venue_name}, ${e.city}${e.ref ? html` · Event ID <span class="mono">${e.ref}</span>` : ""}${e.age_groups ? html`<br><span class="small">For: ${ageGroupText(e.age_groups)}</span>` : ""}`, html`${actions}`, html`<a href="#/events">My events</a>`)}
+  render(main, html`${head(e.title, html`${badge(e.status)}${Number(e.is_private) ? html` <span class="badge plain vis-tag">${svgIcon("lock", 12)}Private</span>` : ""} · ${fmtDateTime(e.starts_at)} · ${e.venue_name}, ${e.city}${e.ref ? html` · Event ID <span class="mono">${e.ref}</span>` : ""}${e.age_groups ? html`<br><span class="small">For: ${ageGroupText(e.age_groups)}</span>` : ""}`, html`${actions}`, html`<a href="#/events">My events</a>`)}
     ${e.status === "pending_approval" ? html`<p class="callout">Waiting to be published. TicketRoom checks new events, usually within one business day, and emails you when it is live. <button class="btn-link" data-preview>Preview it</button></p>` : ""}
     ${e.status === "draft" && e.status_reason ? html`<p class="callout warn"><strong>Changes requested:</strong> ${e.status_reason}</p>` : ""}
     ${e.cancellation_requested_at && e.status !== "cancelled" ? html`<p class="callout warn">Cancellation requested: ${e.cancellation_reason}. TicketRoom will cancel the event and refund buyers.</p>` : ""}
@@ -487,14 +492,40 @@ async function shareCard(el, event) {
   render(card, html`<div class="card-title"><h3 id="share-h">Share your event</h3></div>${spinner()}`);
   try {
     const q = await get(`${base()}/events/${event.id}/qr`);
+    const priv = Number(event.is_private) === 1;
+    const canVis = can("owner", "manager") && !["cancelled", "completed"].includes(event.status);
     render(card, html`<div class="card-title"><h3 id="share-h">Share your event</h3></div>
-      <div class="grid-2"><div class="stack"><p class="mb-0">Your event page:</p><p class="mb-0"><a class="mono small" href="${q.url}" target="_blank" rel="noopener">${q.url}</a></p>
-        <div class="row"><button class="btn btn-ghost btn-sm" data-copy>Copy link</button></div>
-        ${q.status === "published" ? html`<p class="small muted mb-0">Put the QR code on posters, flyers and slides. Scanning it opens your event page, where people get tickets.</p>`
+      <div class="grid-2"><div class="stack">
+        <div class="vis-now" data-vis="${priv ? "private" : "public"}">${priv
+          ? html`<p class="mb-0"><strong>${svgIcon("lock", 14)} Private event.</strong> Only people with this link can open it. It is not listed on TicketRoom, in search or on Google.</p>`
+          : html`<p class="mb-0"><strong>Public event.</strong> ${event.status === "published" ? "Listed on TicketRoom, in search and on Google." : "Listed on TicketRoom once it is published."}</p>`}</div>
+        <p class="mb-0">${priv ? "Your private link:" : "Your event page:"}</p><p class="mb-0"><a class="mono small vis-url" href="${q.url}" target="_blank" rel="noopener">${q.url}</a></p>
+        <div class="row wrap"><button class="btn btn-ghost btn-sm" data-copy>Copy link</button>
+          ${canVis ? (priv ? html`<button class="btn btn-ghost btn-sm" data-new-link>New link</button><button class="btn btn-ghost btn-sm" data-make="public">Make public</button>`
+            : html`<button class="btn btn-ghost btn-sm" data-make="private">${svgIcon("lock", 14)} Make private</button>`) : ""}</div>
+        ${q.status === "published" ? html`<p class="small muted mb-0">${priv ? "Send the link or the QR code to the people you invite. Anyone who has it can open the page and get tickets." : "Put the QR code on posters, flyers and slides. Scanning it opens your event page, where people get tickets."}</p>`
           : html`<p class="callout warn small mb-0">The QR code opens your event page once the event is published. You can download it now and use it after approval.</p>`}</div>
         <div data-qr></div></div>`);
     $("[data-qr]", card).append(qrPanel(q.svg, { name: `${q.title} QR code`, caption: q.title }));
     $("[data-copy]", card).addEventListener("click", async () => { try { await navigator.clipboard.writeText(q.url); toast("Link copied.", "good"); } catch { toast(q.url); } });
+    // Who can see it: a private event gets a new address that nobody can guess.
+    const reopen = () => eventWorkspace({ id: event.id });
+    $("[data-make]", card)?.addEventListener("click", async (ev) => {
+      const toPrivate = ev.currentTarget.dataset.make === "private";
+      const ok = await confirmDialog(toPrivate ? "Make this event private?" : "Make this event public?", toPrivate
+        ? "It is taken off TicketRoom's lists, search and Google, and gets a new link that only you can share. The current link stops working, so send people the new one. Tickets already bought are not affected."
+        : (event.status === "published" ? "It is listed on TicketRoom and can be found in search and on Google." : "It is listed on TicketRoom once it is published.") + " The current link keeps working.",
+        { confirm: toPrivate ? "Make private" : "Make public" });
+      if (!ok) return;
+      try { await put(`${base()}/events/${event.id}/visibility`, { private: toPrivate }); toast(toPrivate ? "The event is private. Copy the new link below." : "The event is public.", "good"); reopen(); }
+      catch (err) { toast(err.message, "bad"); }
+    });
+    $("[data-new-link]", card)?.addEventListener("click", async () => {
+      const ok = await confirmDialog("Make a new private link?", "The current link and QR code stop working straight away. Use this if the link was shared with people it was not meant for. Tickets already bought are not affected.", { confirm: "Make a new link" });
+      if (!ok) return;
+      try { await post(`${base()}/events/${event.id}/private-link`, {}); toast("New link made. The old one no longer works.", "good"); reopen(); }
+      catch (err) { toast(err.message, "bad"); }
+    });
   } catch (err) { render(card, html`<p class="muted mb-0">The QR code could not be made right now: ${err.message}</p>`); }
 }
 

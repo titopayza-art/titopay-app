@@ -264,7 +264,7 @@ route('GET', '/api/admin/events', function () {
     adm_any();
     $status = qs('status') ?: null;
     $featured = qs('featured') === '1' ? 1 : 0;
-    $list = rows("SELECT e.id, e.ref, e.title, e.slug, e.status, e.starts_at, e.city, e.capacity, e.featured, e.cashless_enabled, e.cancellation_requested_at, e.cancellation_reason, e.status_reason,
+    $list = rows("SELECT e.id, e.ref, e.title, e.slug, e.status, e.starts_at, e.city, e.capacity, e.featured, e.is_private, e.cashless_enabled, e.cancellation_requested_at, e.cancellation_reason, e.status_reason,
                          o.name AS organiser_name, o.id AS organiser_id, o.ref AS organiser_ref,
                          (SELECT COALESCE(SUM(quantity_sold),0) FROM ticket_types WHERE event_id = e.id) AS sold
                     FROM events e JOIN organisers o ON o.id = e.organiser_id
@@ -508,6 +508,7 @@ function adm_event_status(array $u, string $id, array $b): void
     $ev = row('SELECT * FROM events WHERE id = ?', [$id]);
     if (!$ev) throw not_found('Event not found.');
     if ($b['action'] === 'feature' && $ev['status'] !== 'published') throw conflict('Only published events can be featured.', 'event_not_published');
+    if ($b['action'] === 'feature' && (int) $ev['is_private'] === 1) throw conflict('This event is private: the organiser chose to share it only by its link, so it cannot be featured.', 'event_private');
     if ($b['action'] === 'feature' && !(int) $ev['featured'] && (int) val("SELECT count(*) FROM events WHERE featured = 1 AND status = 'published' AND ends_at > ?", [now_iso()]) >= 6) throw conflict('The featured rail is full. Unfeature an event before adding another.', 'featured_limit');
     $t = [
         'publish' => [['pending_approval'], 'published'], 'reject' => [['pending_approval'], 'draft'],
@@ -1173,9 +1174,11 @@ route('POST', '/api/admin/subscribers/send', function () {
 // What the social post maker needs about one event (assets/social.js).
 route('GET', '/api/admin/events/:id/social', function ($a) {
     adm_any();
-    $e = row('SELECT e.id, e.title, e.slug, e.status, e.starts_at, e.ends_at, e.venue_name, e.city, e.province, e.image_upload_id, e.age_restriction, o.name AS organiser_name
+    $e = row('SELECT e.id, e.title, e.slug, e.status, e.starts_at, e.ends_at, e.venue_name, e.city, e.province, e.image_upload_id, e.age_restriction, e.is_private, o.name AS organiser_name
                 FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.id = ?', [$a['id']]);
     if (!$e) throw not_found('Event not found.');
+    if ((int) $e['is_private'] === 1) throw conflict('This event is private: the organiser chose to share it only by its link, so it is not posted on TicketRoom social media.', 'event_private');
+    unset($e['is_private']);
     $types = rows("SELECT price_cents, quantity_total, quantity_sold, quantity_held FROM ticket_types WHERE event_id = ? AND status = 'on_sale'", [$e['id']]);
     $open = array_filter($types, fn($t) => (int) $t['quantity_sold'] + (int) $t['quantity_held'] < (int) $t['quantity_total']);
     $prices = array_map(fn($t) => (int) $t['price_cents'], $open ?: $types);

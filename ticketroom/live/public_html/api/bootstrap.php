@@ -249,7 +249,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 74;
+const SCHEMA_VERSION = 75;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -685,6 +685,14 @@ const UPGRADES = [
             'ALTER TABLE chat_messages ADD COLUMN escalated BIGINT NOT NULL DEFAULT 0',
             'ALTER TABLE chat_messages ADD COLUMN latency_ms BIGINT NULL',
             'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
+        ],
+    ],
+    // Private events (routes/organiser.php, event_private_slug): one added
+    // column, 0 for every existing event, so every event stays public.
+    75 => [
+        'ALTER TABLE events ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
+        'mysql' => [
+            'ALTER TABLE events ADD COLUMN is_private BIGINT NOT NULL DEFAULT 0',
         ],
     ],
     // AI Copilot in the admin portal: conversations, proposed changes and files (lib/copilot.php).

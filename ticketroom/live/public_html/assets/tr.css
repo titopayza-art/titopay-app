@@ -2602,3 +2602,16 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
   .btn-refresh .btn-refresh-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { .btn-refresh.is-busy .ico { animation: none; } }
+
+/* Private events: a small lock tag, the organiser's choice in the share card, and a note on the event page. */
+.vis-tag { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.vis-tag .ico { flex: none; }
+.vis-pick { border: 0; padding: 0; margin: 0; min-width: 0; }
+.vis-pick .check + .check { margin-top: 8px; }
+.vis-pick .check .small { font-weight: 400; }
+.vis-now { padding: 10px 12px; border-radius: 10px; background: var(--card-2); }
+.vis-now[data-vis="private"] { background: var(--warn-bg); }
+.vis-now .ico, .vis-now svg { vertical-align: -2px; }
+.vis-url { overflow-wrap: anywhere; }
+.ev-private { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); }
+.ev-private svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }

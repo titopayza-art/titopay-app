@@ -86,6 +86,7 @@ function promo_blocked(array $org, array $event): ?array
     if (!in_array($event['status'], ['published', 'pending_approval'], true)) return ['event_not_promotable', 'Only published events, or events waiting to be published, can be promoted.'];
     if (to_unix($event['ends_at']) <= microtime(true)) return ['event_over', 'This event has ended.'];
     if (promo_active($event['id'])) return ['already_promoted', 'This event is already promoted until it ends.'];
+    if ((int) ($event['is_private'] ?? 0) === 1) return ['event_private', 'A private event is not listed, so it cannot be promoted. Make it public first.'];
     // The verification (FICA) rules that let the event be listed still hold:
     // approved for a published event, submitted for one waiting to be published.
     try { kyc_require_for_event($event, $event['status'] === 'published' ? 'approved' : 'submitted'); }

@@ -60,12 +60,15 @@ function seo_event_html(string $slug, string $html): string
     }
     $json = json_encode($ld, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP);
 
-    $head = '<link rel="canonical" href="' . seo_e($url) . '">'
+    // A private event: the link preview still shows (people share the link in
+    // chats), but search engines are told to leave it out.
+    $private = (int) ($e['is_private'] ?? 0) === 1;
+    $head = ($private ? '<meta name="robots" content="noindex, nofollow">' : '<link rel="canonical" href="' . seo_e($url) . '">')
         . '<meta property="og:type" content="website"><meta property="og:site_name" content="TicketRoom">'
         . '<meta property="og:title" content="' . seo_e($e['title']) . '"><meta property="og:description" content="' . seo_e($desc) . '">'
         . '<meta property="og:url" content="' . seo_e($url) . '"><meta property="og:image" content="' . seo_e($img) . '">'
         . '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:site" content="@ticketroom_za">'
-        . '<script type="application/ld+json">' . $json . '</script>';
+        . ($private ? '' : '<script type="application/ld+json">' . $json . '</script>');
     $html = (string) preg_replace('#<title>.*?</title>#s', '<title>' . seo_e($title) . '</title>', $html, 1);
     $html = (string) preg_replace('#<meta name="description" content="[^"]*">#', '<meta name="description" content="' . seo_e($desc) . '">', $html, 1);
     // The page's general share tags give way to the event's own.
@@ -81,7 +84,7 @@ function seo_sitemap(): string
     $base = base_url();
     $out = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'];
     foreach (SEO_PAGES as $p) $out[] = '<url><loc>' . seo_e($base . '/' . $p) . '</loc></url>';
-    $events = rows("SELECT slug, updated_at FROM events WHERE status = 'published' AND COALESCE(is_test, 0) = 0 AND starts_at >= ? ORDER BY starts_at LIMIT 45000", [iso_in(-86400)]);
+    $events = rows("SELECT slug, updated_at FROM events WHERE status = 'published' AND COALESCE(is_test, 0) = 0 AND COALESCE(is_private, 0) = 0 AND starts_at >= ? ORDER BY starts_at LIMIT 45000", [iso_in(-86400)]);
     foreach ($events as $ev) $out[] = '<url><loc>' . seo_e("$base/events/{$ev['slug']}") . '</loc><lastmod>' . seo_e(substr((string) $ev['updated_at'], 0, 10)) . '</lastmod></url>';
     $out[] = '</urlset>';
     return implode("\n", $out) . "\n";

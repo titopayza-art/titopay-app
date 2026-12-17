@@ -288,6 +288,7 @@ function ai_event_ref(string $ref): ?array
     $base = 'SELECT ' . PUBLIC_EVENT . ", e.description, e.accessibility_info, e.park_ride_info, e.prohibited_items, e.organiser_id
                FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.status IN ('published','completed') AND e.is_test = 0";
     if (preg_match('/^[a-z0-9-]{3,120}$/', $ref) && ($e = row("$base AND e.slug = ?", [$ref]))) return $e;
+    $base .= ' AND e.is_private = 0'; // a private event is found only by its address
     if ($e = row("$base AND lower(e.title) = ? ORDER BY e.starts_at DESC LIMIT 1", [mb_strtolower($ref)])) return $e;
     $like = '%' . like_escape(mb_strtolower($ref)) . '%';
     $m = rows("$base AND lower(e.title) LIKE ? ESCAPE '\\' AND e.ends_at > ? ORDER BY e.starts_at LIMIT 2", [$like, now_iso()]);
@@ -347,7 +348,7 @@ function ai_run_tool(string $name, $args, array $features, array &$ctx): array
     if ($name === 'find_my_tickets') { $ctx['ticketHelp'] = true; return ['shown' => true, 'note' => 'The secure Find my tickets panel is now showing in the chat. Tell the person to use it; do not ask for their email, phone or order number.']; }
     if ($name === 'request_human_help') { $ctx['escalated'] = true; return ['shown' => true, 'note' => 'A Request a callback button is now showing in the chat. Tell the person the team will get back to them.']; }
     if ($name === 'search_events') {
-        $where = ["e.status = 'published'", 'e.is_test = 0', 'e.ends_at > ?'];
+        $where = ["e.status = 'published'", 'e.is_test = 0', 'e.is_private = 0', 'e.ends_at > ?'];
         $p = [now_iso()];
         if ($a['query']) {
             $like = '%' . like_escape(mb_strtolower($a['query'])) . '%';
@@ -369,7 +370,7 @@ function ai_run_tool(string $name, $args, array $features, array &$ctx): array
         if ($a['event'] && ($e = ai_event_ref($a['event']))) $org = row("SELECT id, name, slug, description FROM organisers WHERE id = ? AND status = 'approved' AND is_test = 0", [$e['organiser_id']]);
         if (!$org && $a['organiser']) $org = row("SELECT id, name, slug, description FROM organisers WHERE lower(name) = ? AND status = 'approved' AND is_test = 0", [mb_strtolower($a['organiser'])]);
         if (!$org) return ['found' => false];
-        $list = rows('SELECT ' . PUBLIC_EVENT . " FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.organiser_id = ? AND e.status = 'published' AND e.is_test = 0 AND e.ends_at > ? ORDER BY e.starts_at LIMIT 5", [$org['id'], now_iso()]);
+        $list = rows('SELECT ' . PUBLIC_EVENT . " FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.organiser_id = ? AND e.status = 'published' AND e.is_test = 0 AND e.is_private = 0 AND e.ends_at > ? ORDER BY e.starts_at LIMIT 5", [$org['id'], now_iso()]);
         foreach ($list as $e) $card($e);
         return ['found' => true, 'name' => $org['name'], 'aboutWrittenByOrganiser' => ai_organiser_text($org['description'], 400), 'upcomingEvents' => array_map('ai_event_line', $list)];
     }

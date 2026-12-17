@@ -1915,6 +1915,7 @@ const ICONS = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/>',
   heart: '<path d="M12 20.5s-7-4.4-9.4-8.6C.9 8.9 2.3 5.3 5.6 4.6c2-.4 3.8.5 4.9 2h3c1.1-1.5 2.9-2.4 4.9-2 3.3.7 4.7 4.3 3 7.3-2.4 4.2-9.4 8.6-9.4 8.6z"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/>',
   x: '<path d="M18.9 3h3l-6.6 7.5L23 21h-6.1l-4.8-6.3L6.5 21h-3l7.1-8.1L3 3h6.2l4.3 5.8L18.9 3z"/><path d="M7.2 5l10.7 14h2.3L9.5 5H7.2z" fill="currentColor" stroke="none"/>',

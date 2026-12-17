@@ -454,7 +454,7 @@ async function eventPage(slug, opts = {}) {
   const pv = new URLSearchParams(location.search).get("preview");
   const [{ event: e, ticketTypes }, cfg] = await Promise.all([get(`/api/public/events/${encodeURIComponent(slug)}${pv ? `?preview=${encodeURIComponent(pv)}` : ""}`), get("/api/config")]);
   // Previews are private: keep them out of search engines.
-  if ((e.preview || e.is_test) && !document.querySelector('meta[name="robots"]')) { const m = document.createElement("meta"); m.name = "robots"; m.content = "noindex"; document.head.append(m); }
+  if ((e.preview || e.is_test || e.is_private) && !document.querySelector('meta[name="robots"]')) { const m = document.createElement("meta"); m.name = "robots"; m.content = "noindex"; document.head.append(m); }
   document.title = `${e.title} | TicketRoom`;
   if (!ticketsMode && !e.preview && e.status === "published") post(`/api/public/events/${encodeURIComponent(slug)}/view`, {}).catch(() => {});
   const ref = new URLSearchParams(location.search).get("ref");
@@ -534,6 +534,7 @@ async function eventPage(slug, opts = {}) {
               ${isDaily(e) ? html`<span>${icon("clock")}Book any open day until ${fmtDate(`${e.schedule.until}T12:00:00+02:00`, { day: "numeric", month: "long", year: "numeric" })}</span>`
                 : html`<span>${icon("clock")}${fmtTime(e.starts_at)} to ${fmtTime(e.ends_at)} SAST${e.doors_open_at ? ` · doors ${fmtTime(e.doors_open_at)}` : ""}</span>`}
               ${placeHidden ? html`<span class="event-place">${M.ico(loc.mode === "online" ? "globe" : "lock")}${loc.mode === "online" ? "Online event" : `Secret venue, ${[e.city, e.province].filter(Boolean).join(", ")}`}</span>` : html`<a class="event-place" href="${mapUrl}" target="_blank" rel="noopener noreferrer" aria-label="Directions to ${place} in Google Maps">${icon("pin")}${place}</a>`}</div>
+            ${Number(e.is_private) === 1 ? html`<p class="ev-private small" role="note" data-private>${M.ico("lock")}<span><strong>Private event.</strong> Only people with the link can see this page.</span></p>` : ""}
             <div class="ev2-cta"><a class="btn btn-primary btn-lg" href="${ticketsUrl}" data-buy>${buyLabel}</a>
               ${fromCents !== null && !e.is_free ? html`<span class="ev2-from">${fromCents === 0 ? "Free" : html`From <strong>${money(fromCents)}</strong>`}</span>` : ""}</div>
             <div class="event-actions" data-actions></div>
