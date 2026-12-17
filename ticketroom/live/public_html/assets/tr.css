@@ -2593,3 +2593,12 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
   .cop-card .table-wrap td[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: .78rem; }
   .cop-card .table-wrap td.cop-none { display: none; }
 }
+/* Refresh, beside every page title in the admin and organiser portals. */
+.btn-refresh .ico { transition: transform .2s ease; }
+.btn-refresh.is-busy { pointer-events: none; opacity: .75; }
+.btn-refresh.is-busy .ico { animation: spin .8s linear infinite; }
+@media (max-width: 600px) {
+  .btn-refresh { min-width: 40px; min-height: 40px; justify-content: center; padding-inline: 10px; }
+  .btn-refresh .btn-refresh-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) { .btn-refresh.is-busy .ico { animation: none; } }

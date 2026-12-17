@@ -1677,6 +1677,53 @@ export function router(routes, fallback) {
   return go;
 }
 
+// ---------- Refresh (admin and organiser portals) ----------
+// A Refresh button beside every page title. It draws the page again from the
+// server, in place: the scroll position stays, and so do filters and searches
+// (they live in the address or in this tab's storage). Pages that draw their
+// title again (a filter, a save) get the button back at once, before the
+// screen is painted. Text typed into a form and not saved is never thrown
+// away without asking.
+export function refreshButtons(go) {
+  const main = $("#main");
+  if (!main) return;
+  let busy = false, dirty = false;
+  const label = "Refresh";
+  const add = () => {
+    const head = main.querySelector(".page-head");
+    if (!head || head.querySelector("[data-page-refresh]")) return;
+    dirty = false; // a page drawn again starts clean
+    let row = head.querySelector(":scope > .row");
+    if (!row) { row = document.createElement("div"); row.className = "row"; head.append(row); }
+    row.insertAdjacentHTML("afterbegin", `<button type="button" class="btn btn-ghost btn-sm btn-refresh" data-page-refresh title="Refresh this page" aria-label="Refresh this page">${svgIcon("refresh", 16)[RAW]}<span class="btn-refresh-text">${label}</span></button>`);
+  };
+  new MutationObserver(add).observe(main, { childList: true, subtree: true });
+  add();
+  const typing = (el) => el.matches?.("textarea, input:not([type]), input[type=text], input[type=email], input[type=tel], input[type=url], input[type=number], input[type=date], input[type=time], input[type=datetime-local], [contenteditable]") && el.closest("form");
+  main.addEventListener("input", (e) => { if (typing(e.target)) dirty = true; });
+  main.addEventListener("submit", () => { dirty = false; });
+  main.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-page-refresh]");
+    if (!b || busy) return;
+    if (dirty && !(await confirmDialog("Refresh this page?", "What you typed and did not save will be lost.", { confirm: "Refresh" }))) return;
+    busy = true;
+    b.classList.add("is-busy"); b.setAttribute("aria-disabled", "true");
+    const y = window.scrollY;
+    main.style.minHeight = `${main.offsetHeight}px`; // no collapse while the page loads again
+    main.setAttribute("aria-busy", "true");
+    try {
+      await go();
+      window.scrollTo({ top: Math.min(y, document.documentElement.scrollHeight - innerHeight), left: 0, behavior: "instant" });
+      toast("Up to date.", "good");
+    } finally {
+      busy = false; dirty = false;
+      main.style.minHeight = ""; main.removeAttribute("aria-busy");
+      const nb = main.querySelector("[data-page-refresh]");
+      nb?.classList.remove("is-busy"); nb?.removeAttribute("aria-disabled");
+    }
+  });
+}
+
 // ---------- single-series bar chart (SVG, native hover tooltips) ----------
 export function barChart(data, { height = 180, label = (d) => d.label, value = (d) => d.value, fmt = (v) => String(v), title = "Chart", tickEvery = 1 } = {}) {
   const W = 720, H = height, padL = 44, padB = 26, padT = 10;

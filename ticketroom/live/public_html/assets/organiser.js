@@ -1,6 +1,6 @@
 // Organiser portal: events, tickets, promo/tracking, analytics, attendees,
 // staff, vendors & terminals, refunds, finance & payouts, marketing.
-import { rankList, funnel, svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut, siteInfo } from "/assets/core.js?build=2026-10-22-phases";
+import { refreshButtons, rankList, funnel, svgIcon, html, raw, render, $, $$, get, post, patch, put, del, api, money, moneyExact, plural, categoryLabel, fmtDate, fmtTime, fmtDateTime, toLocalInput, fromLocalInput, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, parseRand, router, barChart, paintMeters, me, features, gate, emailLinkPage, wrongAccountPage, accountType, isStaff, qrPanel, ticketPng, authDialog, organiserSignupDialog, TICKET_KINDS, ADDON_KINDS, seatMapHtml, venueSvg, venuePlaced, AGE_GROUPS, ageGroupList, ageGroupText, phoneVerifyDialog, accountDeletionDialog, signOut, siteInfo } from "/assets/core.js?build=2026-10-22-phases";
 import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
 import { posterKit, whenOf, dailyOf } from "/assets/posters.js?build=2026-10-22-phases";
 import { documentsKit } from "/assets/documents.js?build=2026-10-22-phases";
@@ -2193,10 +2193,10 @@ async function loadVerif() {
   await loadOrg();
   nav();
   if (!ORG) { render($("#sidenav"), ""); return apply(); }
-  router([
+  refreshButtons(router([
     ["/", dashboard], ["/apply", apply], ["/events", events], ["/events/new", newEvent], ["/events/:id", (p) => eventWorkspace(p)], ["/events/:id/:tab", (p) => eventWorkspace(p)], ["/events/:id/vendors/:vendor", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor })], ["/events/:id/vendors/:vendor/:section", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor, section: p.section })],
     ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/letters", letterPage], ["/business-profile", profilePage], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings], ["/guide", guidePage],
-  ], () => { location.hash = "#/"; });
+  ], () => { location.hash = "#/"; }));
 })();
 
 // Pre-registration (lib/prereg.php): how many signed up before sales open, the
