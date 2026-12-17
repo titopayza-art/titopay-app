@@ -129,8 +129,9 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
     const r = await p.evaluate(() => {
       const t = document.querySelector(".hero .hero-ticket .ticket");
       const b = t && t.getBoundingClientRect();
-      return { shown: !!b && b.width > 0, width: b ? Math.round(b.width) : 0, vw: document.documentElement.clientWidth, trust: !!document.querySelector("[data-trust], .home-trust"), lead: document.querySelector("#your-ticket .lead")?.textContent || "" };
+      return { shown: !!b && b.width > 0, width: b ? Math.round(b.width) : 0, vw: document.documentElement.clientWidth, trust: !!document.querySelector("[data-trust], .home-trust"), lead: document.querySelector("#your-ticket .lead")?.textContent || "", wide: document.documentElement.scrollWidth > document.documentElement.clientWidth };
     });
+    assert(!r.wide, "phone: the home page scrolls sideways");
     assert(r.shown, "phone: no sample ticket in the opening section");
     assert(r.width <= r.vw * 0.5, `phone: the sample ticket is too big (${r.width}px of ${r.vw}px)`);
     assert(!r.trust, "the trust strip is back");
@@ -140,6 +141,19 @@ function manyEvents(body, n, cities = ["Cape Town", "Johannesburg", "Durban"]) {
     const d = await open(DESKTOP, { config: (c) => ({ ...c, features: { ...(c.features || {}), walletApple: true, walletGoogle: true } }) });
     const r2 = await d.evaluate(() => ({ art: !!document.querySelector("#your-ticket .ticket-demo-art .ticket")?.getBoundingClientRect().width, lead: document.querySelector("#your-ticket .lead")?.textContent || "" }));
     assert(r2.art, "desktop: no sample ticket in \"How your ticket works\"");
+    // Sample tickets are scaled with a transform inside a box of the scaled size,
+    // never with CSS zoom (iPad Safari ignored it and the page slid sideways).
+    const fit = await d.evaluate(() => ({
+      zoomed: [...document.querySelectorAll(".tk-wrap")].filter((w) => getComputedStyle(w).zoom !== "1" && getComputedStyle(w).zoom !== "normal").length,
+      boxes: [...document.querySelectorAll(".tk-scale")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => {
+        const r = b.getBoundingClientRect(), a = b.querySelector(".ticket").getBoundingClientRect();
+        return { h: b.style.getPropertyValue("--tk-h"), fits: a.height <= r.height * 1.15 && a.width <= r.width * 1.35 };
+      }),
+      wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    assert(!fit.zoomed, `${fit.zoomed} sample ticket(s) still sized with CSS zoom`);
+    assert(fit.boxes.length && fit.boxes.every((b) => b.h && b.fits), `a sample ticket does not fit its box: ${JSON.stringify(fit.boxes)}`);
+    assert(!fit.wide, "desktop: the home page scrolls sideways");
     assert(/Apple Wallet/.test(r2.lead) && /Google Wallet/.test(r2.lead), `wallets on but not named: ${r2.lead}`);
     await d.ctx.close();
   });

@@ -165,14 +165,24 @@ function filtersSheet(state, apply) {
 // The hero's event card on a computer screen, drawn like a ticket with a stub.
 // The sample ticket (home page): the real ticket design with sample details.
 function sampleTicket() {
-  return html`<div class="tk-wrap"><article class="ticket ticket-sample" aria-label="Sample TicketRoom ticket">
+  return html`<div class="tk-scale"><div class="tk-wrap"><article class="ticket ticket-sample" aria-label="Sample TicketRoom ticket">
           <header class="tk-head"><span class="tk-label">TicketRoom ticket</span><h3>Your next night out</h3><p class="tk-when">Concerts, comedy, sport, festivals</p><p class="tk-where">Across South Africa</p></header>
           <div class="tk-body"><dl class="tk-rows"><div><dt>Ticket</dt><dd>General admission</dd></div><div><dt>Holder</dt><dd>You</dd></div><div><dt>Order</dt><dd class="mono">TR-SAMPLE</dd></div></dl>
             <div class="t-qr"><img src="/assets/sample-ticket-qr.svg" alt="Sample QR code" width="220" height="220" loading="lazy"></div>
             <p class="tk-scan">Scan at the entrance</p></div>
           <div class="tk-perf" aria-hidden="true"></div>
           <div class="tk-foot"><span class="tk-label">Ticket code</span><span class="tk-code">TICKETROOM</span><p class="tk-note">Sample ticket. Yours shows your event, your name and your own code.</p></div>
-        </article></div>`;
+        </article></div></div>`;
+}
+// The sample tickets are drawn at full size and scaled down with a transform
+// (not CSS zoom, which iPad Safari can ignore). The box around each one takes
+// the scaled size, so it needs the ticket's real height, which changes with
+// the screen width and once the fonts load.
+let sampleSizer = null;
+function fitSamples(root) {
+  const set = (wrap) => { const h = wrap.offsetHeight; if (h) wrap.parentElement.style.setProperty("--tk-h", `${h}px`); };
+  if (!sampleSizer && "ResizeObserver" in window) sampleSizer = new ResizeObserver((list) => list.forEach((e) => set(e.target)));
+  for (const wrap of root.querySelectorAll(".tk-scale > .tk-wrap")) { set(wrap); if (sampleSizer) sampleSizer.observe(wrap); }
 }
 function heroPick(e) {
   return html`<a class="hero-pick" href="/events/${e.slug}" data-hero-pick>
@@ -265,6 +275,7 @@ async function home() {
         <a class="promo-partner" href="/advertise" data-advertise>Advertise your business from <strong data-advert-price>R50</strong> a day <span>${svgIcon("arrow", 16)}</span></a>
         <a class="promo-partner" href="/partners">Venue or brand? <span>Partner with us ${svgIcon("arrow", 16)}</span></a></div>
     </div></div></section>`);
+  fitSamples(main);
 
   const syncQuick = () => {
     $$("[data-when]").forEach((x) => x.setAttribute("aria-pressed", String(state.when === x.dataset.when && !state.from && !state.to)));

@@ -1683,15 +1683,15 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .safety-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--amber-500); font-weight: 700; text-decoration: none; }
 .safety-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ticket-demo-art { position: relative; display: grid; place-items: center; padding: 12px 8px 4px; }
-.ticket-demo-art .tk-wrap { position: relative; width: 300px; transform: rotate(-4deg); zoom: .78; }
-@media (max-width: 520px) { .ticket-demo-art .tk-wrap { zoom: .6; } }
+.ticket-demo-art { --s: .78; }
+@media (max-width: 520px) { .ticket-demo-art { --s: .6; } }
 .ticket-demo-art .tk-wrap::before { content: ""; position: absolute; inset: 0; border-radius: 22px; background: var(--amber-500); transform: rotate(-8deg) translate(-16px, 10px); z-index: 0; }
 .ticket-demo-art .ticket { position: relative; z-index: 1; box-shadow: 0 24px 48px rgba(3,9,20,.35); --tk-bg: var(--navy-900); }
 .ticket-sample .t-qr img { image-rendering: pixelated; }
 @media (min-width: 860px) {
   .ticket-demo { grid-template-columns: 1.05fr .95fr; padding: 44px 48px; gap: 40px; }
 }
-@media (prefers-reduced-motion: no-preference) { .ticket-demo-art .tk-wrap { transition: transform .3s ease; } .ticket-demo-art:hover .tk-wrap { transform: rotate(-2deg) translateY(-4px); } }
+@media (prefers-reduced-motion: no-preference) { .ticket-demo-art .tk-scale { transition: transform .3s ease; } .ticket-demo-art:hover .tk-scale { transform: rotate(-2deg) translateY(-4px); } }
 
 /* Sidebar icons added for every menu link (no fallback dots), in the same line style. */
 .sidenav a[href="#/retail-partners"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%209l1.6-5h14.8L21%209%22%2F%3E%3Cpath%20d%3D%22M3%209h18%22%2F%3E%3Cpath%20d%3D%22M5%209v11h14V9%22%2F%3E%3Cpath%20d%3D%22M10%2020v-5h4v5%22%2F%3E%3C%2Fsvg%3E"); }
@@ -1711,8 +1711,17 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
    Computers: the right-hand column, unless a featured event takes it (then
    the ticket stays in "How your ticket works" further down). */
 .hero-ticket { position: relative; display: grid; place-items: center; padding: 10px 0 0; }
-/* The ticket keeps its real proportions and is scaled down as a whole. */
-.hero-ticket .tk-wrap { position: relative; width: 300px; transform: rotate(-4deg); zoom: .44; }
+/* The ticket keeps its real proportions and is scaled down as a whole: drawn
+   300px wide, scaled with a transform, inside a box (.tk-scale) that takes the
+   scaled size. site.js (fitSamples) sets --tk-h to the ticket's real height.
+   CSS zoom is not used: iPad Safari can ignore it, and the full-size ticket then
+   pushed the opening section sideways. */
+.tk-scale { position: relative; flex: none; width: calc(300px * var(--s, 1)); height: calc(var(--tk-h, 620px) * var(--s, 1)); transform: rotate(-4deg); }
+.tk-scale > .tk-wrap { position: absolute; left: 0; top: 0; width: 300px; max-width: none; margin: 0; transform: scale(var(--s, 1)); transform-origin: 0 0; }
+.tk-scale .tk-code { font-size: 1.9rem; }
+.hero-ticket { --s: .44; }
+/* Nothing in the opening section can push the page sideways. */
+.hero { overflow-x: clip; }
 .hero-ticket .tk-wrap::before { content: ""; position: absolute; inset: 0; border-radius: 22px; background: var(--amber-500); transform: rotate(-8deg) translate(-14px, 10px); }
 .hero-ticket .ticket { position: relative; box-shadow: 0 20px 44px rgba(3,9,20,.45); --tk-bg: var(--navy-950); }
 .hero-ticket .tk-note { display: none; }
@@ -1725,7 +1734,7 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 }
 @media (min-width: 1000px) {
   .hero-grid { grid-template-columns: minmax(0, 1fr) 360px; gap: 48px; align-items: center; }
-  .hero-ticket .tk-wrap { width: 300px; zoom: .72; }
+  .hero-ticket { --s: .72; }
   .hero-grid:has(> .hero-pick-slot:not([hidden])) > .hero-ticket { display: none; }
 }
 /* About: ownership badges in the opening section. */
