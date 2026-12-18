@@ -325,6 +325,12 @@ route('POST', '/api/admin/organiser-changes/:id/review', function ($a) {
     $u = adm_admin_or_support();
     limit('orgchangereview', 120, 3600, $u['id']);
     $b = check(body(), ['decision' => R::oneOf(['approve', 'reject']), 'note' => R::text(['optional' => true, 'max' => 1000]), 'seen' => R::str(['min' => 10, 'max' => 40])]);
+    return adm_org_change_review($u, $a['id'], $b);
+});
+// Approve or reject an organiser's details change (also used by Autopilot, lib/autopilot.php).
+function adm_org_change_review(array $u, string $id, array $b): array
+{
+    $a = ['id' => $id];
     $note = trim((string) ($b['note'] ?? ''));
     if ($b['decision'] === 'reject' && mb_strlen($note) < 5) throw invalid(['note' => 'Tell the organiser why, so they can send it again.']);
     $now = now_iso();
@@ -357,7 +363,7 @@ route('POST', '/api/admin/organiser-changes/:id/review', function ($a) {
     $fields = array_map(fn($c) => ORG_DETAIL_LABELS[array_flip(ORG_DETAIL_FIELDS)[$c]] ?? $c, array_keys($changes));
     foreach ($to as $email) outbox_enqueue(['to' => $email] + tpl('organiserDetailsReviewed', ['organiser' => $approved && isset($changes['name']) ? $changes['name'] : $o['name'], 'approved' => $approved, 'note' => $note, 'fields' => $fields]));
     return ['ok' => true, 'status' => $approved ? 'approved' : 'rejected'];
-});
+}
 
 route('POST', '/api/admin/event-change-requests/:id/review', function ($a) {
     $u = adm_admin();

@@ -50,7 +50,7 @@ function sup_reply(array $u, array $c, string $message, bool $resolve, array $au
     tx(function () use ($u, $c, $message, $resolve, $auditExtra) {
         sup_note($c['id'], $u['id'], 'ticketroom', $message, true);
         outbox_enqueue(['to' => $c['email'], 'userId' => $c['user_id']] + tpl('supportReply', ['name' => $c['full_name'], 'subject' => $c['subject'], 'reference' => $c['reference'], 'message' => $message,
-            'from' => explode(' ', $u['fullName'])[0] . ', TicketRoom customer care']));
+            'from' => $u['signature'] ?? (explode(' ', $u['fullName'])[0] . ', TicketRoom customer care')]));
         q('UPDATE support_cases SET status = ?, assigned_to = COALESCE(assigned_to, ?), updated_at = ? WHERE id = ?', [$resolve ? 'resolved' : 'in_progress', $u['id'], now_iso(), $c['id']]);
         audit('support.replied', ['actor' => $u, 'entityType' => 'support_case', 'entityId' => $c['id']] + ($auditExtra ? ['details' => $auditExtra] : []));
     });

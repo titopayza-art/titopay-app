@@ -17,6 +17,67 @@ const head = (t, s = "", a = "") => html`<div class="page-head"><div><h1>${t}</h
 const tbl = (cols, rows, none = "Nothing here yet.") => rows.length ? html`<div class="table-wrap"><table><thead><tr>${cols.map((c) => html`<th class="${c.startsWith("#") ? "num" : ""}">${c.replace("#", "")}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>` : empty(none);
 // Posters organisers changed on live events (no review first). Staff look and
 // either mark them fine or put the earlier poster back (the organiser is emailed).
+// Autopilot: routine admin work done by the site's own rules, with no AI and
+// no cost (api/lib/autopilot.php). Money and ID documents stay with a person.
+async function autopilotPage() {
+  const d = await get("/api/admin/autopilot");
+  const s = d.settings, ro = raw(isA() ? "" : "disabled");
+  const areaName = Object.fromEntries(d.areas.map((a) => [a.key, a.name]));
+  const pick = (...k) => d.plan.filter((i) => k.includes(i.decision));
+  const person = pick("person"), organiser = pick("chase"), fresh = pick("wait"), ready = pick("approve", "send_back");
+  const say = (xs) => xs.map((r) => (/[.?]"?$/.test(r) ? r : `${r}.`)).join(" ");
+  const item = (i) => html`<li class="ap-item"><div><a href="${i.link}">${i.label.charAt(0).toUpperCase() + i.label.slice(1)}</a> <span class="tiny muted">${areaName[i.area] || i.area}</span></div>${i.reasons.length ? html`<div class="small muted">${say(i.reasons)}</div>` : ""}</li>`;
+  const moneyCount = d.money.reduce((n, m) => n + m.count, 0);
+  render(main, html`${head("Autopilot", "Routine admin work done by TicketRoom's own rules. No AI and no cost: it uses the same checks and emails a person's click would, and every decision is in the audit log. Money and ID documents always wait for a person.", isA() ? html`<button class="btn btn-primary" data-ap-run ${raw(s.enabled ? "" : "disabled")}>Run now</button>` : "")}
+    <div class="kpis">
+      <div class="kpi"><div class="k">Autopilot</div><div class="v">${s.enabled ? "On" : "Off"}</div><div class="s">${d.lastRun ? `Last run ${fmtDateTime(d.lastRun.at)}` : "Not run yet"}</div></div>
+      <div class="kpi"><div class="k">Done in the last 24 hours</div><div class="v">${d.doneToday}</div></div>
+      <div class="kpi"><div class="k">Needs a person</div><div class="v">${person.length}</div></div>
+      <div class="kpi"><div class="k">Money and documents</div><div class="v">${moneyCount}</div><div class="s">Always a person's call</div></div>
+    </div>
+    ${!s.enabled ? html`<p class="callout mt">Autopilot is off. Everything below waits for a person until it is switched on in Settings.</p>` : ""}
+    <div class="grid-2 mt">
+      <section class="card stack" aria-labelledby="ap-wait-h"><h2 id="ap-wait-h">Needs a person</h2>
+        ${person.length ? html`<ul class="ap-list">${person.map(item)}</ul>` : html`<p class="small muted mb-0">Nothing. Autopilot handled everything it could.</p>`}
+        ${d.money.length ? html`<h3>Money and documents</h3><ul class="ap-list">${d.money.map((m) => html`<li class="ap-item"><a href="${m.link}">${m.text}</a></li>`)}</ul>` : ""}
+        ${organiser.length ? html`<h3>Waiting for the organiser</h3><p class="tiny muted mb-0">Autopilot emails them what is missing, at most three times.</p><ul class="ap-list">${organiser.map(item)}</ul>` : ""}
+        ${ready.length ? html`<h3>Autopilot would do these</h3><p class="tiny muted mb-0">${s.enabled ? "In areas set to Only list it, or on the next run." : "Switch Autopilot on to let it act."}</p><ul class="ap-list">${ready.map(item)}</ul>` : ""}
+        ${fresh.length ? html`<p class="tiny muted mb-0">${plural(fresh.length, "new item")} ${fresh.length === 1 ? "is" : "are"} left for the team to see first (${plural(s.waitMinutes, "minute")}).</p>` : ""}
+      </section>
+      <section class="card stack" aria-labelledby="ap-done-h"><h2 id="ap-done-h">Done by Autopilot</h2>
+        ${d.activity.length ? html`<ul class="ap-list">${d.activity.map((a) => html`<li class="ap-item"><div>${a.link ? html`<a href="${a.link}">${a.text}</a>` : a.text}</div><div class="tiny muted">${fmtDateTime(a.at)}${a.why.length ? ` · ${say(a.why)}` : ""}</div></li>`)}</ul>` : html`<p class="small muted mb-0">Nothing yet.</p>`}
+      </section>
+    </div>
+    <section class="card stack mt" aria-labelledby="ap-set-h"><h2 id="ap-set-h">Settings</h2>
+      ${!isA() ? html`<p class="callout">View only. Changing Autopilot needs the admin role.</p>` : ""}
+      <form class="stack" id="f-ap">
+        <label class="check"><input type="checkbox" name="enabled" ${raw(s.enabled ? "checked" : "")} ${ro}><span>Autopilot on</span></label>
+        <div class="ap-areas">${d.areas.map((a) => html`<div class="ap-area"><div><strong>${a.name}</strong><p class="small muted mb-0">${a.does}</p></div>
+          <select name="area-${a.key}" aria-label="${a.name}" ${ro}>${[["auto", "Do it"], ["ask", "Only list it"], ["off", "Off"]].map(([v, t]) => html`<option value="${v}" ${raw(s.areas[a.key] === v ? "selected" : "")}>${t}</option>`)}</select></div>`)}</div>
+        <div class="grid-3">
+          <div class="field"><label for="ap-wait">Team's first look (minutes)</label><input id="ap-wait" name="waitMinutes" type="number" min="0" max="1440" required value="${s.waitMinutes}" ${ro}><span class="hint">Autopilot acts once an item has waited this long.</span></div>
+          <div class="field"><label for="ap-max">Ticket price limit (rand)</label><input id="ap-max" name="maxTicketRand" type="number" min="0" step="1" required value="${Math.round(s.maxTicketCents / 100)}" ${ro}><span class="hint">Dearer tickets wait for a person.</span></div>
+          <div class="field"><label for="ap-big">Big first event (paid tickets)</label><input id="ap-big" name="bigFirstEvent" type="number" min="0" required value="${s.bigFirstEvent}" ${ro}><span class="hint">A bigger first event waits for a person.</span></div>
+        </div>
+        <label class="check"><input type="checkbox" name="digest" ${raw(s.digest ? "checked" : "")} ${ro}><span>Email admins a daily summary after 7am</span></label>
+        <div><button class="btn btn-dark" ${ro}>Save Autopilot settings</button></div>
+      </form>
+    </section>
+    ${d.jobs.length ? html`<section class="card stack mt" aria-labelledby="ap-jobs-h"><h2 id="ap-jobs-h">Also running on their own</h2><ul class="ap-list">${d.jobs.map((j) => html`<li class="ap-item"><div>${j.text}</div><div class="tiny muted">Last ran ${fmtDateTime(j.lastRun)}</div></li>`)}</ul></section>` : ""}`);
+  onSubmit($("#f-ap"), async (v) => {
+    const areas = Object.fromEntries(d.areas.map((a) => [a.key, v[`area-${a.key}`]]));
+    await put("/api/admin/settings/autopilot", { enabled: v.enabled, areas, waitMinutes: Number(v.waitMinutes), digest: v.digest, maxTicketCents: Math.round(Number(v.maxTicketRand) * 100), bigFirstEvent: Number(v.bigFirstEvent) });
+    toast("Autopilot settings saved.", "good");
+    autopilotPage();
+  });
+  $("[data-ap-run]", main)?.addEventListener("click", async (e) => {
+    e.currentTarget.setAttribute("aria-busy", "true");
+    try { const r = await post("/api/admin/autopilot/run", {}); toast(r.done.length ? `Autopilot: ${r.done.length} done.` : "Autopilot ran. Nothing new to do.", "good"); }
+    catch (err) { toast(err.message, "bad"); }
+    autopilotPage();
+  });
+}
+
 async function posterChanges() {
   const { changes } = await get("/api/admin/poster-changes");
   const open = changes.filter((c) => c.status === "new");
@@ -360,7 +421,7 @@ function nav(counts = {}) {
   // Grouped by the job at hand: what waits for a decision first, then the
   // day-to-day areas, money, marketing, the website and the system.
   render($("#sidenav"), html`<div class="nav-find"><input type="search" placeholder="Find a page" aria-label="Find a page in the admin menu" data-nav-find autocomplete="off"></div>
-    <a href="#/">Overview</a><a href="#/copilot">AI Copilot</a><a href="#/proposals" data-role-need="admin support">Proposals</a>
+    <a href="#/">Overview</a><a href="#/autopilot">Autopilot</a><a href="#/copilot">AI Copilot</a><a href="#/proposals" data-role-need="admin support">Proposals</a>
     <div class="sect">Needs a decision</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/organiser-changes" data-role-need="admin support">Organiser detail changes${c(counts.orgChanges)}</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a>
     <div class="sect">Events & sales</div><a href="#/events">All events${c(counts.events)}</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a><a href="#/test-event" data-role-need="admin">Test event</a>
     <div class="sect">Customers & support</div><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a>
@@ -2072,7 +2133,7 @@ function practiceTickets(e, tickets) {
   }
   nav();
   refreshButtons(router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/promotions", promotions],
-    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/organiser-changes", () => organiserChanges()], ["/wrapped", wrappedAdmin], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/copilot", () => copilotPage(main, { head })], ["/ai-providers", () => aiProvidersPage(main, { head })], ["/maps", () => mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, confirmDialog }).adminPage(main, { head })], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; }));
+    ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/organiser-changes", () => organiserChanges()], ["/wrapped", wrappedAdmin], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/autopilot", autopilotPage], ["/copilot", () => copilotPage(main, { head })], ["/ai-providers", () => aiProvidersPage(main, { head })], ["/maps", () => mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, confirmDialog }).adminPage(main, { head })], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; }));
 })();
 
 // Gemini settings (AI Chatbot page). Admins edit; everyone else reads.

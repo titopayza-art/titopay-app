@@ -66,6 +66,8 @@ return [
     'baseUrl' => '$1',
     'mail' => ['mode' => 'log', 'smtpPass' => ''],
     'anthropicApiKey' => '',
+    // Autopilot starts off here, so tests see the queues as they left them (tests/autopilot.js turns it on).
+    'autopilotDefault' => false,
     $DB_BLOCK
 ];
 PHP

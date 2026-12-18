@@ -62,6 +62,8 @@ function setting_defaults(): array
         'verification' => ['retentionYears' => 5, 'discardRejectedDays' => 90],
         // Staff must set up an authenticator app before the admin portal opens.
         'security' => ['staffTwoStep' => false],
+        // Autopilot (lib/autopilot.php): routine admin work by rule, no AI and no cost.
+        'autopilot' => autopilot_defaults(),
     ];
 }
 function settings_all(bool $fresh = false): array
@@ -157,6 +159,9 @@ function setting_clean(string $key, $v): array
             if ($c['enabled'] && empty($cur['enabled']) && !cop_test_passed($c + $keep) && !aigw_route_ready('copilot'))
                 throw conflict('Run Test connection first. The AI Copilot can be switched on once the test passes with the saved key and this model.', 'test_needed');
             return $c + $keep;
+        case 'autopilot':
+            return check($v, ['enabled' => R::bool(), 'areas' => R::obj(array_map(fn() => R::oneOf(AP_MODES), AP_AREAS)), 'waitMinutes' => R::int(['min' => 0, 'max' => 1440]),
+                'digest' => R::bool(), 'maxTicketCents' => R::int(['min' => 0, 'max' => 100000000]), 'bigFirstEvent' => R::int(['min' => 0, 'max' => 1000000])]);
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }
     throw bad('Unknown setting.');

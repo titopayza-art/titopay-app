@@ -49,11 +49,12 @@ require TR_APP . '/lib/maps.php';
 require TR_APP . '/lib/prereg.php';
 require TR_APP . '/lib/schedule.php';
 require TR_APP . '/lib/wrapped.php';
+require TR_APP . '/lib/autopilot.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -1067,6 +1068,8 @@ function jobs(): array
         ['upload-cleanup', 21600, fn() => uploads_cleanup()],
         // One email to the owner when email or the background jobs get stuck.
         ['ops-alerts', 900, fn() => ops_alert_check()],
+        // Autopilot (lib/autopilot.php): routine admin decisions by rule, no AI. Admin portal, Autopilot.
+        ['autopilot', 600, fn() => autopilot_run()],
         // Organiser campaigns booked for later go out when their time comes.
         // Verification documents past their keeping time are deleted (POPIA).
         ['verification-retention', 21600, fn() => kyc_retention()],
