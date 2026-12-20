@@ -95,6 +95,24 @@ in the tables, with a clean rerun of the rush on its own at 1 million.
    `max_statement_time`) so slow queries stop with the request instead of
    holding PHP workers.
 
+## Copying the database between SQLite and MySQL (api/migrate-db.php)
+
+Measured on 20 December 2026 on the same kind of test machine, with the same
+synthetic data (no payment or ledger records). Each time includes the full
+check that every row and value matches; every run matched.
+
+| Bookings | Rows (120 tables) | SQLite file | On MySQL | SQLite to MySQL | MySQL back to SQLite | Tool memory |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 000 | 757 118 | 442 MB | 686 MB | 37 s | 23 s | 16 to 18 MB |
+| 1 000 000 | 7 570 118 | 4.4 GB | 8.2 GB | 366 s (6.1 min) | 996 s (16.6 min) | 16 to 18 MB |
+
+- SQLite to MySQL grew in step with the data (10 times the rows, 10 times
+  the time). The tool's memory stayed the same at both sizes.
+- MySQL back to SQLite grew faster than the data (10 times the rows, 43
+  times the time). Not investigated; it is the way back, not the way forward.
+- Sales must be paused while copying: anything written after the copy starts
+  is not in it. Not yet run on the live server or on real data.
+
 ## Own maps with a full South Africa map file
 
 - File: South Africa, Lesotho and Eswatini, zoom 0 to 14, 495 MB, made with
