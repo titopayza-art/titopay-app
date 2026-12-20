@@ -20,7 +20,7 @@ function setting_defaults(): array
         'maintenance' => ['enabled' => false, 'message' => "We're making a few improvements to TicketRoom and will be back shortly. Thanks for bearing with us."],
         'retail' => ['enabled' => false, 'message' => 'We are preparing our retail partner programme. Applications and in-store ticket sales will open soon.'],
         'banner' => ['enabled' => true, 'text' => 'Sell tickets, go cashless with wristbands and get paid after your event. Free events cost nothing.', 'linkText' => 'Start selling', 'linkUrl' => '/sell'],
-        'fees' => array_merge(['ticketFeeFixedCents' => 1000, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 250, 'promotionPriceCents' => 160000, 'advertisingDailyPriceCents' => 5000, 'cashlessVendorCommissionBps' => 0, 'retailCommissionShareBps' => 150, 'retailServiceFeeShareCents' => 300], cfg('fees', [])),
+        'fees' => array_merge(['ticketFeeFixedCents' => 1000, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 500, 'promotionPriceCents' => 160000, 'advertisingDailyPriceCents' => 5000, 'cashlessVendorCommissionBps' => 0, 'retailCommissionShareBps' => 150, 'retailServiceFeeShareCents' => 300], cfg('fees', [])),
         'hours' => [
             'week' => ['mon' => $nine, 'tue' => $nine, 'wed' => $nine, 'thu' => $nine, 'fri' => $nine, 'sat' => null, 'sun' => null],
             'holidays' => array_map(fn($h) => ['date' => $h[0], 'name' => $h[1]], SA_HOLIDAYS),
@@ -64,6 +64,8 @@ function setting_defaults(): array
         'security' => ['staffTwoStep' => false],
         // Autopilot (lib/autopilot.php): routine admin work by rule, no AI and no cost.
         'autopilot' => autopilot_defaults(),
+        // TicketRoom wallet (lib/balance.php): off until an admin switches it on.
+        'accountWallet' => ['enabled' => false, 'minTopupCents' => 5000, 'maxTopupCents' => 300000, 'maxBalanceCents' => 500000],
     ];
 }
 function settings_all(bool $fresh = false): array
@@ -162,6 +164,12 @@ function setting_clean(string $key, $v): array
         case 'autopilot':
             return check($v, ['enabled' => R::bool(), 'areas' => R::obj(array_map(fn() => R::oneOf(AP_MODES), AP_AREAS)), 'waitMinutes' => R::int(['min' => 0, 'max' => 1440]),
                 'digest' => R::bool(), 'maxTicketCents' => R::int(['min' => 0, 'max' => 100000000]), 'bigFirstEvent' => R::int(['min' => 0, 'max' => 1000000])]);
+        case 'accountWallet':
+            $w = check($v, ['enabled' => R::bool(), 'minTopupCents' => R::int(['min' => 1000, 'max' => 10000000]), 'maxTopupCents' => R::int(['min' => 1000, 'max' => 10000000]),
+                'maxBalanceCents' => R::int(['min' => 1000, 'max' => 10000000])]);
+            if ($w['maxTopupCents'] < $w['minTopupCents']) throw invalid(['maxTopupCents' => 'Must be at least the smallest top-up.']);
+            if ($w['maxBalanceCents'] < $w['maxTopupCents']) throw invalid(['maxBalanceCents' => 'Must be at least the largest top-up.']);
+            return $w;
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }
     throw bad('Unknown setting.');

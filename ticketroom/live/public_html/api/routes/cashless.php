@@ -449,12 +449,15 @@ route('POST', '/api/me/pos-qr-intents/quote', function () {
     $t = pos_qr_terminal_context($intent);
     if (!cashless_open_event(['cashless_enabled' => $t['cashless_enabled']]) || $t['event_status'] !== 'published') throw conflict('Cashless payments are not open for this event.', 'cashless_closed');
     $eligible = (bool) val("SELECT 1 FROM cashless_wallets WHERE user_id = ? AND event_id = ? UNION SELECT 1 FROM tickets WHERE owner_user_id = ? AND event_id = ? AND status IN ('valid','used') LIMIT 1", [$u['id'], $intent['event_id'], $u['id'], $intent['event_id']]);
-    if (!$eligible) throw conflict('You need a ticket or cashless wallet for this event to pay by QR.', 'pos_qr_wallet_required');
+    // With the TicketRoom wallet on, anyone signed in can pay from it; the
+    // event wallet still needs a ticket or a wallet for this event.
+    if (!$eligible && !bal_ready()) throw conflict('You need a ticket or cashless wallet for this event to pay by QR.', 'pos_qr_wallet_required');
     $items = json_decode((string) $intent['items_json'], true);
     if (!is_array($items)) throw new RuntimeException('Invalid stored POS QR quote.');
     $who = row('SELECT spending_pin_hash FROM users WHERE id = ?', [$u['id']]);
     return ['status' => 'pending', 'event' => ['id' => $intent['event_id'], 'title' => $t['event_title']], 'vendor' => ['name' => $t['vendor_name']], 'items' => $items,
         'totalCents' => (int) $intent['total_cents'], 'balanceCents' => wallet_total($u['id'], $intent['event_id']), 'expiresAt' => $intent['expires_at'],
+        'eventWallet' => $eligible, 'accountWallet' => bal_ready() ? ['balanceCents' => bal_spendable($u['id']), 'test' => pay_test()] : null,
         'pinRequired' => (int) $intent['total_cents'] >= cashless_limits()['pinThresholdCents'], 'hasPin' => !empty($who['spending_pin_hash'])];
 });
 route('POST', '/api/me/pos-qr-intents/confirm', function () {
@@ -462,7 +465,9 @@ route('POST', '/api/me/pos-qr-intents/confirm', function () {
     if (account_type($u) !== 'customer') throw forbidden('Sign in with a customer account to pay this till.');
     limit('posqrpay', 20, 300, $u['id']);
     $b = check(body(), ['token' => R::str(['min' => 40, 'max' => 48, 'pattern' => '/^[A-Za-z0-9_-]+$/']), 'idempotencyKey' => R::idemKey(),
-        'pin' => R::str(['optional' => true, 'max' => 6, 'pattern' => '/^\d{4,6}$/'])]);
+        'pin' => R::str(['optional' => true, 'max' => 6, 'pattern' => '/^\d{4,6}$/']), 'source' => R::str(['optional' => true, 'pattern' => '/^(event|account)$/'])]);
+    $source = $b['source'] ?? 'event';
+    if ($source === 'account') bal_require();
     $intent = row('SELECT * FROM pos_qr_intents WHERE token_hash = ?', [sha256($b['token'])]);
     if (!$intent) throw not_found('This payment QR is invalid. Ask the cashier for a new one.');
     if ($intent['status'] === 'paid' && $intent['payer_user_id'] === $u['id'] && $intent['sale_id']) {
@@ -478,8 +483,10 @@ route('POST', '/api/me/pos-qr-intents/confirm', function () {
     $items = json_decode((string) $intent['items_json'], true);
     if (!is_array($items) || !$items) throw new RuntimeException('Invalid stored POS QR quote.');
     $request = ['items' => array_map(fn($i) => ['productId' => $i['productId'], 'quantity' => (int) $i['quantity']], $items), 'tagInput' => 'posqr:' . $intent['id'],
-        'pin' => $b['pin'] ?? null, 'idempotencyKey' => $b['idempotencyKey']];
+        'pin' => $b['pin'] ?? null, 'idempotencyKey' => $b['idempotencyKey'], 'source' => $source];
     $result = pos_charge($u, $t, $request, $intent);
+    // The payer's own TicketRoom wallet balance, for their screen only.
+    if (($result['paidFrom'] ?? '') === 'ticketroom_wallet') $result['walletBalanceCents'] = bal_spendable($u['id']);
     if (($result['status'] ?? '') === 'paid') throw conflict('This payment QR has already been used. Check your wallet activity.', 'pos_qr_unavailable');
     if (in_array($result['status'] ?? '', ['expired', 'cancelled'], true)) throw conflict('This payment QR is no longer available. Ask the cashier for a new one.', 'pos_qr_unavailable');
     return $result;

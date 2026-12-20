@@ -1191,15 +1191,43 @@ async function resalePayouts(box) {
 
 // Wristbands & wallets: run a top-up or cash-out desk for any cashless event,
 // and see what came in and went out at each one.
+// The TicketRoom wallet (one balance per customer): what is held, whether the
+// books match, and the switch. Off until an admin turns it on.
+function balanceSection(b) {
+  const s = b.settings;
+  return html`<section class="card mb-lg" data-account-wallet><div class="row between"><h2 class="mb-0">TicketRoom wallet</h2>${b.enabled ? html`<span class="badge good">On</span>` : html`<span class="badge">Off</span>`}</div>
+    <p class="small muted">One balance per customer: top up by card, pay for tickets on any event online or at the box office, and ask for what is left back to the card. Holding customer money across many organisers can count as e-money: check with your bank or payment provider before you switch it on for real money.</p>
+    ${b.switchedOn && !b.paymentsReady ? html`<p class="callout warn">Switched on, but card payments are not set up, so customers cannot use it yet.</p>` : ""}
+    <div class="grid-3"><div><div class="small muted">Held for customers</div><strong>${moneyExact(b.heldCents)}</strong><div class="tiny muted">${plural(b.holders, "person", "people")}</div></div>
+      <div><div class="small muted">Topped up by card</div><strong>${moneyExact(b.toppedUpCents)}</strong></div><div><div class="small muted">Spent on tickets</div><strong>${moneyExact(b.spentCents)}</strong></div></div>
+    <p class="small mt mb-0">${b.books.ok ? html`<span class="badge good">Books match</span> The ledger agrees with the balances.` : html`<span class="badge bad">Check the books</span> Ledger ${moneyExact(b.books.ledgerCents)}, balances ${moneyExact(b.books.expectedCents)}.`}${b.testHeldCents ? ` Test money held: ${moneyExact(b.testHeldCents)}.` : ""}</p>
+    ${isA() ? html`<form class="stack mt" id="bal-set"><label class="check"><input type="checkbox" name="enabled" ${s.enabled ? "checked" : ""}><span>Let customers use the TicketRoom wallet</span></label>
+      <div class="grid-3"><div class="field"><label for="bal-min">Smallest top-up (R)</label><input id="bal-min" name="min" inputmode="decimal" value="${s.minTopupCents / 100}"></div>
+        <div class="field"><label for="bal-max">Largest top-up (R)</label><input id="bal-max" name="max" inputmode="decimal" value="${s.maxTopupCents / 100}"></div>
+        <div class="field"><label for="bal-cap">Most a wallet can hold (R)</label><input id="bal-cap" name="cap" inputmode="decimal" value="${s.maxBalanceCents / 100}"></div></div>
+      <div><button class="btn btn-primary btn-sm">Save wallet settings</button></div></form>` : ""}</section>`;
+}
 async function wallets() {
   const fin = await get("/api/admin/cashless");
+  let bal = null;
+  try { bal = await get("/api/admin/balance"); } catch { /* older server: section left out */ }
   render(main, html`${head("Wristbands & wallets", "Top up a guest's wristband with cash or a card machine, pay out balances in cash, and see each event's cashless money.")}
+    ${bal ? balanceSection(bal) : ""}
     ${tbl(["Event", "#Online top-ups", "#Desk cash", "#Desk card", "#Cashed out", "#Still on wallets"], fin.events.map((e) => html`<tr><td>${e.title}<div class="tiny muted">${e.organiser_name}</div></td><td class="num">${moneyExact(e.topups_cents)}</td>
       <td class="num">${moneyExact(e.desk_cash_cents)}</td><td class="num">${moneyExact(e.desk_card_cents)}</td><td class="num">${moneyExact(e.cashed_out_cash_cents + e.cashed_out_eft_cents + e.refunded_cents)}</td><td class="num">${moneyExact(e.outstanding_cents)}</td></tr>`), "No cashless events yet.")}
     <section class="mt-lg"><h2>Vendor commissions</h2><p class="small muted">Admin-set rate for each vendor agreement. Rate changes affect future sales only; recorded sales and settlements stay unchanged.</p>
       ${tbl(["Vendor", "Event", "Organiser", "Rate", "Sales", "Commission earned", ""], fin.vendors.map((v) => html`<tr><td>${v.name}<div class="tiny muted">${badge(v.status)}</div></td><td class="small">${v.event_title}</td><td class="small">${v.organiser_name}</td><td>${(v.commission_bps / 100).toFixed(2)}%</td><td class="num">${v.sales.toLocaleString("en-ZA")}</td><td class="num">${moneyExact(v.commission_cents)}</td><td>${isA() ? html`<button class="btn btn-ghost btn-sm" data-vfee="${v.id}" data-name="${v.name}" data-rate="${v.commission_bps}">Set rate</button>` : "Admin only"}</td></tr>`), "No vendors yet.")}</section>
     <div id="desk" class="mt-lg"></div>`);
   deskPicker($("#desk"), { title: "Run a desk", intro: "Choose the event. Every top-up is logged under your name." });
+  if ($("#bal-set")) onSubmit($("#bal-set"), async (v) => {
+    const cents = (x) => parseRand(String(x || ""));
+    const next = { enabled: !!v.enabled, minTopupCents: cents(v.min), maxTopupCents: cents(v.max), maxBalanceCents: cents(v.cap) };
+    if (!next.minTopupCents || !next.maxTopupCents || !next.maxBalanceCents) throw Object.assign(new Error("Enter the amounts in rand."), { details: { min: "Rand amount." } });
+    if (next.enabled && !bal.switchedOn && !(await confirmDialog("Switch on the TicketRoom wallet?", "Customers will be able to top up by card and keep money with TicketRoom. Make sure your bank or payment provider is happy with this first.", { confirm: "Switch on" }))) return;
+    await put("/api/admin/settings/accountWallet", next);
+    toast(next.enabled ? "TicketRoom wallet is on." : "Wallet settings saved.", "good");
+    wallets();
+  });
   $$('[data-vfee]').forEach((b) => b.addEventListener("click", async () => {
     const entered = await confirmDialog(`Vendor commission · ${b.dataset.name}`, "The new rate applies to future vendor sales only. Past sales and settlements are unchanged.", { confirm: "Save rate", input: { label: "Commission (%)", type: "text", placeholder: (Number(b.dataset.rate) / 100).toFixed(2), required: true } });
     if (entered === false) return;

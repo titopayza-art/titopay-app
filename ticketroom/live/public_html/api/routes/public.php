@@ -343,7 +343,7 @@ route('POST', '/api/public/orders', function () {
         'addons' => addons_rule(), 'seats' => seats_rule(), 'whatsapp' => R::bool(['optional' => true]), 'attendees' => attendees_rule(),
         'ref' => R::str(['optional' => true, 'max' => 40, 'pattern' => '/^[A-Za-z0-9_-]+$/']), 'buyerPhone' => R::phone(['optional' => true]),
         'marketingOptIn' => R::obj(['email' => R::bool(), 'sms' => R::bool(), 'ticketroom' => R::bool(['optional' => true])], ['optional' => true]), 'idempotencyKey' => R::idemKey(),
-        'paymentMethod' => R::oneOf(['card', 'titopay_wallet'], ['optional' => true, 'fallback' => 'card']),
+        'paymentMethod' => R::oneOf(['card', 'titopay_wallet', 'ticketroom_wallet'], ['optional' => true, 'fallback' => 'card']),
         'guest' => R::obj(['fullName' => R::str(['min' => 2, 'max' => 120]), 'email' => R::email(), 'phone' => R::phone(['optional' => true])], ['optional' => true]),
         'waitlistOffer' => R::str(['optional' => true, 'max' => 100]),
         'presaleQueueToken' => R::str(['optional' => true, 'max' => 128]), 'retailPartnerRef' => R::str(['optional' => true, 'max' => 24]),
@@ -368,10 +368,23 @@ route('POST', '/api/public/orders', function () {
         $retail = row("SELECT id,sales_channels FROM retail_partners WHERE ref = ? AND status = 'approved'", [$b['retailPartnerRef']]);
         if ($retail && in_array('online', json_decode((string) $retail['sales_channels'], true) ?: [], true)) $b['retailPartnerId'] = $retail['id'];
     }
+    // Paying from the TicketRoom wallet needs the buyer's own account, and the wallet switched on.
+    $fromWallet = $b['paymentMethod'] === 'ticketroom_wallet';
+    if ($fromWallet) {
+        bal_require();
+        if (!user() || $u['id'] !== user()['id']) throw forbidden('Sign in to pay from your TicketRoom wallet.');
+    }
     $r = create_order($u, $b);
     $o = $r['order'];
     $payment = null;
-    if ($o['status'] === 'pending_payment') {
+    if ($o['status'] === 'pending_payment' && $fromWallet) {
+        // Not enough on the balance: nothing is taken, the tickets stay held,
+        // and the buyer can top up by card and come back to the order.
+        $w = bal_pay_order($o['id'], $u, 'online');
+        $payment = $w['paid'] ? ['method' => 'wallet', 'status' => 'confirmed', 'balanceCents' => $w['balanceCents']]
+            : ['method' => 'wallet', 'status' => 'short', 'balanceCents' => $w['balanceCents'], 'shortCents' => $w['shortCents']];
+        $o = row('SELECT * FROM orders WHERE id = ?', [$o['id']]);
+    } elseif ($o['status'] === 'pending_payment') {
         // A paid order: open the provider's payment page. If the provider
         // can't be reached, the reservation is released and nothing is charged.
         try { $payment = payment_start($o); }
@@ -475,7 +488,7 @@ route('GET', '/api/public/payments/:id/payfast', function ($a) {
             'item_name' => "TicketRoom Promote {$promo['reference']}"], promo_return_url($promo));
     }
     if (!$p) throw conflict('This payment is no longer open.', 'payment_closed');
-    if ($p['purpose'] === 'topup') { $t = topup_pay_details($p); return payfast_form($p, $t, topup_return_url($t['event_id'])); }
+    if ($p['purpose'] === 'topup') { $t = any_topup_details($p); return payfast_form($p, $t, $t['return_url']); }
     $o = row('SELECT * FROM orders WHERE id = ?', [$p['order_id']]);
     if ($o['status'] !== 'pending_payment') throw conflict('This order is not waiting for payment.', 'order_not_pending');
     return payfast_form($p, $o);
@@ -492,10 +505,10 @@ route('GET', '/api/public/payments/:id/sandbox', function ($a) {
             'returnUrl' => promo_return_url($o)];
     }
     if ($p['purpose'] === 'topup') {
-        $t = topup_pay_details($p);
+        $t = any_topup_details($p);
         return ['payment' => ['id' => $p['id'], 'status' => $p['status'], 'amountCents' => (int) $p['amount_cents']],
             'order' => ['reference' => $t['reference'], 'buyer_name' => $t['buyer_name'], 'buyer_email' => $t['buyer_email'], 'total_cents' => $t['total_cents'], 'title' => $t['title']],
-            'returnUrl' => topup_return_url($t['event_id'])];
+            'returnUrl' => $t['return_url']];
     }
     $o = row('SELECT o.reference, o.buyer_name, o.buyer_email, o.total_cents, e.title FROM orders o JOIN events e ON e.id = o.event_id WHERE o.id = ?', [$p['order_id']]);
     return ['payment' => ['id' => $p['id'], 'status' => $p['status'], 'amountCents' => (int) $p['amount_cents']], 'order' => $o,
@@ -507,7 +520,7 @@ route('POST', '/api/public/payments/:id/sandbox', function ($a) {
     $p = sandbox_payment($a['id'], $b['k']);
     $r = sandbox_answer($p, $b['outcome']);
     if (isset($p['promotion_id'])) return $r + ['returnUrl' => promo_return_url(row('SELECT event_id FROM event_promotions WHERE id = ?', [$p['promotion_id']]))];
-    if ($p['purpose'] === 'topup') return $r + ['returnUrl' => topup_return_url((string) val('SELECT event_id FROM wallet_topups WHERE id = ?', [$p['topup_id']]))];
+    if ($p['purpose'] === 'topup') return $r + ['returnUrl' => any_topup_details($p)['return_url']];
     $ref = val('SELECT reference FROM orders WHERE id = ?', [$p['order_id']]);
     return $r + ['returnUrl' => '/orders/' . $ref . '?k=' . rawurlencode(order_key($p['order_id'])) . ($b['outcome'] === 'cancelled' ? '&cancelled=1' : '')];
 });

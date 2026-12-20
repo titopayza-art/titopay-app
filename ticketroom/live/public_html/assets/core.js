@@ -1340,15 +1340,34 @@ function chatWidget(s) {
       lockedAt = null;
     }
   };
+  // iPad and iPhone keyboards cover the bottom of the screen without making
+  // the page smaller, so while the chat is open it follows the part of the
+  // screen still visible, keeping the typing box and the last answer in view.
+  const vv = window.visualViewport;
+  const fit = () => {
+    if (!vv || panel.hidden) { panel.classList.remove("kb-open"); return; }
+    const cover = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    const open = cover > 80;
+    panel.classList.toggle("kb-open", open);
+    if (!open) return;
+    panel.style.setProperty("--kb", `${Math.round(cover)}px`);
+    panel.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+    panel.style.setProperty("--vvt", `${Math.round(vv.offsetTop)}px`);
+    log.scrollTop = log.scrollHeight;
+  };
+  if (vv) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); }
+  $("#chat-in", panel).addEventListener("focus", () => { fit(); setTimeout(fit, 350); });
+  $("#chat-in", panel).addEventListener("blur", () => setTimeout(fit, 350));
   const toggle = (open) => {
     panel.hidden = !open; fab.setAttribute("aria-expanded", String(open)); fab.classList.toggle("open", open);
     lockPage(open && phone());
+    fit();
     if (open) {
       if (check && !ready) startSession(false);
       if (!log.childElementCount) draw();
       log.scrollTop = log.scrollHeight;
-      // On a phone, wait for a tap before raising the keyboard over the conversation.
-      if (!phone()) $("#chat-in").focus();
+      // On phones and tablets, wait for a tap before raising the keyboard over the conversation.
+      if (!phone() && matchMedia("(hover: hover) and (pointer: fine)").matches) $("#chat-in").focus();
     }
   };
   addEventListener("resize", () => { if (!panel.hidden) lockPage(phone()); });
@@ -2269,6 +2288,8 @@ export function installPrompt() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
   const show = () => {
     if ($(".install-card") || sessionGone) return;
+    // Never over a payment someone is about to approve; it can come later.
+    if (/^#\/(pos-pay|door-pay)\//.test(location.hash)) return;
     try { if (localStorage.getItem(INSTALL_KEY)) return; localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch { return; }
     const card = document.createElement("aside");
     card.className = "install-card";
@@ -2277,6 +2298,8 @@ export function installPrompt() {
       <span>${ios ? "Tap Share, then Add to Home Screen. Your tickets open even with poor signal." : "It opens like an app, and your tickets open even with poor signal."}</span></div>
       <div class="install-actions">${ios ? "" : html`<button type="button" class="btn btn-primary btn-sm" data-install>Add</button>`}<button type="button" class="btn btn-ghost btn-sm" data-install-no>Not now</button></div>`);
     document.body.append(card);
+    const offPayment = () => { if (/^#\/(pos-pay|door-pay)\//.test(location.hash)) { card.remove(); removeEventListener("hashchange", offPayment); } };
+    addEventListener("hashchange", offPayment);
     $("[data-install-no]", card).addEventListener("click", () => card.remove());
     $("[data-install]", card)?.addEventListener("click", async () => {
       card.remove();

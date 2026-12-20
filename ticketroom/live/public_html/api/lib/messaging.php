@@ -369,6 +369,17 @@ function place(array $e): string
 }
 
 // Messages about a test event say TEST EVENT (lib/testevent.php).
+
+// "(taking cash and Yoco)" when the organiser chose only some box office payments.
+function staff_pay_note(?array $methods): string
+{
+    $names = ['online' => 'online checkout', 'cash' => 'cash', 'yoco' => 'Yoco', 'snapscan' => 'SnapScan', 'titopay' => 'TitoPay', 'external_card' => 'other card machines'];
+    if (!$methods || count($methods) >= count($names)) return '';
+    $list = array_values(array_map(fn($m) => $names[$m] ?? $m, $methods));
+    $last = array_pop($list);
+    return ' (taking ' . ($list ? implode(', ', $list) . ' and ' : '') . $last . ')';
+}
+
 function tpl(string $name, array $a): array { return test_event_mark(tpl_text($name, $a), $a); }
 // Same wording as src/modules/messaging/templates.js in the Node edition.
 function tpl_text(string $name, array $a): array
@@ -415,7 +426,7 @@ function tpl_text(string $name, array $a): array
         case 'refundDone':
             $o = $a['order']; $e = $a['event'];
             return ['subject' => "Your refund for {$e['title']} ({$o['reference']})",
-                'body' => $hi . 'We have refunded ' . format_zar((int) $a['amountCents']) . " for your order {$o['reference']} ({$e['title']}).\n\nIt goes back to the card or account you paid with. Banks usually show it within 3 to 7 working days. Any refunded tickets no longer work at the gate.\n\nQuestions? Reply to this email or ask us to call you back at $B/contact." . FOOTER];
+                'body' => $hi . 'We have refunded ' . format_zar((int) $a['amountCents']) . " for your order {$o['reference']} ({$e['title']}).\n\n" . (!empty($a['toWallet']) ? "You paid from your TicketRoom wallet, so the money is back on your wallet balance now, ready to spend." : "It goes back to the card or account you paid with. Banks usually show it within 3 to 7 working days.") . " Any refunded tickets no longer work at the gate.\n\nQuestions? Reply to this email or ask us to call you back at $B/contact." . FOOTER];
         case 'ticketReleased':
             $e = $a['event'];
             return ['subject' => "You've handed back your ticket for {$e['title']}",
@@ -662,7 +673,7 @@ function tpl_text(string $name, array $a): array
             return ['subject' => 'You already have a TicketRoom account',
                 'body' => $hi . "Someone, hopefully you, tried to create a new TicketRoom account with this email address. You already have one, so nothing new was made.\n\nSign in: {$a['url']}\n\nForgot your password? Use \"Forgot password?\" in the sign-in box and we'll email you a link. To sell tickets as an organiser, sign up with a different email address. If this wasn't you, you can ignore this email." . FOOTER];
         case 'staffAdded':
-            $jobs = array_filter([(empty($a['canScan']) ? null : 'scan admission tickets'), (empty($a['canManageTags']) ? null : 'help attendees with wristbands'), (empty($a['canSellTickets']) ? null : 'sell tickets and reconcile door payments')]);
+            $jobs = array_filter([(empty($a['canScan']) ? null : 'scan admission tickets'), (empty($a['canManageTags']) ? null : 'help attendees with wristbands'), (empty($a['canSellTickets']) ? null : 'sell tickets and reconcile door payments' . staff_pay_note($a['doorMethods'] ?? null))]);
             return ['subject' => "{$a['organiser']} added you to the event team for {$a['event']}",
                 'body' => $hi . "{$a['organiser']} has added you to the event team for {$a['event']}" . ($jobs ? ' to ' . implode(', ', $jobs) : '') . ".\n\nOn the day, open ticketroom.co.za/scan on your phone and sign in with your usual TicketRoom password to see your event tools.\n\nIf you don't know {$a['organiser']} or don't want to help at this event, reply to this email and we'll take you off the team." . FOOTER];
         case 'friendInviteMember':
@@ -695,6 +706,15 @@ function tpl_text(string $name, array $a): array
                 'body' => $hi . ($test ? "This was a TEST top-up, paid while TicketRoom payments were in test mode. No real money moved.\n\n" : '')
                     . "We've added " . format_zar((int) $a['amountCents']) . " to your cashless balance for {$a['event']['title']}. Your balance is now " . format_zar((int) $a['balanceCents']) . ".\n\n"
                     . "Pay at the stalls by tapping your wristband. Purchases of " . format_zar(cashless_limits()['pinThresholdCents']) . " or more need your spending PIN.\n\nSee my balance: $B/account#/wallet" . FOOTER];
+        case 'balanceTopup':
+            $test = !empty($a['test']);
+            return ['subject' => ($test ? '[TEST] ' : '') . 'Your TicketRoom wallet top-up is in',
+                'body' => $hi . ($test ? "This was a TEST top-up, paid while TicketRoom payments were in test mode. No real money moved.\n\n" : '')
+                    . "We've added " . format_zar((int) $a['amountCents']) . " to your TicketRoom wallet (reference {$a['reference']}). Your balance is now " . format_zar((int) $a['balanceCents']) . ".\n\n"
+                    . "Use it to pay for tickets on any event, online or at the box office. Anything you don't use can go back to your card.\n\nSee my wallet: $B/account#/balance" . FOOTER];
+        case 'balanceWithdrawDone':
+            return ['subject' => 'Your TicketRoom wallet money is on its way back',
+                'body' => $hi . 'We have paid back ' . format_zar((int) $a['amountCents']) . " from your TicketRoom wallet (reference {$a['reference']}).\n\nIt goes back to the card you topped up with. Banks usually show it within 3 to 7 working days." . FOOTER];
         case 'walletRefundDone':
             return ['subject' => "Your unused balance for {$a['event']['title']} is on its way",
                 'body' => $hi . 'We have refunded ' . format_zar((int) $a['amountCents']) . " of unused cashless balance for {$a['event']['title']} (reference {$a['reference']}).\n\nIt goes back to the card you topped up with. Banks usually show it within 3 to 7 working days." . FOOTER];
@@ -717,7 +737,7 @@ function tpl_text(string $name, array $a): array
             return ['subject' => "Your cash-out {$a['reference']} was not paid",
                 'body' => $hi . 'We could not pay your cash-out of ' . format_zar((int) $a['amountCents']) . ".\n\nThe reason: {$a['note']}\n\nThe money is back on your balance. Open your wallet to choose another way, or reply to this email." . FOOTER];
         case 'staffInvite':
-            $jobs = array_filter([(empty($a['canScan']) ? null : 'scan admission tickets'), (empty($a['canManageTags']) ? null : 'help attendees with wristbands'), (empty($a['canSellTickets']) ? null : 'sell tickets and reconcile door payments')]);
+            $jobs = array_filter([(empty($a['canScan']) ? null : 'scan admission tickets'), (empty($a['canManageTags']) ? null : 'help attendees with wristbands'), (empty($a['canSellTickets']) ? null : 'sell tickets and reconcile door payments' . staff_pay_note($a['doorMethods'] ?? null))]);
             return ['subject' => "{$a['organiser']} added you to the event team on TicketRoom",
                 'body' => $hi . "{$a['organiser']} has added you to the team for {$a['event']}" . ($jobs ? ' to ' . implode(', ', $jobs) : '') . ". Set a password to get started. The link works for 7 days.\n\nSet my password: {$a['url']}\n\nOn the day, open ticketroom.co.za/scan on your phone and sign in to see your event tools." . FOOTER];
         case 'verificationApproved':
@@ -874,6 +894,8 @@ function email_catalog(): array
         ['key' => 'gatePass', 'name' => 'Gate pass', 'audience' => 'Attendee', 'trigger' => 'When an organiser issues a gate pass with an email address', 'sample' => fn() => tpl('gatePass', ['name' => 'Lerato', 'organiser' => 'Soweto Community Arts', 'role' => 'Crew', 'event' => 'Soweto Sunset Sessions', 'when' => 'Sat 21 Nov 2026, 15:00', 'venue' => 'Thokoza Park, Soweto', 'url' => "$B/pass?t=sample", 'reentry' => true])],
         ['key' => 'topupConfirmed', 'name' => 'Cashless top-up confirmed', 'audience' => 'Attendee', 'trigger' => 'When a card top-up of an event balance is confirmed', 'sample' => fn() => tpl('topupConfirmed', ['name' => 'Lerato Mokoena', 'event' => $ev, 'amountCents' => 20000, 'balanceCents' => 35000])],
         ['key' => 'walletRefundDone', 'name' => 'Unused balance refunded', 'audience' => 'Attendee', 'trigger' => 'When finance pays back an unused cashless balance', 'sample' => fn() => tpl('walletRefundDone', ['name' => 'Lerato Mokoena', 'event' => $ev, 'reference' => 'RF-7KQ2M9PX', 'amountCents' => 8500])],
+        ['key' => 'balanceTopup', 'name' => 'TicketRoom wallet top-up', 'audience' => 'Attendee', 'trigger' => 'When a card top-up of the TicketRoom wallet is confirmed', 'sample' => fn() => tpl('balanceTopup', ['name' => 'Lerato Mokoena', 'amountCents' => 30000, 'balanceCents' => 42000, 'reference' => 'TW-7KQ2M9PX'])],
+        ['key' => 'balanceWithdrawDone', 'name' => 'TicketRoom wallet money paid back', 'audience' => 'Attendee', 'trigger' => 'When finance pays unused TicketRoom wallet money back to the card', 'sample' => fn() => tpl('balanceWithdrawDone', ['name' => 'Lerato Mokoena', 'reference' => 'RF-3MX8Q2LA', 'amountCents' => 12000])],
         ['key' => 'deskTopup', 'name' => 'Top-up at the desk', 'audience' => 'Attendee', 'trigger' => 'When the top-up desk adds money and the guest wants a receipt', 'sample' => fn() => tpl('deskTopup', ['name' => 'Lerato Mokoena', 'event' => $ev, 'amountCents' => 20000, 'balanceCents' => 26500, 'reference' => 'DT-7KQ2M9PX', 'method' => 'cash'])],
         ['key' => 'cashoutReminder', 'name' => 'Balance left after the event', 'audience' => 'Attendee', 'trigger' => 'Automatic, once, after a cashless event ends', 'sample' => fn() => tpl('cashoutReminder', ['name' => 'Lerato Mokoena', 'event' => $ev, 'balanceCents' => 8500, 'url' => "$B/account#/wallet", 'policy' => null, 'days' => 14])],
         ['key' => 'cashoutPaid', 'name' => 'Cash-out paid by EFT', 'audience' => 'Attendee', 'trigger' => 'When finance records the EFT', 'sample' => fn() => tpl('cashoutPaid', ['name' => 'Lerato Mokoena', 'event' => $ev, 'reference' => 'CO-7KQ2M9PX', 'amountCents' => 8500, 'bank' => 'FNB ••••4321'])],

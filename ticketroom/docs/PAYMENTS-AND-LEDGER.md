@@ -58,6 +58,21 @@ sequenceDiagram
 
 Offline cashless spending is **not supported**: the POS disables charging when offline. Offline ticket admission is also not built (see `LIMITATIONS.md`).
 
+## TicketRoom wallet (one balance per customer)
+
+Off until an admin switches it on (Settings, `accountWallet`), and only while card payments work. Code: `api/lib/balance.php`, `api/routes/balance.php`, stall sales in `pos_charge` (`api/lib/cashless.php`).
+
+- **Top up by card**: a normal provider payment (`purpose = topup`, `account_topup_id`). The balance grows only when the provider confirms. Journal: DR `provider:{p}` / CR `account:{user}`. Limits per top-up and a cap on what one wallet can hold.
+- **Tickets online or at the box office**: payment row with provider `wallet`. The buyer's balance is the tender: DR `account:{user}`, then the normal ticket split (organiser, fees). At the box office the seller shows a QR, the buyer approves on their own phone (`door_wallet_requests`, 5 minutes, one use).
+- **Stalls, phones only, two ways**:
+  1. The till shows a QR (`pos_qr_intents`, 2 minutes). The customer scans it, sees the stall, items and total, chooses the event wallet or the TicketRoom wallet, and approves.
+  2. The customer opens a pay code on their phone (`account_pay_codes`, `TRP1.` + 24 random bytes, stored as a hash, 2 minutes, one use, a new code cancels the old). The till's camera scans it like a wristband. Sales at or above the PIN line need the spending PIN, as with a wristband.
+
+  Journal for both: DR `account:{user}` / CR `vendor:{id}:event:{id}` (net) / CR `revenue:cashless_commission`, the same split as a wristband sale. `pos_sales.paid_from = 'account'` marks these sales. The till is never shown a TicketRoom wallet balance.
+- **Refunds and voids** of such sales go back to the TicketRoom wallet with the reverse journal. Unused balance goes back to the card through finance (`wallet_balance` refunds).
+- **Books**: `bal_ledger_check()` (part of `ledger_check()`): what the ledger owes all wallets equals the sum of real balances plus withdrawals on their way back to cards. Test money lives in `test:` accounts only.
+- **Tests**: `dev/tests/balance.js` (W1 to W9) and `dev/tests/vendorwallet.js` (V1 to V7), on SQLite and MySQL.
+
 ## Transaction states
 
 * **payments:** `initiated → pending → confirmed → partially_refunded → refunded`. Also `pending → failed | cancelled`. A confirmed payment never goes back to failed. A conflicting late "failed" is recorded in the audit log and ignored.

@@ -46,7 +46,7 @@ function event_access(array $u, string $orgId, string $eventId, ?array $roles = 
 }
 function event_staff_access(array $u, string $eventId, string $cap = 'can_scan'): array
 {
-    $ev = row('SELECT e.*, s.can_scan, s.can_manage_tags, s.can_sell_tickets, m.role AS member_role FROM events e
+    $ev = row('SELECT e.*, s.can_scan, s.can_manage_tags, s.can_sell_tickets, s.door_methods, m.role AS member_role FROM events e
                  LEFT JOIN event_staff s ON s.event_id = e.id AND s.user_id = ?
                  LEFT JOIN organiser_members m ON m.organiser_id = e.organiser_id AND m.user_id = ? WHERE e.id = ?', [$u['id'], $u['id'], $eventId]);
     if (!$ev) throw not_found('Event not found.');
@@ -473,7 +473,7 @@ function create_order(array $user, array $in): array
         $paidTicketCount = array_sum(array_map(fn($l) => $l['unitPrice'] > 0 ? $l['quantity'] : 0, $qt['lines']));
         $commissionRate = $orgBps === null ? (int) ($feeSettings['organiserCommissionBps'] ?? 500) : (int) $orgBps;
         $organiserCommission = bps_of($qt['subtotal'] - $qt['discount'], $commissionRate)
-            + (($qt['subtotal'] - $qt['discount']) > 0 ? (int) ($feeSettings['organiserCommissionFixedCents'] ?? 250) * $paidTicketCount : 0);
+            + (($qt['subtotal'] - $qt['discount']) > 0 ? (int) ($feeSettings['organiserCommissionFixedCents'] ?? 500) * $paidTicketCount : 0);
         $attendees = order_attendees($event, $qt['lines'], $in['attendees'] ?? [], (string) ($user['email'] ?? ''));
         $retailPartnerId = !empty($in['retailPartnerId']) ? (string) $in['retailPartnerId'] : null;
         if ($retailPartnerId !== null && empty(settings_all()['retail']['enabled'])) {
@@ -487,7 +487,7 @@ function create_order(array $user, array $in): array
             'buyer_name' => $user['fullName'], 'buyer_email' => $user['email'], 'buyer_phone' => $in['buyerPhone'] ?? $user['phone'],
             'subtotal_cents' => $qt['subtotal'], 'discount_cents' => $qt['discount'], 'fee_cents' => $qt['fee'], 'total_cents' => $qt['total'], 'refunded_cents' => 0,
             'organiser_fee_cents' => $organiserCommission,
-            'organiser_commission_fixed_cents' => (($qt['subtotal'] - $qt['discount']) > 0 ? (int) ($feeSettings['organiserCommissionFixedCents'] ?? 250) : 0),
+            'organiser_commission_fixed_cents' => (($qt['subtotal'] - $qt['discount']) > 0 ? (int) ($feeSettings['organiserCommissionFixedCents'] ?? 500) : 0),
             'organiser_service_fee_cents' => $qt['organiserServiceFee'],
             'retail_partner_id' => $retailPartnerId, 'retail_commission_share_cents' => $retailCommissionShare, 'retail_service_share_cents' => $retailServiceShare,
             'promo_code_id' => $qt['promo']['id'] ?? null, 'tracking_link_id' => $trackingId ?: null, 'idempotency_key' => $in['idempotencyKey'],
@@ -759,7 +759,7 @@ function order_payment_view(array $o): ?array
     if (!$p) return null;
     $door = row('SELECT method, receipt_reference, external_reference FROM door_tenders WHERE payment_id = ?', [$p['id']]);
     return ['id' => $p['id'], 'provider' => $p['provider'], 'status' => $p['status'], 'amountCents' => (int) $p['amount_cents'],
-        'method' => $door['method'] ?? 'card', 'receiptReference' => $door['receipt_reference'] ?? null, 'externalReference' => $door['external_reference'] ?? null];
+        'method' => $door['method'] ?? ($p['provider'] === 'wallet' ? 'wallet' : 'card'), 'receiptReference' => $door['receipt_reference'] ?? null, 'externalReference' => $door['external_reference'] ?? null];
 }
 
 function order_for_user(array $user, string $ref): array

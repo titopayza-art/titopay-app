@@ -1,6 +1,9 @@
 import { html, render, $, $$, get, post, moneyExact, fmtTime, toast, parseRand } from "/assets/core.js?build=2026-10-22-phases";
 
 const endpoint = (id) => `/api/staff/events/${encodeURIComponent(id)}`;
+// Every way a buyer can pay at the door, in the order shown. The organiser
+// chooses which of these each seller may take (the event's Team tab).
+const TENDERS = [["online", "TicketRoom secure online checkout"], ["cash", "Cash"], ["yoco", "Yoco terminal or QR payment"], ["snapscan", "SnapScan"], ["titopay", "TitoPay"], ["external_card", "Other card terminal"], ["wallet", "TicketRoom wallet (buyer scans a QR)"]];
 const newKey = () => `door_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
 
 export async function boxOfficeApp(root, eventId, { onBack = null, backLabel = "Back", baseUrl = null, partnerMode = false } = {}) {
@@ -54,7 +57,7 @@ function orderPanel(data, eventId, partnerMode = false) {
       <div class="grid-2"><div class="field"><label for="buyer-name">Buyer name</label><input id="buyer-name" required minlength="2" maxlength="120" autocomplete="name"></div><div class="field"><label for="buyer-email">Email for tickets and receipt</label><input id="buyer-email" type="email" required maxlength="254" autocomplete="email"></div></div>
       <div class="grid-2"><div class="field"><label for="buyer-phone">Mobile <span class="muted">(optional)</span></label><input id="buyer-phone" type="tel" autocomplete="tel"></div><div class="field"><label for="promo-code">Promo code <span class="muted">(optional)</span></label><input id="promo-code" maxlength="40" autocomplete="off"></div></div>
       <div id="door-quote" class="callout" aria-live="polite">Choose tickets to check the current price and fees.</div>
-      <div class="field"><label for="tender-method">How will the buyer pay?</label><select id="tender-method">${!partnerMode || data.retailChannels?.includes("online") ? html`<option value="online">TicketRoom secure online checkout</option>` : ""}${!partnerMode || data.retailChannels?.includes("physical") ? html`<option value="cash">Cash</option><option value="yoco">Yoco terminal or QR payment</option><option value="snapscan">SnapScan</option><option value="titopay">TitoPay</option><option value="external_card">Other card terminal</option>` : ""}</select></div>
+      <div class="field"><label for="tender-method">How will the buyer pay?</label><select id="tender-method">${TENDERS.filter(([m]) => (partnerMode ? m !== "wallet" && data.retailChannels?.includes(m === "online" ? "online" : "physical") : (data.allowedMethods ? data.allowedMethods.includes(m) : m !== "wallet"))).map(([m, l]) => html`<option value="${m}">${l}</option>`)}</select></div>
       <p class="small muted mb-0">${partnerMode ? "Online checkout uses TicketRoom’s configured secure payment providers. For cash, Yoco, SnapScan, TitoPay or another terminal, verify success on the device/app and enter its reference. Manual tenders are recorded, not automatically verified. Stay online; offline sales are disabled." : "For cash and external payment apps/terminals, verify the payment succeeded on the device or provider account before recording it. TicketRoom records the cashier's confirmation and reference; it does not verify third-party terminal transactions. All door sales require a live connection."}</p>
       <div class="row end"><button class="btn btn-primary" id="door-create">Reserve tickets and continue</button></div></form></section>`;
 }
@@ -95,12 +98,37 @@ function wireOrderForm(root, data, eventId, reload, apiBase = endpoint(eventId))
       idemKey = newKey(); try { sessionStorage.setItem(storageKey, idemKey); } catch { /* in-memory fallback */ }
       if (r.payment?.redirectUrl) { render(root, html`<section class="card"><p class="eyebrow">Order ${r.order.reference}</p><h2>Complete secure checkout</h2><p>Tickets are issued only after TicketRoom receives confirmation from the payment provider.</p><a class="btn btn-primary" href="${r.payment.redirectUrl}" target="_blank" rel="noopener">Open checkout</a> <button class="btn btn-ghost" data-refresh>Check shift and start another</button></section>`); $("[data-refresh]", root).addEventListener("click", reload); return; }
       if (r.order.status === "paid") { showReceipt(root, r, null, reload); return; }
+      if (r.walletRequest) { walletQr(root, apiBase, r, reload); return; }
       tenderConfirmation(root, apiBase, r, method, reload);
     } catch (err) {
       if (["door_order_closed", "door_order_assigned", "door_online_payment_started"].includes(err.code)) { idemKey = newKey(); try { sessionStorage.setItem(storageKey, idemKey); } catch { /* in-memory fallback */ } }
       toast(err.message, "bad"); button.disabled = navigator.onLine === false;
     }
   });
+}
+
+// The buyer pays from their TicketRoom wallet: show the QR and wait for them
+// to approve on their own phone. Tickets are issued by the server when they do.
+function walletQr(root, apiBase, order, reload) {
+  const req = order.walletRequest;
+  let stopped = false, timer = null;
+  const stop = () => { stopped = true; clearTimeout(timer); };
+  render(root, html`<section class="card wallet-qr" data-wallet-qr><p class="eyebrow">Order ${order.order.reference}</p><h2>Scan to pay ${moneyExact(req.totalCents)}</h2>
+    <p>Ask the buyer to scan this with their phone camera, sign in to TicketRoom and approve the payment from their wallet.</p>
+    <img class="wallet-qr-img" src="${req.qrDataUrl}" alt="QR code to pay ${moneyExact(req.totalCents)} from a TicketRoom wallet" width="240" height="240">
+    <p class="small muted" data-wallet-state aria-live="polite">Waiting for the buyer. This code works until ${fmtTime(req.expiresAt)}.</p>
+    <div class="row"><button class="btn btn-ghost" data-wallet-new hidden>Show a new code</button><button class="btn btn-ghost" data-wallet-done>Start another sale</button></div></section>`);
+  $("[data-wallet-done]", root).addEventListener("click", () => { stop(); reload(); });
+  const poll = async () => {
+    if (stopped || !document.body.contains(root)) return;
+    try {
+      const s = await get(`${apiBase}/door-wallet/${encodeURIComponent(req.id)}`);
+      if (s.status === "paid") { stop(); showReceipt(root, order, { method: "wallet", amountCents: s.totalCents, receipt: null, changeCents: 0 }, reload); return; }
+      if (s.status === "expired" || s.status === "cancelled") { $("[data-wallet-state]", root).textContent = "This code has expired. Nothing was paid. Start the sale again to show a new code."; return; }
+    } catch { /* keep waiting: a dropped connection should not end the sale */ }
+    timer = setTimeout(poll, 2500);
+  };
+  timer = setTimeout(poll, 2500);
 }
 
 function tenderConfirmation(root, apiBase, order, method, reload) {
@@ -127,8 +155,8 @@ function tenderConfirmation(root, apiBase, order, method, reload) {
 function showReceipt(root, order, tender, reload) {
   const link = `/orders/${encodeURIComponent(order.order.reference)}?k=${encodeURIComponent(order.accessKey)}`;
   render(root, html`<section class="card"><p class="eyebrow">${tender?.receipt || "Order"} ${tender ? "· " : ""}${order.order.reference}</p><h2>Tickets issued</h2><p>The payment is recorded and the tickets and receipt have been emailed to the buyer.</p>
-    ${tender ? html`<div class="callout"><div class="row between"><span>Paid by</span><strong>${({ cash: "Cash", external_card: "Card machine", yoco: "Yoco", snapscan: "SnapScan" })[tender.method] || tender.method.replace("_", " ")}</strong></div><div class="row between"><span>Amount recorded</span><strong>${moneyExact(tender.amountCents)}</strong></div>${tender.method === "cash" ? html`<div class="row between"><span>Change</span><strong>${moneyExact(tender.changeCents)}</strong></div>` : ""}<div class="small muted mt">Receipt ${tender.receipt}</div></div>` : ""}
-    <div id="retail-print-slip" class="print-slip"><strong>TicketRoom ticket sale</strong><div>Order ${order.order.reference}</div><div>${tender ? `Receipt ${tender.receipt}` : "Online checkout"}</div><div>${tender ? tender.method.replace("_", " ") : "Payment confirmed online"}</div><strong>${moneyExact(tender?.amountCents ?? order.order.totalCents)}</strong>${tender?.method === "cash" ? `<div>Change: ${moneyExact(tender.changeCents)}</div>` : ""}</div>
+    ${tender ? html`<div class="callout"><div class="row between"><span>Paid by</span><strong>${({ cash: "Cash", external_card: "Card machine", yoco: "Yoco", snapscan: "SnapScan", titopay: "TitoPay", wallet: "TicketRoom wallet" })[tender.method] || tender.method.replace("_", " ")}</strong></div><div class="row between"><span>Amount recorded</span><strong>${moneyExact(tender.amountCents)}</strong></div>${tender.method === "cash" ? html`<div class="row between"><span>Change</span><strong>${moneyExact(tender.changeCents)}</strong></div>` : ""}${tender.receipt ? html`<div class="small muted mt">Receipt ${tender.receipt}</div>` : ""}</div>` : ""}
+    <div id="retail-print-slip" class="print-slip"><strong>TicketRoom ticket sale</strong><div>Order ${order.order.reference}</div><div>${tender?.receipt ? `Receipt ${tender.receipt}` : tender ? "TicketRoom wallet" : "Online checkout"}</div><div>${tender ? (tender.method === "wallet" ? "Paid from the buyer's wallet" : tender.method.replace("_", " ")) : "Payment confirmed online"}</div><strong>${moneyExact(tender?.amountCents ?? order.order.totalCents)}</strong>${tender?.method === "cash" ? `<div>Change: ${moneyExact(tender.changeCents)}</div>` : ""}</div>
     <div class="row mt"><a class="btn btn-primary" href="${link}" target="_blank" rel="noopener">View / print tickets</a><button class="btn btn-ghost" data-next>Start another sale</button></div>
     <div class="field mt mb-0"><label class="small" for="retail-paper">Receipt paper</label><div class="row"><select id="retail-paper" class="paper-select"><option value="80">80 mm thermal</option><option value="58">58 mm thermal</option><option value="a4">A4 printer</option></select><button class="btn btn-ghost" data-print-receipt>Print sale receipt</button></div></div></section>`);
   $("[data-print-receipt]", root).addEventListener("click", () => { const size = $("#retail-paper", root).value; document.body.classList.add("print-retail-slip", `print-width-${size}`); window.addEventListener("afterprint", () => document.body.classList.remove("print-retail-slip", "print-width-58", "print-width-80", "print-width-a4"), { once: true }); window.print(); window.setTimeout(() => document.body.classList.remove("print-retail-slip", "print-width-58", "print-width-80", "print-width-a4"), 3000); });

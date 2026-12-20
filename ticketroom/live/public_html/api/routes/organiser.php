@@ -193,7 +193,7 @@ function org_event_split(array $event): array
         // the refunds the organiser did not.
         'refundedToBuyersCents' => $returned,
         'ticketRoomCents' => $s['fees'] + $s['commission'] + $s['covered'] - max(0, $returned - $refunds),
-        'rate' => ['commissionBps' => $bps, 'commissionFixedCents' => (int) ($fees['organiserCommissionFixedCents'] ?? 250), 'serviceFeeCents' => (int) ($fees['ticketFeeFixedCents'] ?? 1000), 'serviceFeeBps' => (int) ($fees['ticketFeeBps'] ?? 0),
+        'rate' => ['commissionBps' => $bps, 'commissionFixedCents' => (int) ($fees['organiserCommissionFixedCents'] ?? 500), 'serviceFeeCents' => (int) ($fees['ticketFeeFixedCents'] ?? 1000), 'serviceFeeBps' => (int) ($fees['ticketFeeBps'] ?? 0),
             'serviceFeePayer' => ($event['service_fee_payer'] ?? 'customer') === 'organiser' ? 'organiser' : 'customer'],
     ];
 }

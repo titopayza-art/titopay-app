@@ -4,6 +4,24 @@
 declare(strict_types=1);
 
 function door_receipt_ref(): string { return 'DR-' . random_code(8); }
+// Payment methods a box office seller can take. The organiser chooses which
+// of these each person on an event team may use (event_staff.door_methods);
+// empty means every method, as before. Owners and managers can use them all.
+const DOOR_METHODS = ['online', 'cash', 'yoco', 'snapscan', 'titopay', 'external_card', 'wallet'];
+// Paid without the cashier taking money: no shift needed (online checkout, or the buyer's TicketRoom wallet).
+const DOOR_REMOTE_METHODS = ['online', 'wallet'];
+function door_methods_list($raw): array
+{
+    $list = is_array($raw) ? $raw : json_decode((string) ($raw ?? ''), true);
+    $list = is_array($list) ? array_values(array_intersect(DOOR_METHODS, $list)) : [];
+    return $list ?: DOOR_METHODS;
+}
+function door_allowed_methods(array $ev): array
+{
+    $all = in_array($ev['member_role'] ?? '', ['owner', 'manager'], true) ? DOOR_METHODS : door_methods_list($ev['door_methods'] ?? null);
+    // The TicketRoom wallet only while an admin has it switched on.
+    return array_values(array_filter($all, fn($m) => $m !== 'wallet' || bal_ready()));
+}
 function door_shift_view(string $shiftId): array
 {
     $s = row('SELECT * FROM door_shifts WHERE id = ?', [$shiftId]);
@@ -40,10 +58,13 @@ function door_create_order(array $u, array $event, ?array $retailPartner = null)
     if ($event['status'] !== 'published') throw conflict('Door sales are available only for published events.', 'event_not_live');
     $b = check(body(), [
         'items' => items_rule(), 'idempotencyKey' => R::idemKey(), 'promoCode' => R::str(['optional' => true, 'max' => 40]),
-        'tenderMethod' => R::oneOf(['online','cash','external_card','yoco','snapscan','titopay'], ['optional' => true]),
+        'tenderMethod' => R::oneOf(DOOR_METHODS, ['optional' => true]),
         'buyer' => R::obj(['fullName' => R::str(['min' => 2, 'max' => 120]), 'email' => R::email(), 'phone' => R::phone(['optional' => true])]),
     ]);
     $method = $b['tenderMethod'] ?? 'online';
+    if (!$retailPartner && !in_array($method, door_allowed_methods($event), true)) throw forbidden('The organiser has not allowed you to take this payment method at this event.');
+    if ($method === 'wallet' && $retailPartner) throw forbidden('Retail partners take card or cash payments.');
+    if ($method === 'wallet') bal_require();
     if ($retailPartner) {
         $channels = json_decode((string) ($retailPartner['sales_channels'] ?? '[]'), true) ?: [];
         if ($method === 'online' && !in_array('online', $channels, true)) throw forbidden('This partner is not approved for online selling.');
@@ -51,7 +72,8 @@ function door_create_order(array $u, array $event, ?array $retailPartner = null)
     }
     foreach ($b['items'] as $item) if (!val('SELECT 1 FROM ticket_types WHERE id = ? AND event_id = ?', [$item['ticketTypeId'], $event['id']])) throw not_found('Ticket type not found for this event.');
     $shift = null;
-    if ($method !== 'online') {
+    $remote = in_array($method, DOOR_REMOTE_METHODS, true);
+    if (!$remote) {
         $shift = $retailPartner ? retail_open_shift($event['id'], $retailPartner['id'], $u['id']) : door_current_shift($event['id'], $u['id']);
         if (!$shift) throw conflict('Open a cashier shift before taking cash or recording an external payment.', 'door_shift_required');
     }
@@ -65,10 +87,13 @@ function door_create_order(array $u, array $event, ?array $retailPartner = null)
     $payment = null;
     $existingIntent = row('SELECT * FROM door_order_intents WHERE order_id = ?', [$order['id']]);
     $onlineAttempt = row("SELECT id FROM payments WHERE order_id = ? AND provider NOT LIKE 'door_%' AND status IN ('initiated','pending','confirmed') LIMIT 1", [$order['id']]);
-    if ($order['status'] === 'pending_payment' && $existingIntent && $method === 'online') throw conflict('This order is already reserved for an in-person tender. Finish or let that reservation expire before starting online checkout.', 'door_order_assigned');
+    if ($order['status'] === 'pending_payment' && $existingIntent && $remote) throw conflict('This order is already reserved for an in-person tender. Finish or let that reservation expire before starting online checkout.', 'door_order_assigned');
     if ($order['status'] === 'pending_payment' && $existingIntent && $existingIntent['tender_method'] !== $method) throw conflict('This order is already assigned to a different tender. Start a new sale instead.', 'door_order_assigned');
     if ($order['status'] === 'pending_payment' && $method !== 'online' && $onlineAttempt) throw conflict('Online checkout has already been started for this order. Do not collect a second payment; use that checkout or start a new sale after it is cancelled.', 'door_online_payment_started');
-    if ($order['status'] === 'pending_payment' && $method !== 'online') {
+    $walletRequest = null;
+    if ($order['status'] === 'pending_payment' && $method === 'wallet') {
+        $walletRequest = bal_door_request($u, $event, $order);
+    } elseif ($order['status'] === 'pending_payment' && $method !== 'online') {
         tx(function () use ($order, $event, $u, $shift, $method, $retailPartner) {
             $existing = row('SELECT * FROM door_order_intents WHERE order_id = ?', [$order['id']]);
             if ($existing) {
@@ -90,7 +115,7 @@ function door_create_order(array $u, array $event, ?array $retailPartner = null)
     audit('door_order.created', ['actor' => $u, 'entityType' => 'order', 'entityId' => $order['id'], 'organiserId' => $event['organiser_id'],
         'details' => ['reference' => $order['reference'], 'status' => $order['status'], 'tenderMethod' => $method, 'totalCents' => (int) $order['total_cents']]]);
     return json_out(['order' => ['reference' => $order['reference'], 'status' => $order['status'], 'totalCents' => (int) $order['total_cents'], 'expiresAt' => $order['expires_at']],
-        'accessKey' => order_key($order['id']), 'payment' => $payment, 'tenderMethod' => $method,
+        'accessKey' => order_key($order['id']), 'payment' => $payment, 'tenderMethod' => $method, 'walletRequest' => $walletRequest,
         'shift' => $shift ? ['id' => $shift['id']] : null], $created['replay'] ? 200 : 201);
 }
 function door_record_tender(array $u, string $eventId, string $reference): array

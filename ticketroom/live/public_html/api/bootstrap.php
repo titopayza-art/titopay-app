@@ -22,6 +22,7 @@ require TR_APP . '/lib/wallet.php';
 require TR_APP . '/lib/integrations.php';
 require TR_APP . '/lib/payments.php';
 require TR_APP . '/lib/cashless.php';
+require TR_APP . '/lib/balance.php';
 require TR_APP . '/lib/cashdesk.php';
 require TR_APP . '/lib/boxoffice.php';
 require TR_APP . '/lib/verification.php';
@@ -54,7 +55,7 @@ require TR_APP . '/lib/autopilot.php';
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -250,7 +251,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 75;
+const SCHEMA_VERSION = 78;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -686,6 +687,58 @@ const UPGRADES = [
             'ALTER TABLE chat_messages ADD COLUMN escalated BIGINT NOT NULL DEFAULT 0',
             'ALTER TABLE chat_messages ADD COLUMN latency_ms BIGINT NULL',
             'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
+        ],
+    ],
+    // Box office payment methods per seller (lib/team.php, lib/boxoffice.php):
+    // one added column, empty for everyone already on a team, so they keep
+    // every payment method they had. The TicketRoom wallet (lib/balance.php):
+    // new tables and two empty payment columns; nothing existing changes.
+    // Standard organiser commission becomes 5% + R5 per paid ticket. Only the
+    // previous standard (5% + R2.50 with the R10 service fee) is changed:
+    // custom admin rates, per-organiser rates and existing orders stay as they are.
+    78 => [
+        "UPDATE site_settings SET value = json_set(value, '$.organiserCommissionFixedCents', 500), updated_at = datetime('now') WHERE key = 'fees' AND json_valid(value) AND CAST(json_extract(value, '$.ticketFeeFixedCents') AS INTEGER) = 1000 AND CAST(json_extract(value, '$.ticketFeeBps') AS INTEGER) = 0 AND CAST(json_extract(value, '$.organiserCommissionBps') AS INTEGER) = 500 AND CAST(json_extract(value, '$.organiserCommissionFixedCents') AS INTEGER) = 250",
+        "UPDATE kb_articles SET answer = REPLACE(answer, 'plus R2.50 per paid ticket', 'plus R5.00 per paid ticket') WHERE question = 'What does it cost organisers?' AND answer LIKE '%plus R2.50 per paid ticket%' AND (NOT EXISTS (SELECT 1 FROM site_settings WHERE key = 'fees') OR EXISTS (SELECT 1 FROM site_settings WHERE key = 'fees' AND json_valid(value) AND CAST(json_extract(value, '$.organiserCommissionFixedCents') AS INTEGER) = 500))",
+        'mysql' => [
+            "UPDATE site_settings SET value = JSON_SET(value, '$.organiserCommissionFixedCents', 500), updated_at = DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s') WHERE `key` = 'fees' AND JSON_VALID(value) AND CAST(JSON_EXTRACT(value, '$.ticketFeeFixedCents') AS SIGNED) = 1000 AND CAST(JSON_EXTRACT(value, '$.ticketFeeBps') AS SIGNED) = 0 AND CAST(JSON_EXTRACT(value, '$.organiserCommissionBps') AS SIGNED) = 500 AND CAST(JSON_EXTRACT(value, '$.organiserCommissionFixedCents') AS SIGNED) = 250",
+            "UPDATE kb_articles SET answer = REPLACE(answer, 'plus R2.50 per paid ticket', 'plus R5.00 per paid ticket') WHERE question = 'What does it cost organisers?' AND answer LIKE '%plus R2.50 per paid ticket%' AND (NOT EXISTS (SELECT 1 FROM site_settings WHERE `key` = 'fees') OR EXISTS (SELECT 1 FROM site_settings WHERE `key` = 'fees' AND JSON_VALID(value) AND CAST(JSON_EXTRACT(value, '$.organiserCommissionFixedCents') AS SIGNED) = 500))",
+        ],
+    ],
+    // Stalls take the TicketRoom wallet (lib/cashless.php pos_charge, lib/balance.php
+    // pay codes): one added column, empty for every existing sale (paid from the
+    // event wallet as before), and one new table.
+    77 => [
+        'ALTER TABLE pos_sales ADD COLUMN paid_from TEXT',
+        "CREATE TABLE IF NOT EXISTS account_pay_codes ( id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','used','cancelled','expired')), sale_id TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )",
+        'CREATE INDEX IF NOT EXISTS account_pay_codes_user_idx ON account_pay_codes (user_id, status)',
+        'mysql' => [
+            'ALTER TABLE pos_sales ADD COLUMN paid_from MEDIUMTEXT NULL',
+            "CREATE TABLE IF NOT EXISTS account_pay_codes ( id VARCHAR(191) NOT NULL, token_hash VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, status VARCHAR(191) NOT NULL DEFAULT 'pending', sale_id MEDIUMTEXT, expires_at MEDIUMTEXT NOT NULL, created_at MEDIUMTEXT NOT NULL, updated_at MEDIUMTEXT NOT NULL, PRIMARY KEY (id), UNIQUE KEY uq_account_pay_codes_9 (token_hash), FOREIGN KEY (user_id) REFERENCES users (id), CHECK (status IN ('pending','used','cancelled','expired')) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
+            'CREATE INDEX account_pay_codes_user_idx ON account_pay_codes (user_id, status)',
+        ],
+    ],
+    76 => [
+        'ALTER TABLE event_staff ADD COLUMN door_methods TEXT',
+        'CREATE TABLE IF NOT EXISTS account_wallets ( user_id TEXT PRIMARY KEY REFERENCES users(id), balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0), test_balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (test_balance_cents >= 0), created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
+        "CREATE TABLE IF NOT EXISTS account_topups ( id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id), amount_cents INTEGER NOT NULL CHECK (amount_cents > 0), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','failed','cancelled')), idempotency_key TEXT NOT NULL, return_path TEXT, test INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, confirmed_at TEXT, UNIQUE (user_id, idempotency_key) )",
+        'CREATE INDEX IF NOT EXISTS account_topups_user_idx ON account_topups (user_id, status)',
+        'CREATE TABLE IF NOT EXISTS account_wallet_moves ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, reference TEXT, order_id TEXT, payment_id TEXT, refund_id TEXT, note TEXT, test INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS account_wallet_moves_user_idx ON account_wallet_moves (user_id, created_at)',
+        "CREATE TABLE IF NOT EXISTS door_wallet_requests ( id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, event_id TEXT NOT NULL REFERENCES events(id), order_id TEXT NOT NULL REFERENCES orders(id), cashier_id TEXT NOT NULL REFERENCES users(id), amount_cents INTEGER NOT NULL CHECK (amount_cents > 0), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','cancelled','expired')), payer_id TEXT REFERENCES users(id), expires_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )",
+        'CREATE INDEX IF NOT EXISTS door_wallet_requests_order_idx ON door_wallet_requests (order_id)',
+        'ALTER TABLE payments ADD COLUMN account_topup_id TEXT',
+        'ALTER TABLE payments ADD COLUMN wallet_user_id TEXT',
+        'mysql' => [
+            'ALTER TABLE event_staff ADD COLUMN door_methods MEDIUMTEXT NULL',
+            "CREATE TABLE IF NOT EXISTS account_wallets ( user_id VARCHAR(191) NOT NULL, balance_cents BIGINT NOT NULL DEFAULT 0, test_balance_cents BIGINT NOT NULL DEFAULT 0, created_at MEDIUMTEXT NOT NULL, updated_at MEDIUMTEXT NOT NULL, PRIMARY KEY (user_id), FOREIGN KEY (user_id) REFERENCES users (id), CHECK (balance_cents >= 0), CHECK (test_balance_cents >= 0) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
+            "CREATE TABLE IF NOT EXISTS account_topups ( id VARCHAR(191) NOT NULL, reference VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, amount_cents BIGINT NOT NULL, status VARCHAR(191) NOT NULL DEFAULT 'pending', idempotency_key VARCHAR(191) NOT NULL, return_path MEDIUMTEXT, test BIGINT NOT NULL DEFAULT 0, created_at MEDIUMTEXT NOT NULL, confirmed_at MEDIUMTEXT, PRIMARY KEY (id), UNIQUE KEY uq_account_topups_11 (user_id, idempotency_key), UNIQUE KEY uq_account_topups_12 (reference), FOREIGN KEY (user_id) REFERENCES users (id), CHECK (amount_cents > 0), CHECK (status IN ('pending','confirmed','failed','cancelled')) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
+            "CREATE INDEX account_topups_user_idx ON account_topups (user_id, status)",
+            "CREATE TABLE IF NOT EXISTS account_wallet_moves ( id VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, kind MEDIUMTEXT NOT NULL, amount_cents BIGINT NOT NULL, reference MEDIUMTEXT, order_id MEDIUMTEXT, payment_id MEDIUMTEXT, refund_id MEDIUMTEXT, note MEDIUMTEXT, test BIGINT NOT NULL DEFAULT 0, created_at VARCHAR(40) NOT NULL, PRIMARY KEY (id), FOREIGN KEY (user_id) REFERENCES users (id) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
+            "CREATE INDEX account_wallet_moves_user_idx ON account_wallet_moves (user_id, created_at)",
+            "CREATE TABLE IF NOT EXISTS door_wallet_requests ( id VARCHAR(191) NOT NULL, token_hash VARCHAR(191) NOT NULL, event_id VARCHAR(191) NOT NULL, order_id VARCHAR(191) NOT NULL, cashier_id VARCHAR(191) NOT NULL, amount_cents BIGINT NOT NULL, status MEDIUMTEXT NOT NULL DEFAULT ('pending'), payer_id VARCHAR(191), expires_at MEDIUMTEXT NOT NULL, created_at MEDIUMTEXT NOT NULL, updated_at MEDIUMTEXT NOT NULL, PRIMARY KEY (id), UNIQUE KEY uq_door_wallet_requests_12 (token_hash), FOREIGN KEY (payer_id) REFERENCES users (id), FOREIGN KEY (cashier_id) REFERENCES users (id), FOREIGN KEY (order_id) REFERENCES orders (id), FOREIGN KEY (event_id) REFERENCES events (id), CHECK (amount_cents > 0), CHECK (status IN ('pending','paid','cancelled','expired')) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC",
+            "CREATE INDEX door_wallet_requests_order_idx ON door_wallet_requests (order_id)",
+            'ALTER TABLE payments ADD COLUMN account_topup_id MEDIUMTEXT NULL',
+            'ALTER TABLE payments ADD COLUMN wallet_user_id MEDIUMTEXT NULL',
         ],
     ],
     // Private events (routes/organiser.php, event_private_slug): one added

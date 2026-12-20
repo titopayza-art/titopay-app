@@ -73,7 +73,12 @@ route('GET', '/api/me/orders', fn() => ['orders' => rows('SELECT o.reference, o.
 route('GET', '/api/me/support', fn() => ['cases' => rows('SELECT reference, category, subject, status, resolution, created_at, updated_at FROM support_cases WHERE user_id = ? ORDER BY created_at DESC', [require_auth()['id']])]);
 
 // Not in this edition: answer consistently so pages can show "coming soon".
-route('GET', '/api/me/payment-methods', function () { require_auth(); return ['links' => [], 'titopayAvailable' => false, 'titopayEnvironment' => null]; });
+route('GET', '/api/me/payment-methods', function () {
+    $u = require_auth();
+    // The TicketRoom wallet (lib/balance.php), for customers while it is switched on.
+    $wallet = bal_ready() && account_type($u) === 'customer' ? ['enabled' => true, 'balanceCents' => bal_spendable($u['id']), 'test' => pay_test()] : ['enabled' => false];
+    return ['links' => [], 'titopayAvailable' => false, 'titopayEnvironment' => null, 'ticketroomWallet' => $wallet];
+});
 foreach (['POST /api/me/payment-methods/titopay/link', 'POST /api/me/payment-methods/titopay/confirm', 'DELETE /api/me/payment-methods/:id'] as $r) {
     [$m, $p] = explode(' ', $r);
     route($m, $p, function () { require_auth(); throw not_available(); });

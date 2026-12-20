@@ -53,7 +53,7 @@ Payments in separate sandbox and production environments.
 
 PRICING
 -------
-The standard commission is 5% of net ticket sales plus R2.50 per paid
+The standard commission is 5% of net ticket sales plus R5 per paid
 ticket. The service fee is R10 per paid ticket. Organisers choose whether
 they or customers cover the service fee for each event. An admin can change
 these defaults under Admin → Site settings → Commission and service fees.

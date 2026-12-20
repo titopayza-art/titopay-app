@@ -366,11 +366,12 @@ function wallet_history(string $userId, string $eventId): array
            UNION ALL
            SELECT 'gift', reference, amount_cents, status, created_at, (SELECT full_name FROM users WHERE id = wallet_topups.user_id), test FROM wallet_topups WHERE paid_by = ? AND event_id = ?
            UNION ALL
-           SELECT 'purchase', s.reference, -s.total_cents, s.status, s.created_at, v.name, s.test FROM pos_sales s JOIN vendors v ON v.id = s.vendor_id WHERE s.user_id = ? AND s.event_id = ?
+           SELECT 'purchase', s.reference, -s.total_cents, s.status, s.created_at, v.name, s.test FROM pos_sales s JOIN vendors v ON v.id = s.vendor_id WHERE s.user_id = ? AND s.event_id = ? AND s.paid_from IS NULL
            UNION ALL
            SELECT 'refund', r.reference, CASE WHEN r.kind = 'pos_sale' THEN r.amount_cents ELSE -r.amount_cents END, r.status, r.created_at, NULL,
                   CASE WHEN r.kind = 'pos_sale' THEN (SELECT s.test FROM pos_sales s WHERE s.id = r.pos_sale_id) ELSE (SELECT p.environment <> 'live' FROM payments p WHERE p.id = r.payment_id) END
              FROM refunds r WHERE r.user_id = ? AND r.event_id = ? AND r.kind IN ('pos_sale','wallet_balance')
+              AND NOT EXISTS (SELECT 1 FROM pos_sales ps WHERE ps.id = r.pos_sale_id AND ps.paid_from IS NOT NULL)
            UNION ALL
            SELECT 'desk_topup', reference, amount_cents, status, created_at, method, test FROM desk_topups WHERE user_id = ? AND event_id = ?
            UNION ALL
@@ -579,6 +580,8 @@ function wallet_refund_completed(array $r, array $p): void
 // A wallet refund that finance turned down: the money goes back on the balance.
 function wallet_refund_rejected(array $r): void
 {
+    // A TicketRoom wallet withdrawal (lib/balance.php) has no event.
+    if (val('SELECT account_topup_id FROM payments WHERE id = ?', [$r['payment_id']])) { bal_withdraw_rejected($r); return; }
     $env = (string) val('SELECT environment FROM payments WHERE id = ?', [$r['payment_id']]);
     wallet_credit($r['user_id'], $r['event_id'], (int) $r['amount_cents'], $env !== 'live');
 }
@@ -610,6 +613,8 @@ const DECLINE_TEXT = [
     'pin_incorrect' => 'Incorrect PIN.',
     'pin_locked' => 'Too many wrong PINs. Try again in 15 minutes.',
     'insufficient_funds' => 'Insufficient balance.',
+    'paycode_invalid' => 'This pay code is not valid. Ask the customer to open a new one.',
+    'paycode_expired' => 'This pay code has expired or was already used. Ask the customer to open a new one.',
 ];
 
 // A terminal and the signed-in cashier, together. Both must be valid and belong
@@ -666,10 +671,12 @@ function pos_sale_view(array $s): array
     $items = rows('SELECT product_id, name, unit_price_cents, quantity FROM pos_sale_items WHERE sale_id = ?', [$s['id']]);
     $out = ['id' => $s['id'], 'reference' => $s['reference'], 'status' => $s['status'], 'totalCents' => (int) $s['total_cents'], 'declineReason' => $s['decline_reason'],
         'message' => $s['status'] === 'confirmed' ? 'Approved' : ($s['status'] === 'reversed' ? 'Reversed' : (DECLINE_TEXT[$s['decline_reason']] ?? 'Declined')),
-        'createdAt' => $s['created_at'], 'idempotencyKey' => $s['idempotency_key'], 'items' => $items, 'test' => (int) $s['test'] === 1];
+        'createdAt' => $s['created_at'], 'idempotencyKey' => $s['idempotency_key'], 'items' => $items, 'test' => (int) $s['test'] === 1,
+        'paidFrom' => ($s['paid_from'] ?? null) === 'account' ? 'ticketroom_wallet' : 'event_wallet'];
     // The till may show what is left on the band after a sale, or when there
     // isn't enough. Never a name or anything else about the attendee.
-    if ($s['user_id'] && ($s['status'] === 'confirmed' || $s['decline_reason'] === 'insufficient_funds')) $out['balanceCents'] = wallet_total($s['user_id'], $s['event_id']);
+    // A TicketRoom wallet balance is never shown at the till.
+    if ($s['user_id'] && empty($s['paid_from']) && ($s['status'] === 'confirmed' || $s['decline_reason'] === 'insufficient_funds')) $out['balanceCents'] = wallet_total($s['user_id'], $s['event_id']);
     return $out;
 }
 // Build the POS quote exclusively from active products and their stored prices.
@@ -751,18 +758,33 @@ function pos_charge(array $u, array $t, array $b, ?array $qrIntent = null): arra
         }
         $ref = reference('PS');
         $now = now_iso();
-        $record = function (string $status, ?string $reason, ?array $tag, int $commission = 0, bool $test = false) use ($t, $u, $b, $hash, $total, $ref, $now, $cashierId, $qrIntent) {
+        $from = null;   // 'account' when the TicketRoom wallet pays
+        $code = null;   // the customer's pay code, when one was scanned
+        $record = function (string $status, ?string $reason, ?array $tag, int $commission = 0, bool $test = false) use ($t, $u, $b, $hash, $total, $ref, $now, $cashierId, $qrIntent, &$from) {
             $s = insert('pos_sales', ['id' => uuid(), 'reference' => $ref, 'event_id' => $t['event_id'], 'vendor_id' => $t['vendor_id'], 'terminal_id' => $t['id'], 'cashier_id' => $cashierId,
                 'tag_id' => $tag['id'] ?? null, 'user_id' => $qrIntent ? $u['id'] : ($tag['user_id'] ?? null), 'total_cents' => $total, 'commission_cents' => $commission, 'status' => $status, 'decline_reason' => $reason,
-                'idempotency_key' => $b['idempotencyKey'], 'request_hash' => $hash, 'test' => $test ? 1 : 0, 'created_at' => $now]);
+                'idempotency_key' => $b['idempotencyKey'], 'request_hash' => $hash, 'test' => $test ? 1 : 0, 'created_at' => $now, 'paid_from' => $from]);
             return $s;
         };
         $decline = fn(string $reason, ?array $tag = null) => pos_sale_view($record('declined', $reason, $tag));
 
-        if ($qrIntent) {
+        if ($qrIntent && ($b['source'] ?? 'event') === 'account') {
+            // The customer chose their TicketRoom wallet on their own phone.
+            bal_require();
+            if (account_type($u) !== 'customer') return $decline('account_inactive', ['user_id' => $u['id']]);
+            $from = 'account';
+            $tag = ['user_id' => $u['id']];
+        } elseif ($qrIntent) {
             $eligible = (bool) val("SELECT 1 FROM cashless_wallets WHERE user_id = ? AND event_id = ? UNION SELECT 1 FROM tickets WHERE owner_user_id = ? AND event_id = ? AND status IN ('valid','used') LIMIT 1", [$u['id'], $t['event_id'], $u['id'], $t['event_id']]);
             if (!$eligible || account_type($u) !== 'customer') return $decline('account_inactive', ['user_id' => $u['id']]);
             $tag = ['user_id' => $u['id']];
+        } elseif (bal_paycode_like($b['tagInput'])) {
+            // A pay code on the customer's own phone: TicketRoom wallet, one use, short-lived.
+            $from = 'account';
+            $code = bal_paycode_find($b['tagInput']);
+            if (!$code || !bal_ready()) return $decline('paycode_invalid');
+            if ($code['status'] !== 'pending' || to_unix($code['expires_at']) <= microtime(true)) return $decline('paycode_expired');
+            $tag = ['user_id' => $code['user_id']];
         } else {
             $tag = tag_resolve($b['tagInput'], false);
             if (!$tag) return $decline('tag_unknown');
@@ -787,25 +809,41 @@ function pos_charge(array $u, array $t, array $b, ?array $qrIntent = null): arra
         // but only while payments are in test mode: practice money never buys
         // anything at a stall once real money is on.
         $test = false;
-        if (!wallet_debit($tag['user_id'], $t['event_id'], $total, false)) {
-            if (!pay_test() || !wallet_debit($tag['user_id'], $t['event_id'], $total, true)) return $decline('insufficient_funds', $tag);
-            $test = true;
+        if ($from === 'account') {
+            // The TicketRoom wallet spends like it does for tickets: test money
+            // in test mode, real money otherwise, never a mix.
+            $test = pay_test();
+            if (!bal_debit($tag['user_id'], $total, $test)) return $decline('insufficient_funds', $tag);
+            $payer = bal_account($tag['user_id']);
+        } else {
+            if (!wallet_debit($tag['user_id'], $t['event_id'], $total, false)) {
+                if (!pay_test() || !wallet_debit($tag['user_id'], $t['event_id'], $total, true)) return $decline('insufficient_funds', $tag);
+                $test = true;
+            }
+            $payer = wallet_account($tag['user_id'], $t['event_id']);
         }
         $commission = bps_of($total, (int) $t['commission_bps']);
         ledger_post('pos_sale', $ref, [
-            [wallet_account($tag['user_id'], $t['event_id']), $total],
+            [$payer, $total],
             [vendor_account($t['vendor']), -($total - $commission)],
             [CASHLESS_COMMISSION, -$commission],
         ], $test);
         $s = $record('confirmed', null, $tag, $commission, $test);
         foreach ($lines as $l) insert('pos_sale_items', ['sale_id' => $s['id'], 'product_id' => $l['product']['id'], 'name' => $l['product']['name'], 'unit_price_cents' => (int) $l['product']['price_cents'], 'quantity' => $l['quantity']]);
         if (!empty($tag['id'])) q('UPDATE tags SET last_used_at = ? WHERE id = ?', [$now, $tag['id']]);
+        if ($from === 'account') {
+            bal_move($tag['user_id'], 'pos_sale', -$total, $test, ['reference' => $ref, 'note' => $t['vendor_name'] ?? null]);
+            // One use: a second till scanning the same code at the same moment fails here and is rolled back.
+            if ($code && affected("UPDATE account_pay_codes SET status = 'used', sale_id = ?, updated_at = ? WHERE id = ? AND status = 'pending'", [$s['id'], $now, $code['id']]) !== 1) {
+                throw conflict('This pay code was already used. Ask the customer to open a new one.', 'paycode_used');
+            }
+        }
         if ($qrIntent) {
             if (affected("UPDATE pos_qr_intents SET status = 'paid', payer_user_id = ?, sale_id = ?, updated_at = ? WHERE id = ? AND status = 'pending'", [$u['id'], $s['id'], $now, $qrIntent['id']]) !== 1) {
                 throw conflict('This QR payment is no longer available. Check the till before trying again.', 'pos_qr_unavailable');
             }
         }
-        audit('pos.sale', ['actor' => $u, 'entityType' => 'pos_sale', 'entityId' => $s['id'], 'organiserId' => $t['organiser_id'], 'details' => ['reference' => $ref, 'amount' => $total, 'vendorId' => $t['vendor_id'], 'test' => $test, 'paymentMethod' => $qrIntent ? 'customer_qr' : 'tag', 'cashierId' => $cashierId]]);
+        audit('pos.sale', ['actor' => $u, 'entityType' => 'pos_sale', 'entityId' => $s['id'], 'organiserId' => $t['organiser_id'], 'details' => ['reference' => $ref, 'amount' => $total, 'vendorId' => $t['vendor_id'], 'test' => $test, 'paymentMethod' => $qrIntent ? 'customer_qr' : ($code ? 'pay_code' : 'tag'), 'paidFrom' => $from ?: 'event_wallet', 'cashierId' => $cashierId]]);
         return pos_sale_view($s);
     });
 }
@@ -817,8 +855,16 @@ function pos_reverse_sale(array $s, string $journalRef): void
     $total = (int) $s['total_cents'];
     $commission = (int) $s['commission_cents'];
     $test = (int) $s['test'] === 1;
-    wallet_credit($s['user_id'], $s['event_id'], $total, $test);
-    ledger_post('pos_refund', $journalRef, [[vendor_account($v), $total - $commission], [CASHLESS_COMMISSION, $commission], [wallet_account($s['user_id'], $s['event_id']), -$total]], $test);
+    if (($s['paid_from'] ?? null) === 'account') {
+        // Paid from the TicketRoom wallet: the money goes back there.
+        bal_credit($s['user_id'], $total, $test);
+        bal_move($s['user_id'], 'pos_refund', $total, $test, ['reference' => $journalRef, 'note' => $v['name'] ?? null]);
+        $payer = bal_account($s['user_id']);
+    } else {
+        wallet_credit($s['user_id'], $s['event_id'], $total, $test);
+        $payer = wallet_account($s['user_id'], $s['event_id']);
+    }
+    ledger_post('pos_refund', $journalRef, [[vendor_account($v), $total - $commission], [CASHLESS_COMMISSION, $commission], [$payer, -$total]], $test);
 }
 function pos_vendor_settled(string $vendorId): bool
 {
@@ -875,7 +921,7 @@ function pos_refund_complete(string $refundId, ?array $actor): array
 }
 function pos_vendor_sales(string $vendorId, int $limit = 100): array
 {
-    return rows("SELECT s.id, s.reference, s.status, s.total_cents, s.decline_reason, s.created_at, s.test, t.label AS terminal,
+    return rows("SELECT s.id, s.reference, s.status, s.total_cents, s.decline_reason, s.created_at, s.test, s.paid_from, t.label AS terminal,
                         (SELECT r.status FROM refunds r WHERE r.pos_sale_id = s.id ORDER BY r.created_at DESC LIMIT 1) AS refund_status
                    FROM pos_sales s JOIN terminals t ON t.id = s.terminal_id WHERE s.vendor_id = ? ORDER BY s.created_at DESC LIMIT $limit", [$vendorId]);
 }
@@ -969,7 +1015,7 @@ function cashless_ledger_check(): array
 {
     $ledger = -(int) val("SELECT COALESCE(SUM(amount_cents),0) FROM ledger_entries WHERE account LIKE 'wallet:%'");
     $held = (int) val("SELECT COALESCE(SUM(r.amount_cents),0) FROM refunds r JOIN payments p ON p.id = r.payment_id
-                        WHERE r.kind = 'wallet_balance' AND p.environment = 'live' AND r.status IN ('requested','processing','manual_pending','failed')");
+                        WHERE r.kind = 'wallet_balance' AND p.account_topup_id IS NULL AND p.environment = 'live' AND r.status IN ('requested','processing','manual_pending','failed')");
     // Cash-outs by EFT or at the desk hold the money (amount and fee) until they are paid.
     $held += (int) val("SELECT COALESCE(SUM(amount_cents + fee_cents),0) FROM wallet_cashouts WHERE test = 0 AND status IN ('requested','approved_once','approved')");
     $expected = (int) val('SELECT COALESCE(SUM(balance_cents),0) FROM cashless_wallets') + $held;

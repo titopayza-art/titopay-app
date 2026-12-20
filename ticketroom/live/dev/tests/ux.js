@@ -196,7 +196,7 @@ function pageAudit({ phone, portal, HYPE_SOURCE }) {
   for (const [re, what] of rawRes) for (const m of txt.matchAll(re)) out.raw.push(`${what}: "${m[0]}"`);
   // Counts that read wrong ("1 orders") and, in the portals, money always in rands and cents.
   for (const m of txt.matchAll(/(?<![\d.R])\b1 (orders|tickets|events|people|items|organisers|approved organisers|scans|days|recipients|sales|ticket types|shops|people)\b/g)) out.plurals.push(`"${m[0]}"`);
-  if (portal) for (const m of txt.matchAll(/(?<![A-Za-z0-9-])R\d{1,3}(?: \d{3})*(\.\d{2})?(?![\d%A-Za-z])/g)) if (!m[1]) out.money.push(`"${m[0]}"`);
+  if (portal) for (const m of txt.matchAll(/(?<![A-Za-z0-9-])R\d{1,3}(?:[ \u00a0\u202f]\d{3})*(\.\d{2})?(?![\d%A-Za-z]|[ \u00a0\u202f]\d{3})/g)) if (!m[1]) out.money.push(`"${m[0]}"`);
   // Empty boxes
   for (const el of document.querySelectorAll(".card, .kpi, .table-wrap, .callout, .attn-list, .ev2-sec, .tiles > *, .grid-2 > *, .grid-3 > *")) {
     if (!visible(el) || el.matches("input, select, textarea, button, img, svg")) continue;
@@ -548,7 +548,8 @@ async function crawl(F, sessions) {
     });
     await onPage(DESK, sessions.organiser, "/organisers#/", async (p) => {
       const t = await p.locator("main").innerText();
-      const bare = t.match(/(?<![A-Za-z0-9-])R\d{1,3}(?: \d{3})*(?![.\dA-Za-z])/g);
+      // "R1 000.00" is one amount: a thousands group after the match is not "R1".
+      const bare = t.match(/(?<![A-Za-z0-9-])R\d{1,3}(?:[ \u00a0\u202f]\d{3})*(?![.\dA-Za-z]|[ \u00a0\u202f]\d{3})/g);
       assert(!bare, `amounts without cents: ${bare}`);
     });
   });

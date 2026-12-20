@@ -149,7 +149,7 @@ function draw() {
 // Step 2: identify the payer with a tag, or switch to customer-approved QR.
 function readTag(total) {
   let cam = null, abort = null, done = false;
-  const d = dialog(`Charge ${moneyExact(total)}`, html`<p class="muted">Scan the attendee's cashless QR tag, or tap their wristband/card${nfcSupported() ? "" : " (NFC needs Chrome on Android)"}.</p>
+  const d = dialog(`Charge ${moneyExact(total)}`, html`<p class="muted">Scan the attendee's cashless QR tag or TicketRoom pay code, or tap their wristband/card${nfcSupported() ? "" : " (NFC needs Chrome on Android)"}.</p>
     <div class="camera" id="pcam"></div><div class="row mt"><button class="btn btn-dark grow" data-c>Use camera</button>${nfcSupported() ? html`<button class="btn btn-dark grow" data-n>Tap NFC</button>` : ""}</div>
     <form class="row mt" id="tm"><label class="sr-only" for="tv">Tag value</label><input id="tv" class="grow mono" placeholder="or paste tag value (TRT1.… / UID)" autocomplete="off"><button class="btn btn-ghost">Use</button></form>
     <div class="callout mt"><strong>Wristband not working?</strong><p class="small mb-2">The customer can scan a payment QR with their phone, sign in and approve this exact total.</p><button type="button" class="btn btn-primary btn-sm" data-phone-qr>Let customer pay with QR</button></div>`, { onClose: () => { cam?.stop(); abort?.abort(); } });
@@ -288,7 +288,7 @@ function showResult(kind, r) {
     pending: html`<div class="verdict idle"><div class="big">CHARGING…</div><div>Waiting for TicketRoom. Don't hand over goods yet.</div></div>`,
     uncertain: html`<div class="verdict warn"><div class="big">CHECKING</div><div>${typeof r === "string" ? r : "Connection dropped. Checking whether this sale went through. It will NOT be charged twice."}</div></div>`,
     not_charged: html`<div class="verdict no"><div class="big">NOT CHARGED</div><div>The sale did not reach TicketRoom. Nothing was taken. You can try again.</div></div>`,
-    approved: html`<div class="verdict ok"><div class="big">APPROVED</div><div>${r?.totalCents ? moneyExact(r.totalCents) : ""} · ${r?.reference || ""}</div>${r?.balanceCents != null ? html`<div class="small">Wallet balance: ${moneyExact(r.balanceCents)}</div>` : ""}</div>`,
+    approved: html`<div class="verdict ok"><div class="big">APPROVED</div><div>${r?.totalCents ? moneyExact(r.totalCents) : ""} · ${r?.reference || ""}</div>${r?.balanceCents != null ? html`<div class="small">Wallet balance: ${moneyExact(r.balanceCents)}</div>` : ""}${r?.paidFrom === "ticketroom_wallet" ? html`<div class="small">Paid from TicketRoom wallet</div>` : ""}</div>`,
     declined: html`<div class="verdict no"><div class="big">DECLINED</div><div>${r?.message || ""}</div>${r?.balanceCents != null ? html`<div class="small">Wallet balance: ${moneyExact(r.balanceCents)}</div>` : ""}</div>`,
     error: html`<div class="verdict no"><div class="big">NOT CHARGED</div><div>${r || ""}</div></div>`,
   }[kind];
@@ -302,7 +302,7 @@ async function history() {
   render(main, html`${nav()}${spinner()}`);
   const { sales } = await tget("/api/pos/sales");
   render(main, html`${nav()}${sales.length ? html`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Ref</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody>
-    ${sales.map((s) => html`<tr><td>${fmtTime(s.created_at)}</td><td class="mono small">${s.reference}</td><td class="num">${moneyExact(s.total_cents)}</td><td>${badge(s.status)}${s.decline_reason ? html`<div class="tiny muted">${s.decline_reason.replace(/_/g, " ")}</div>` : ""}${s.refund_status ? html`<div class="tiny">refund ${s.refund_status}</div>` : ""}</td>
+    ${sales.map((s) => html`<tr><td>${fmtTime(s.created_at)}</td><td class="mono small">${s.reference}</td><td class="num">${moneyExact(s.total_cents)}</td><td>${badge(s.status)}${s.decline_reason ? html`<div class="tiny muted">${s.decline_reason.replace(/_/g, " ")}</div>` : ""}${s.paid_from === "account" ? html`<div class="tiny muted">TicketRoom wallet</div>` : ""}${s.refund_status ? html`<div class="tiny">refund ${s.refund_status}</div>` : ""}</td>
       <td>${s.status === "confirmed" && !s.refund_status ? html`<button class="btn btn-ghost btn-sm" data-refund="${s.id}">Refund</button>` : ""}</td></tr>`)}</tbody></table></div>` : empty("No sales yet.")}`);
   $$("[data-view]").forEach((b) => b.addEventListener("click", () => { view = b.dataset.view; draw(); }));
   $$("[data-refund]").forEach((b) => b.addEventListener("click", () => {

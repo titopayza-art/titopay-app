@@ -140,10 +140,11 @@ route('GET', '/api/admin/webhooks', function () {
 function fin_refund_rows(string $where, array $p): array
 {
     $me = user()['id'] ?? '';
-    // Ticket refunds have an order; cashless wallet and vendor sale refunds have an event and a person.
-    $list = rows("SELECT r.*, o.reference AS order_reference, e.title AS event_title, e.id AS event_id, e.organiser_id, rq.full_name AS requested_by_name, dc.full_name AS decided_by_name,
+    // Ticket refunds have an order; cashless wallet and vendor sale refunds have an event and a person;
+    // TicketRoom wallet withdrawals have only a person.
+    $list = rows("SELECT r.*, o.reference AS order_reference, COALESCE(e.title, 'TicketRoom wallet') AS event_title, e.id AS event_id, e.organiser_id, rq.full_name AS requested_by_name, dc.full_name AS decided_by_name,
                          COALESCE(o.buyer_email, ru.email) AS buyer_email, v.name AS vendor_name
-                    FROM refunds r LEFT JOIN orders o ON o.id = r.order_id JOIN events e ON e.id = COALESCE(o.event_id, r.event_id)
+                    FROM refunds r LEFT JOIN orders o ON o.id = r.order_id LEFT JOIN events e ON e.id = COALESCE(o.event_id, r.event_id)
                     LEFT JOIN users ru ON ru.id = r.user_id LEFT JOIN pos_sales s ON s.id = r.pos_sale_id LEFT JOIN vendors v ON v.id = s.vendor_id
                     LEFT JOIN users rq ON rq.id = r.requested_by LEFT JOIN users dc ON dc.id = r.decided_by
                    WHERE $where ORDER BY r.created_at DESC LIMIT 300", $p);
@@ -444,7 +445,8 @@ route('GET', '/api/admin/reconciliation', function () {
     $runs = rows('SELECT r.*, u.full_name AS created_by_name FROM recon_runs r LEFT JOIN users u ON u.id = r.created_by ORDER BY r.created_at DESC LIMIT 50');
     foreach ($runs as &$r) { $r['summary'] = json_decode($r['summary'], true); $r['source'] = 'report'; }
     $providers = array_values(array_unique(array_merge(array_column(rows("SELECT DISTINCT provider FROM payments WHERE provider NOT LIKE 'door_%'"), 'provider'), in_array(pay_provider(), ['none', 'sandbox'], true) ? [] : [pay_provider()])));
-    $providers = array_values(array_diff($providers, ['sandbox']));
+    // The TicketRoom wallet is TicketRoom's own record, not a provider with a report.
+    $providers = array_values(array_diff($providers, ['sandbox', 'wallet']));
     return ['runs' => $runs, 'ledger' => ledger_check(), 'providers' => $providers];
 });
 route('POST', '/api/admin/reconciliation', function () {
@@ -603,7 +605,7 @@ route('GET', '/api/me/refunds', function () {
     $u = require_auth();
     return ['refunds' => array_map(fn($r) => ['reference' => $r['reference'], 'title' => $r['title'], 'kind' => $r['kind'], 'status' => $r['status'], 'created_at' => $r['created_at'],
         'amount_cents' => (int) $r['amount_cents'] + (int) $r['fee_refund_cents']],
-        rows("SELECT r.*, e.title FROM refunds r LEFT JOIN orders o ON o.id = r.order_id JOIN events e ON e.id = COALESCE(o.event_id, r.event_id)
+        rows("SELECT r.*, COALESCE(e.title, 'TicketRoom wallet') AS title FROM refunds r LEFT JOIN orders o ON o.id = r.order_id LEFT JOIN events e ON e.id = COALESCE(o.event_id, r.event_id)
                WHERE COALESCE(o.user_id, r.user_id) = ? AND r.status <> 'rejected' ORDER BY r.created_at DESC", [$u['id']]))];
 });
 

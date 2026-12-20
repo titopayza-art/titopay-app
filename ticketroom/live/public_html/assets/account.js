@@ -9,7 +9,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 const nav = () => render($("#sidenav"), html`
   <div class="sect">Tickets</div><a href="#/tickets">My tickets</a><a href="#/orders">Orders</a><a href="#/transfers">Transfers</a><a href="#/waitlists">Waitlists</a><a href="#/resale">Resale</a><a href="#/saved">Saved events</a><a href="#/wrapped" data-wr-nav hidden>Your year</a>
   <div class="sect" data-feature="cashless">Cashless</div><a href="#/wallet" data-feature="cashless">Wallets</a><a href="#/tags" data-feature="cashless">Tags & wristbands</a>
-  <div class="sect">Account</div><a href="#/refunds">Refunds & support</a><a href="#/payment-methods" data-feature="payments">Payment methods</a><a href="#/settings">Settings & privacy</a>`);
+  <div class="sect">Account</div><a href="#/balance" data-feature="accountWallet">TicketRoom wallet</a><a href="#/refunds">Refunds & support</a><a href="#/payment-methods" data-feature="payments">Payment methods</a><a href="#/settings">Settings & privacy</a>`);
 
 // Tickets people have sent you and you haven't accepted yet: a count on Transfers.
 function transferCount(n) {
@@ -368,15 +368,23 @@ async function posQrPay({ token }) {
     return;
   }
   const expires = new Date(quote.expiresAt).getTime();
-  const hasEnough = quote.balanceCents >= quote.totalCents;
+  // Which wallet pays: the event wallet, the TicketRoom wallet, or the customer picks.
+  const sources = [];
+  if (quote.eventWallet !== false) sources.push({ key: "event", label: "Event wallet", balanceCents: quote.balanceCents, topup: `/account#/wallet/${quote.event.id}` });
+  if (quote.accountWallet) sources.push({ key: "account", label: "TicketRoom wallet", balanceCents: quote.accountWallet.balanceCents, topup: "/account#/balance" });
+  let source = (sources.find((s) => s.balanceCents >= quote.totalCents) || sources[0]).key;
+  const pick = () => sources.find((s) => s.key === source);
+  let hasEnough = pick().balanceCents >= quote.totalCents;
   let attemptKey = idem(), submitting = false, expired = false;
-  render(main, html`${head("Review payment", "This payment comes from your TicketRoom cashless wallet.")}
+  const walletLink = (cls) => source === "account" ? html`<a class="btn ${cls}" href="/account#/balance">View TicketRoom wallet</a>` : html`<a class="btn ${cls}" href="/account#/wallet/${quote.event.id}">View event wallet</a>`;
+  render(main, html`${head("Review payment", sources.length > 1 ? "Choose which wallet pays, then approve." : source === "account" ? "This payment comes from your TicketRoom wallet." : "This payment comes from your TicketRoom cashless wallet.")}
     <section class="card pad-lg pos-pay-review">
       <p class="small muted">${quote.event.title}</p><h2>${quote.vendor.name}</h2>
       <ul class="activity pos-pay-items">${quote.items.map((it) => html`<li><div class="grow"><strong>${it.name}</strong><div class="small muted">${it.quantity} × ${moneyExact(it.unitPriceCents)}</div></div><strong>${moneyExact(it.unitPriceCents * it.quantity)}</strong></li>`)}</ul>
       <div class="row between pos-pay-total"><strong>Total</strong><strong>${moneyExact(quote.totalCents)}</strong></div>
-      <div class="row between small"><span>Wallet balance</span><strong>${moneyExact(quote.balanceCents)}</strong></div>
-      <div class="callout warn mt" data-topup-tools ${hasEnough ? "hidden" : ""}><p data-topup-copy>${hasEnough ? "" : "Your wallet balance is too low for this purchase."}</p><div class="row"><a class="btn btn-dark btn-sm" href="/account#/wallet/${quote.event.id}" target="_blank" rel="noopener">Top up wallet</a><button type="button" class="btn btn-ghost btn-sm" data-refresh>Refresh balance</button></div></div>
+      ${sources.length > 1 ? html`<fieldset class="stack mt pay-sources" data-pay-source><legend class="small"><strong>Pay from</strong></legend>${sources.map((s) => html`<label class="row between pay-source"><span><input type="radio" name="pay-source" value="${s.key}" ${s.key === source ? "checked" : ""}> ${s.label}</span><strong>${moneyExact(s.balanceCents)}</strong></label>`)}</fieldset>`
+        : html`<div class="row between small"><span>Wallet balance</span><strong>${moneyExact(pick().balanceCents)}</strong></div>`}
+      <div class="callout warn mt" data-topup-tools ${hasEnough ? "hidden" : ""}><p data-topup-copy>${hasEnough ? "" : "Your wallet balance is too low for this purchase."}</p><div class="row"><a class="btn btn-dark btn-sm" data-topup-link href="${pick().topup}" target="_blank" rel="noopener">Top up wallet</a><button type="button" class="btn btn-ghost btn-sm" data-refresh>Refresh balance</button></div></div>
       ${quote.pinRequired && !quote.hasPin ? html`<p class="callout warn mt">This purchase needs a spending PIN. <a href="/account#/settings" target="_blank" rel="noopener">Set your PIN</a>, then scan a new QR from the cashier.</p>` : ""}
       ${quote.pinRequired && quote.hasPin ? html`<div class="field mt"><label for="pos-pay-pin">Spending PIN</label><input id="pos-pay-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" minlength="4" maxlength="6" pattern="[0-9]{4,6}" required><span class="hint">Required for larger purchases. Enter it on your own phone.</span></div>` : ""}
       <p class="small muted mt" data-pay-expiry>QR valid for <strong data-pay-countdown>--:--</strong>. Only approve if you are at this stall.</p>
@@ -398,6 +406,13 @@ async function posQrPay({ token }) {
   const clock = setInterval(() => { if (!document.body.contains(expiryText)) return clearInterval(clock); updateExpiry(); }, 1000);
   $(`#pos-pay-pin`)?.addEventListener("input", (e) => e.currentTarget.removeAttribute("aria-invalid"));
   $(`[data-refresh]`)?.addEventListener("click", () => posQrPay({ token }));
+  $$(`[name="pay-source"]`).forEach((r) => r.addEventListener("change", () => {
+    source = r.value; hasEnough = pick().balanceCents >= quote.totalCents; attemptKey = idem();
+    const tools = $(`[data-topup-tools]`); if (tools) tools.hidden = hasEnough;
+    const copy = $(`[data-topup-copy]`); if (copy) copy.textContent = hasEnough ? "" : "Your wallet balance is too low for this purchase.";
+    const link = $(`[data-topup-link]`); if (link) link.href = pick().topup;
+    const button = $(`[data-approve]`); if (button && !submitting) button.disabled = expired || !hasEnough || (quote.pinRequired && !quote.hasPin);
+  }));
   $(`[data-approve]`)?.addEventListener("click", async (e) => {
     if (submitting || expired || Date.now() >= expires) return;
     const pin = $(`#pos-pay-pin`)?.value || undefined;
@@ -413,15 +428,15 @@ async function posQrPay({ token }) {
     const message = $(`[data-payment-message]`);
     if (message) { message.hidden = true; message.textContent = ""; }
     try {
-      const result = await post("/api/me/pos-qr-intents/confirm", { token, idempotencyKey: attemptKey, ...(pin ? { pin } : {}) });
+      const result = await post("/api/me/pos-qr-intents/confirm", { token, idempotencyKey: attemptKey, ...(source === "account" ? { source } : {}), ...(pin ? { pin } : {}) });
       if (result.status === "confirmed") {
         clearInterval(clock);
-        render(main, html`${head("Payment approved", "") }<section class="card pad-lg center"><span class="badge good">APPROVED</span><h2 class="mt">${moneyExact(result.totalCents)}</h2><p class="muted">Paid to ${quote.vendor.name} · ${result.reference}</p><p>Show the cashier this confirmation before collecting your order.</p><a class="btn btn-primary" href="/account#/wallet/${quote.event.id}">View event wallet</a></section>`);
+        render(main, html`${head("Payment approved", "") }<section class="card pad-lg center"><span class="badge good">APPROVED</span><h2 class="mt">${moneyExact(result.totalCents)}</h2><p class="muted">Paid to ${quote.vendor.name} · ${result.reference}</p><p>Show the cashier this confirmation before collecting your order.</p>${result.walletBalanceCents != null ? html`<p class="small muted">TicketRoom wallet balance: ${moneyExact(result.walletBalanceCents)}</p>` : ""}${walletLink("btn-primary")}</section>`);
         return;
       }
       if (result.status === "reversed") {
         clearInterval(clock);
-        render(main, html`${head("Payment reversed", "") }<section class="card pad-lg center"><span class="badge bad">REVERSED</span><p class="mt">This payment was reversed. Check your wallet activity and speak with the cashier before continuing.</p><a class="btn btn-ghost" href="/account#/wallet/${quote.event.id}">View event wallet</a></section>`);
+        render(main, html`${head("Payment reversed", "") }<section class="card pad-lg center"><span class="badge bad">REVERSED</span><p class="mt">This payment was reversed. Check your wallet activity and speak with the cashier before continuing.</p>${walletLink("btn-ghost")}</section>`);
         return;
       }
       attemptKey = idem();
@@ -443,6 +458,103 @@ async function posQrPay({ token }) {
       button.disabled = expired;
     } finally { submitting = false; }
   });
+}
+
+// ---------------- TicketRoom wallet ----------------
+// One balance for every event: top up by card, pay for tickets online or at
+// the box office, and ask for what is left back to the card.
+const BAL_KIND = { topup: "Card top-up", payment: "Tickets", refund: "Refund to your wallet", withdraw: "Back to your card", withdraw_returned: "Back on your wallet", pos_sale: "Stall purchase", pos_refund: "Stall refund" };
+async function balancePage() {
+  const w = await get("/api/me/balance");
+  const lim = w.limits;
+  render(main, html`${head("TicketRoom wallet", "One balance for tickets on any event, online or at the box office.")}
+    ${w.test ? html`<p class="callout warn">Payments are in test mode. Top-ups here are test money and cannot buy real tickets.</p>` : ""}
+    <div class="grid-2"><div class="balance-card" data-balance><div class="small">Available balance</div><div class="amt">${moneyExact(w.balanceCents)}</div>
+        <div class="small">${w.withdrawPendingCents ? `${moneyExact(w.withdrawPendingCents)} on its way back to your card` : "Pay for tickets online or at the box office, and at stalls with a pay code."}</div></div>
+      <section class="card"><h2>Top up by card</h2><form class="stack" id="bal-tu">
+        <div class="row">${[10000, 20000, 50000].filter((c) => c >= lim.minTopupCents && c <= lim.maxTopupCents).map((c) => html`<button type="button" class="chip" data-amt="${c}">${moneyExact(c)}</button>`)}</div>
+        <div class="field"><label for="bal-amt">Amount (R)</label><input id="bal-amt" name="amount" inputmode="decimal" required placeholder="e.g. 200"><span class="hint">Between ${moneyExact(lim.minTopupCents)} and ${moneyExact(lim.maxTopupCents)}. Your wallet can hold up to ${moneyExact(lim.maxBalanceCents)}.</span></div>
+        <button class="btn btn-primary">Top up</button></form>
+        ${w.withdrawableCents > 0 ? html`<button class="btn btn-link" id="bal-out">Send unused balance back to my card</button>` : ""}</section></div>
+    <section class="card mt" data-paycode-card><div class="row between"><div><h2 class="mb-0">Pay at a stall</h2><p class="small muted mb-0">At a cashless event, show this code and the vendor's till scans it. Each code works once, for two minutes.</p></div>
+      <button type="button" class="btn btn-primary" data-paycode ${w.balanceCents > 0 ? "" : "disabled"}>${svgIcon("scan", 18)} Show pay code</button></div><div data-paycode-box></div></section>
+    <h2 class="mt-lg">Activity</h2>
+    ${w.history.length ? html`<ul class="activity card flat">${w.history.map((h) => { const out = h.amountCents < 0; return html`<li><div class="grow"><strong>${BAL_KIND[h.kind] || h.kind}${h.event ? `: ${h.event}` : ""}</strong>${h.test ? html` <span class="badge warn">Test</span>` : ""}
+        <div class="small muted">${fmtDate(h.createdAt, { day: "numeric", month: "short" })}, ${fmtTime(h.createdAt)}${h.reference ? html` · <span class="mono">${h.reference}</span>` : ""}${h.note ? ` · ${h.note}` : ""}</div></div>
+        <div class="right"><div class="amt ${out ? "out" : "in"}">${out ? "\u2212" : "+"}${moneyExact(Math.abs(h.amountCents))}</div></div></li>`; })}</ul>` : empty("No activity yet. Top up to start.")}`);
+  $$("[data-amt]").forEach((b) => b.addEventListener("click", () => { $("#bal-amt").value = String(Number(b.dataset.amt) / 100); }));
+  $("[data-paycode]")?.addEventListener("click", (e) => showPayCode(e.currentTarget));
+  onSubmit($("#bal-tu"), async (v) => {
+    const cents = parseRand(v.amount);
+    if (!cents) throw Object.assign(new Error("Enter an amount in rand."), { details: { amount: "Enter an amount like 200 or 150.50." } });
+    const r = await post("/api/me/balance/topups", { amountCents: cents, idempotencyKey: idem(), returnPath: "/account#/balance" });
+    if (r.payment.redirectUrl) location.href = r.payment.redirectUrl; else balancePage();
+  });
+  $("#bal-out")?.addEventListener("click", async () => {
+    if (!(await confirmDialog("Send unused balance back?", `${moneyExact(w.withdrawableCents)} goes back to the card you topped up with, once finance approves it. You can't spend it in the meantime.`, { confirm: "Send it back" }))) return;
+    try { const r = await post("/api/me/balance/withdraw", {}); toast(`${moneyExact(r.amountCents)} is on its way back to your card.`, "good"); balancePage(); } catch (err) { toast(err.message, "bad"); }
+  });
+}
+// A one-time pay code for a stall's till to scan. The page asks the server
+// every two seconds and shows the sale as soon as the till charges it.
+let payCodeTimer = 0;
+async function showPayCode(btn) {
+  const box = $("[data-paycode-box]");
+  btn.disabled = true;
+  let c;
+  try { c = await post("/api/me/balance/pay-codes", {}); } catch (err) { btn.disabled = false; return toast(err.message, "bad"); }
+  const end = new Date(c.expiresAt).getTime();
+  render(box, html`<div class="center stack mt paycode"><img class="pos-payment-qr" src="${c.qrDataUrl}" width="240" height="240" alt="Your one-time pay code">
+    <div class="small">Expires in <strong data-pc-left>2:00</strong>${c.test ? html` <span class="badge warn">Test</span>` : ""}</div>
+    <p class="small muted mb-0" data-pc-state role="status" aria-live="polite">Waiting for the till to scan it. Larger amounts need your spending PIN on the till.</p>
+    <button type="button" class="btn btn-ghost btn-sm" data-pc-cancel>Cancel code</button></div>`);
+  let n = 0, busy = false;
+  const stop = () => { clearInterval(payCodeTimer); btn.disabled = false; };
+  const tick = async () => {
+    if (!document.body.contains(box)) return clearInterval(payCodeTimer);
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    const el = $("[data-pc-left]", box); if (el) el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    if (n++ % 2 || busy) return;
+    busy = true;
+    try {
+      const s = await get(`/api/me/balance/pay-codes/${encodeURIComponent(c.id)}`);
+      if (s.status === "used" && s.sale) {
+        stop();
+        const amt = $("[data-balance] .amt"); if (amt) amt.textContent = moneyExact(s.balanceCents);
+        render(box, html`<div class="center stack mt" data-pc-paid><span class="badge good">PAID</span><h2 class="mb-0">${moneyExact(s.sale.totalCents)}</h2><p class="muted mb-0">${s.sale.vendor} · <span class="mono">${s.sale.reference}</span></p><p class="small mb-0">Balance left: ${moneyExact(s.balanceCents)}</p></div>`);
+      } else if (s.status !== "pending") {
+        stop();
+        render(box, html`<p class="small muted mt" data-pc-over>${s.status === "expired" ? "The code expired. Nothing was charged." : "Code cancelled. Nothing was charged."}</p>`);
+      }
+    } catch { /* keep asking while the code is valid */ } finally { busy = false; }
+  };
+  clearInterval(payCodeTimer); payCodeTimer = setInterval(tick, 1000); tick();
+  $("[data-pc-cancel]", box).addEventListener("click", async () => { try { await post(`/api/me/balance/pay-codes/${encodeURIComponent(c.id)}/cancel`, {}); } catch { /* the code expires by itself */ } n = 0; tick(); });
+}
+// The buyer scanned the box office QR: show what it is for, then approve.
+async function doorPay({ token }) {
+  const draw = async () => {
+    let d;
+    try { d = await get(`/api/me/door-pay/${encodeURIComponent(token)}`); }
+    catch (err) { render(main, html`${head("Pay at the box office")}<p class="callout warn">${err.message}</p>`); return; }
+    const short = d.balanceCents < d.totalCents;
+    render(main, html`${head("Pay at the box office", d.event.title)}
+      <section class="card pad-lg stack door-pay" data-door-pay>
+        ${d.test ? html`<p class="callout warn mb-0">Test mode: this uses test money.</p>` : ""}
+        <ul class="activity">${d.items.map((it) => html`<li><div class="grow"><strong>${it.name}</strong></div><span>${it.quantity} \u00d7</span></li>`)}</ul>
+        <div class="row between"><strong>Total</strong><strong data-total>${moneyExact(d.totalCents)}</strong></div>
+        <div class="row between small muted"><span>Your wallet</span><span>${moneyExact(d.balanceCents)}</span></div>
+        ${d.status !== "pending" ? html`<p class="callout ${d.status === "paid" ? "good" : "warn"} mb-0">${d.status === "paid" ? "Paid. Your tickets are on their way by email." : "This code has expired. Ask the seller to show a new one."}</p>`
+          : short ? html`<p class="callout warn mb-0">Your wallet is ${moneyExact(d.totalCents - d.balanceCents)} short. Top up first, then scan again.</p><a class="btn btn-primary" href="#/balance">Top up my wallet</a>`
+          : html`<button class="btn btn-primary" data-approve>Pay ${moneyExact(d.totalCents)} from my wallet</button><p class="small muted mb-0">Only approve if the seller is showing this amount for your tickets.</p>`}
+      </section>`);
+    $("[data-approve]")?.addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      try { const r = await post(`/api/me/door-pay/${encodeURIComponent(token)}/approve`, {}); toast(`Paid ${moneyExact(r.totalCents)}. Show the seller your screen.`, "good"); draw(); }
+      catch (err) { toast(err.message, "bad"); draw(); }
+    });
+  };
+  await draw();
 }
 
 // ---------------- cashless wallets ----------------
@@ -714,7 +826,7 @@ function welcome() {
   installPrompt();
   wrappedInfo();
   router([
-    ["/", tickets], ["/tickets", tickets], ["/saved", saved], ["/wrapped", wrapped], ["/orders", orders], ["/transfers", transfers], ["/waitlists", waitlists], ["/resale", resale], ["/claim/:token", claim], ["/pos-pay/:token", posQrPay], ["/tags", gate("cashless", tags)],
+    ["/", tickets], ["/tickets", tickets], ["/saved", saved], ["/wrapped", wrapped], ["/orders", orders], ["/transfers", transfers], ["/waitlists", waitlists], ["/resale", resale], ["/claim/:token", claim], ["/pos-pay/:token", posQrPay], ["/balance", gate("accountWallet", balancePage)], ["/door-pay/:token", gate("accountWallet", doorPay)], ["/tags", gate("cashless", tags)],
     ["/wallet", gate("cashless", wallets)], ["/wallet/:eventId", gate("cashless", wallet)], ["/refunds", refunds], ["/payment-methods", gate("payments", paymentMethods)], ["/settings", settings],
   ], () => { location.hash = "#/tickets"; });
 })();

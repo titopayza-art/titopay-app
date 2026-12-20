@@ -434,7 +434,7 @@ function payment_apply(string $provider, string $reference, string $outcome, int
             if (in_array($p['status'], ['confirmed', 'refunded', 'partially_refunded'], true)) return 'duplicate';
             if ($amountCents !== (int) $p['amount_cents']) {
                 q("UPDATE payments SET status = 'failed', failure_reason = ?, updated_at = ? WHERE id = ?", ["amount mismatch: provider $amountCents, expected {$p['amount_cents']}", now_iso(), $p['id']]);
-            if (($p['purpose'] ?? 'order') === 'topup') topup_closed($p, 'failed');
+            if (($p['purpose'] ?? 'order') === 'topup') { if (!empty($p['account_topup_id'])) bal_topup_closed($p, 'failed'); else topup_closed($p, 'failed'); }
                 audit('payment.amount_mismatch', ['entityType' => 'payment', 'entityId' => $p['id'], 'details' => ['providerAmount' => $amountCents, 'expected' => (int) $p['amount_cents']]]);
                 return 'mismatch';
             }
@@ -442,7 +442,8 @@ function payment_apply(string $provider, string $reference, string $outcome, int
             q("UPDATE payments SET status = 'confirmed', confirmed_at = ?, failure_reason = NULL, updated_at = ? WHERE id = ?", [$now, $now, $p['id']]);
             // A cashless top-up: the money goes on the attendee's event balance.
             if (($p['purpose'] ?? 'order') === 'topup') {
-                topup_confirm($p);
+                // A TicketRoom wallet top-up (lib/balance.php) or an event wallet top-up (lib/cashless.php).
+                if (!empty($p['account_topup_id'])) bal_topup_confirm($p); else topup_confirm($p);
                 audit('payment.confirmed', ['entityType' => 'payment', 'entityId' => $p['id'], 'details' => ['purpose' => 'topup', 'amount' => (int) $p['amount_cents']]]);
                 return 'confirmed';
             }
@@ -453,7 +454,7 @@ function payment_apply(string $provider, string $reference, string $outcome, int
             // but never book it as a second sale or issue another ticket.
             if (!in_array($order['status'], ['pending_payment', 'expired', 'cancelled'], true)) {
                 $test = $p['environment'] !== 'live';
-                ledger_post('payment_overpayment', $p['id'], [['provider:' . $p['provider'], (int) $p['amount_cents']], ['liability:overpayments', -(int) $p['amount_cents']]], $test);
+                ledger_post('payment_overpayment', $p['id'], [[pay_tender_account($p), (int) $p['amount_cents']], ['liability:overpayments', -(int) $p['amount_cents']]], $test);
                 q("UPDATE payments SET failure_reason = ?, updated_at = ? WHERE id = ?", ['Additional successful charge; refund initiated or awaiting finance.', now_iso(), $p['id']]);
                 $now = now_iso();
                 $rf = insert('refunds', ['id' => uuid(), 'reference' => reference('RF'), 'order_id' => $order['id'], 'payment_id' => $p['id'],
@@ -479,7 +480,7 @@ function payment_apply(string $provider, string $reference, string $outcome, int
         if ($outcome === 'failed' || $outcome === 'cancelled') {
             if (in_array($p['status'], ['confirmed', 'refunded', 'partially_refunded'], true)) return 'ignored';
             q('UPDATE payments SET status = ?, updated_at = ? WHERE id = ?', [$outcome, now_iso(), $p['id']]);
-            if (($p['purpose'] ?? 'order') === 'topup') topup_closed($p, $outcome);
+            if (($p['purpose'] ?? 'order') === 'topup') { if (!empty($p['account_topup_id'])) bal_topup_closed($p, $outcome); else topup_closed($p, $outcome); }
             return $outcome;
         }
         return 'ignored';
@@ -693,6 +694,8 @@ function refund_process(string $refundId, ?array $actor = null): array
     if (affected("UPDATE refunds SET status = 'processing', decided_by = COALESCE(decided_by, ?), failure_reason = NULL, updated_at = ? WHERE id = ? AND status IN ('requested','processing','failed')", [$actor['id'] ?? null, now_iso(), $r['id']]) !== 1) {
         throw conflict('This refund cannot be processed now.', 'bad_transition');
     }
+    // Paid from a TicketRoom wallet: the money goes back on the balance at once.
+    if ($p['provider'] === 'wallet') return tx(fn() => refund_complete($r['id'], 'WALLET-' . $r['reference'], $actor));
     // Sandbox money goes back at once: there is nobody to ask.
     if ($p['provider'] === 'sandbox') return tx(fn() => refund_complete($r['id'], 'SANDBOX-' . $r['reference'], $actor));
     if ($p['provider'] !== 'yoco') {
@@ -726,7 +729,7 @@ function refund_complete(string $refundId, string $providerRef, ?array $actor): 
         $p = row('SELECT * FROM payments WHERE id = ?', [$r['payment_id']]);
         if (!$p || $total !== (int) $p['amount_cents'] - (int) $p['refunded_cents']) throw conflict('Overpayment refund amount does not match the remaining charge.', 'refund_amount_mismatch');
         q("UPDATE payments SET refunded_cents = ?, status = 'refunded', updated_at = ? WHERE id = ?", [(int) $p['refunded_cents'] + $total, $now, $p['id']]);
-        ledger_post('overpayment_refund', $r['reference'], [['provider:' . $p['provider'], -$total], ['liability:overpayments', $total]], $p['environment'] !== 'live');
+        ledger_post('overpayment_refund', $r['reference'], [[pay_tender_account($p), -$total], ['liability:overpayments', $total]], $p['environment'] !== 'live');
         audit('refund.completed', ['actor' => $actor, 'entityType' => 'refund', 'entityId' => $r['id'], 'details' => ['kind' => 'overpayment', 'amount' => $total, 'providerReference' => $providerRef]]);
         return row('SELECT * FROM refunds WHERE id = ?', [$r['id']]);
     }
@@ -734,7 +737,7 @@ function refund_complete(string $refundId, string $providerRef, ?array $actor): 
         $p = row('SELECT * FROM payments WHERE id = ?', [$r['payment_id']]);
         $pr = (int) $p['refunded_cents'] + $total;
         q('UPDATE payments SET refunded_cents = ?, status = ?, updated_at = ? WHERE id = ?', [$pr, $pr >= (int) $p['amount_cents'] ? 'refunded' : 'partially_refunded', $now, $p['id']]);
-        wallet_refund_completed($r, $p);
+        if (!empty($p['account_topup_id'])) bal_withdraw_completed($r, $p); else wallet_refund_completed($r, $p);
         audit('refund.completed', ['actor' => $actor, 'entityType' => 'refund', 'entityId' => $r['id'], 'details' => ['kind' => 'wallet_balance', 'amount' => $total, 'providerReference' => $providerRef]]);
         return row('SELECT * FROM refunds WHERE id = ?', [$r['id']]);
     }
@@ -755,8 +758,9 @@ function refund_complete(string $refundId, string $providerRef, ?array $actor): 
     $pr = (int) $p['refunded_cents'] + $total;
     q('UPDATE payments SET refunded_cents = ?, status = ?, updated_at = ? WHERE id = ?', [$pr, $pr >= (int) $p['amount_cents'] ? 'refunded' : 'partially_refunded', $now, $p['id']]);
     ledger_refund($order, $p, $r);
+    if ($p['provider'] === 'wallet') bal_refund_to_balance($r, $p, $total);
     $event = row('SELECT * FROM events WHERE id = ?', [$order['event_id']]);
-    outbox_enqueue(['to' => $order['buyer_email'], 'userId' => $order['user_id']] + tpl('refundDone', ['order' => $order, 'event' => $event, 'amountCents' => $total]));
+    outbox_enqueue(['to' => $order['buyer_email'], 'userId' => $order['user_id']] + tpl('refundDone', ['order' => $order, 'event' => $event, 'amountCents' => $total, 'toWallet' => $p['provider'] === 'wallet']));
     audit('refund.completed', ['actor' => $actor, 'entityType' => 'refund', 'entityId' => $r['id'], 'details' => ['amount' => $total, 'providerReference' => $providerRef]]);
     if ($r['kind'] !== 'event_cancelled') refund_cancelled_event_rest($order['id'], $actor);
     return row('SELECT * FROM refunds WHERE id = ?', [$r['id']]);
@@ -786,6 +790,12 @@ function ledger_post(string $kind, string $reference, array $lines, bool $test =
     $jid = last_id();
     foreach ($lines as [$acct, $cents]) q('INSERT INTO ledger_entries (journal_id, account, amount_cents) VALUES (?,?,?)', [$jid, $acct, (int) $cents]);
 }
+// Where the buyer's money sits: at the card provider, or (paid from a
+// TicketRoom wallet) in what TicketRoom owes that wallet's holder.
+function pay_tender_account(array $p): string
+{
+    return $p['provider'] === 'wallet' && !empty($p['wallet_user_id']) ? bal_account($p['wallet_user_id']) : 'provider:' . $p['provider'];
+}
 function ledger_org_account(array $order): string
 {
     $org = val('SELECT organiser_id FROM events WHERE id = ?', [$order['event_id']]);
@@ -797,7 +807,7 @@ function ledger_payment(array $order, array $payment): void
     $commission = (int) $order['organiser_fee_cents'];
     $organiserServiceFee = (int) ($order['organiser_service_fee_cents'] ?? 0);
     ledger_post('payment', $order['reference'], [
-        ['provider:' . $payment['provider'], (int) $payment['amount_cents']],
+        [pay_tender_account($payment), (int) $payment['amount_cents']],
         [ledger_org_account($order), -($net - $commission - $organiserServiceFee)],
         ['revenue:commission', -$commission],
         ['revenue:service_fees', -$organiserServiceFee],
@@ -857,7 +867,7 @@ function ledger_refund(array $order, array $payment, array $refund): void
     // from its first sale (the seller's own ticket was resold, not refunded),
     // so that refund comes off the organiser like every other ticket's.
     $from = !empty($order['resale_listing_id']) && $refund['kind'] !== 'event_cancelled' ? RESALE_SELLERS : ledger_org_account($order);
-    $tenderAccount = 'provider:' . $payment['provider'];
+    $tenderAccount = pay_tender_account($payment);
     if (($payment['environment'] ?? '') === 'door') {
         $tender = row('SELECT method,event_id FROM door_tenders WHERE payment_id = ?', [$payment['id']]);
         if (!$tender) throw new RuntimeException('Door tender is missing its reconciliation record.');
@@ -883,7 +893,7 @@ function ledger_check(): array
     $bad = rows('SELECT journal_id, SUM(amount_cents) AS s FROM ledger_entries GROUP BY journal_id HAVING SUM(amount_cents) <> 0 LIMIT 20');
     $clearing = [];
     // Real money only: test-mode payments are booked to test: accounts.
-    foreach (rows("SELECT DISTINCT provider FROM payments WHERE environment = 'live' UNION SELECT DISTINCT provider FROM promotion_payments WHERE environment = 'live' AND provider <> 'balance'") as $p) {
+    foreach (rows("SELECT DISTINCT provider FROM payments WHERE environment = 'live' AND provider <> 'wallet' UNION SELECT DISTINCT provider FROM promotion_payments WHERE environment = 'live' AND provider <> 'balance'") as $p) {
         $expected = (int) val("SELECT COALESCE(SUM(amount_cents),0) FROM payments WHERE provider = ? AND environment = 'live' AND status IN ('confirmed','partially_refunded','refunded')", [$p['provider']])
             - (int) val("SELECT COALESCE(SUM(r.amount_cents + r.fee_refund_cents),0) FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.provider = ? AND p.environment = 'live' AND r.status = 'completed'", [$p['provider']])
             + (int) val("SELECT COALESCE(SUM(amount_cents - refunded_cents),0) FROM promotion_payments WHERE provider = ? AND environment = 'live' AND status IN ('confirmed','refunded')", [$p['provider']])
@@ -892,6 +902,7 @@ function ledger_check(): array
         $clearing[] = ['account' => "provider:{$p['provider']}", 'ledgerCents' => $ledger, 'expectedCents' => $expected, 'ok' => $ledger === $expected];
     }
     $clearing[] = cashless_ledger_check();
+    $clearing[] = bal_ledger_check();
     $clearing[] = resale_ledger_check();
     $exceptions = ledger_exceptions();
     $ok = !$bad && !array_filter($clearing, fn($c) => !$c['ok']) && !array_filter($exceptions, fn($x) => $x['severity'] === 'error');
@@ -1038,6 +1049,9 @@ function clear_test_orders(array $actor): array
         // Practice cashless money goes too (its test: ledger entries stay, as history).
         $wallets = affected('UPDATE cashless_wallets SET test_balance_cents = 0, updated_at = ? WHERE test_balance_cents > 0', [$now]);
         q("UPDATE wallet_topups SET status = 'cancelled' WHERE test = 1 AND status = 'pending'");
+        // Practice TicketRoom wallet money too.
+        $wallets += affected('UPDATE account_wallets SET test_balance_cents = 0, updated_at = ? WHERE test_balance_cents > 0', [$now]);
+        q("UPDATE account_topups SET status = 'cancelled' WHERE test = 1 AND status = 'pending'");
         // Practice cash-outs not paid yet are never paid out for real.
         q("UPDATE wallet_cashouts SET status = 'cancelled', note = 'test money cleared', updated_at = ? WHERE test = 1 AND status IN ('requested','approved_once','approved')", [$now]);
         // Test top-ups taken at an event's desk: if real cash or card money changed

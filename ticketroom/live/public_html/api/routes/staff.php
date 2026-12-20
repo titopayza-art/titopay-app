@@ -57,7 +57,7 @@ route('GET', '/api/staff/events/:eventId/box-office', function ($a) {
         : rows('SELECT s.id, u.full_name AS cashier_name FROM door_shifts s JOIN users u ON u.id = s.cashier_id WHERE s.event_id = ? AND s.retail_partner_id IS NULL AND s.cashier_id = ? ORDER BY s.opened_at DESC LIMIT 15', [$ev['id'], $u['id']]);
     $history = array_map(fn($x) => door_shift_view($x['id']) + ['cashierName' => $x['cashier_name']], $shiftRows);
     return ['event' => ['id' => $ev['id'], 'title' => $ev['title'], 'slug' => $ev['slug'], 'status' => $ev['status'], 'starts_at' => $ev['starts_at'], 'ends_at' => $ev['ends_at'], 'sales_start_at' => $ev['sales_start_at'], 'sales_end_at' => $ev['sales_end_at']],
-        'ticketTypes' => $ticketTypes, 'shift' => $shift, 'pending' => $pending, 'shifts' => $history];
+        'ticketTypes' => $ticketTypes, 'shift' => $shift, 'pending' => $pending, 'shifts' => $history, 'allowedMethods' => door_allowed_methods($ev)];
 });
 route('POST', '/api/staff/events/:eventId/door-shifts', function ($a) {
     $u = require_auth(); $ev = event_staff_access($u, $a['eventId'], 'can_sell_tickets');

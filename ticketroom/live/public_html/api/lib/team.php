@@ -14,11 +14,11 @@ function team_actor_kind(array $u): string { return account_type($u) === 'staff'
 
 function team_list(array $event): array
 {
-    return rows("SELECT u.id, u.full_name, u.email, s.can_scan, s.can_manage_tags, s.can_sell_tickets, s.created_at,
+    return array_map(fn($r) => ['door_methods' => door_methods_list($r['door_methods'])] + $r, rows("SELECT u.id, u.full_name, u.email, s.can_scan, s.can_manage_tags, s.can_sell_tickets, s.door_methods, s.created_at,
                         CASE WHEN ab.account_type = 'staff' THEN 1 ELSE 0 END AS added_by_ticketroom,
                         (SELECT count(*) FROM admission_log a WHERE a.scanned_by = u.id AND a.event_id = s.event_id AND a.outcome = 'admitted') AS admitted
                    FROM event_staff s JOIN users u ON u.id = s.user_id LEFT JOIN users ab ON ab.id = s.added_by
-                  WHERE s.event_id = ? ORDER BY s.created_at", [$event['id']]);
+                  WHERE s.event_id = ? ORDER BY s.created_at", [$event['id']]));
 }
 
 // Still allowed to scan at this event: on its gate team, or the organiser's owner or manager.
@@ -41,39 +41,49 @@ function team_set(array $u, array $event, array $org, array $body): array
         throw conflict('This organiser is not approved yet, so people cannot be added to its events.', 'organiser_not_approved');
     }
     $b = check($body, ['email' => R::email(), 'fullName' => R::str(['optional' => true, 'min' => 2, 'max' => 120]),
-        'canScan' => org_bool(['optional' => true, 'fallback' => true]), 'canManageTags' => R::bool(), 'canSellTickets' => R::bool(['optional' => true, 'fallback' => false])]);
+        'canScan' => org_bool(['optional' => true, 'fallback' => true]), 'canManageTags' => R::bool(), 'canSellTickets' => R::bool(['optional' => true, 'fallback' => false]), 'doorMethods' => R::arr(R::oneOf(DOOR_METHODS), ['optional' => true, 'max' => count(DOOR_METHODS)])]);
     $found = user_by_email($b['email']);
     if ($found && $found['status'] !== 'active') throw conflict('That account is suspended or closed, so it cannot scan tickets.', 'account_inactive');
     if ($found && account_type($found) === 'staff') throw conflict('That email belongs to a TicketRoom staff account. Scanners need their own email.', 'staff_account', ['email' => 'Use a different email.']);
     $uid = $found['id'] ?? null;
     $invited = false;
-    $before = $uid ? row('SELECT can_scan, can_manage_tags, can_sell_tickets FROM event_staff WHERE event_id = ? AND user_id = ?', [$event['id'], $uid]) : null;
+    $before = $uid ? row('SELECT can_scan, can_manage_tags, can_sell_tickets, door_methods FROM event_staff WHERE event_id = ? AND user_id = ?', [$event['id'], $uid]) : null;
+    // Payment methods this person may take at the box office. Left out: keep
+    // what they had. Every method chosen is stored as empty (all methods).
+    $doorMethods = $before['door_methods'] ?? null;
+    if (isset($b['doorMethods'])) {
+        $pick = array_values(array_intersect(DOOR_METHODS, $b['doorMethods']));
+        if (!$pick) throw invalid(['doorMethods' => 'Choose at least one payment method.']);
+        // Every payment on offer ticked means "all", including ones switched on later.
+        $offered = array_values(array_filter(DOOR_METHODS, fn($m) => $m !== 'wallet' || bal_ready()));
+        $doorMethods = !array_diff($offered, $pick) ? null : json_encode($pick);
+    }
     // Someone new, or someone who has only bought tickets as a guest, gets an email to set a password.
     if (!$uid || (int) $found['guest'] === 1) {
         $token = random_token(32);
         $name = $b['fullName'] ?? ($found['full_name'] ?? explode('@', $b['email'])[0]);
-        $uid = tx(function () use ($u, $b, $token, $name, $event, $org, $uid, $by) {
+        $uid = tx(function () use ($u, $b, $token, $name, $event, $org, $uid, $by, $doorMethods) {
             $now = now_iso();
             if (!$uid) $uid = insert('users', ['id' => uuid(), 'email' => $b['email'], 'email_key' => email_key($b['email']), 'full_name' => $name, 'password_hash' => hash_secret(random_token(24)), 'status' => 'active', 'account_type' => 'customer', 'created_at' => $now, 'updated_at' => $now])['id'];
             insert('password_resets', ['token_hash' => sha256($token), 'user_id' => $uid, 'expires_at' => iso_in(7 * 86400), 'created_at' => $now]);
             outbox_enqueue(['to' => $b['email'], 'userId' => $uid] + tpl('staffInvite', ['name' => $name, 'organiser' => $org['name'], 'event' => $event['title'], 'url' => base_url() . "/scan#/reset/$token",
-                'canScan' => $b['canScan'], 'canManageTags' => $b['canManageTags'], 'canSellTickets' => $b['canSellTickets']]));
+                'canScan' => $b['canScan'], 'canManageTags' => $b['canManageTags'], 'canSellTickets' => $b['canSellTickets'], 'doorMethods' => door_methods_list($doorMethods)]));
             audit('staff.invited', ['actor' => $u, 'entityType' => 'user', 'entityId' => $uid, 'organiserId' => $event['organiser_id'], 'details' => ['eventId' => $event['id'], 'by' => $by]]);
             return $uid;
         });
         $invited = true;
     }
-    q('INSERT INTO event_staff (event_id, user_id, can_scan, can_manage_tags, can_sell_tickets, added_by, created_at) VALUES (?,?,?,?,?,?,?)
-       ON CONFLICT (event_id, user_id) DO UPDATE SET can_scan = excluded.can_scan, can_manage_tags = excluded.can_manage_tags, can_sell_tickets = excluded.can_sell_tickets',
-        [$event['id'], $uid, $b['canScan'], $b['canManageTags'], $b['canSellTickets'], $u['id'], now_iso()]);
-    $details = ['eventId' => $event['id'], 'by' => $by, 'change' => $before ? 'updated' : 'added', 'canScan' => $b['canScan'], 'canManageTags' => $b['canManageTags'], 'canSellTickets' => $b['canSellTickets']];
-    if ($before) $details['before'] = ['canScan' => (bool) $before['can_scan'], 'canManageTags' => (bool) $before['can_manage_tags'], 'canSellTickets' => (bool) $before['can_sell_tickets']];
+    q('INSERT INTO event_staff (event_id, user_id, can_scan, can_manage_tags, can_sell_tickets, door_methods, added_by, created_at) VALUES (?,?,?,?,?,?,?,?)
+       ON CONFLICT (event_id, user_id) DO UPDATE SET can_scan = excluded.can_scan, can_manage_tags = excluded.can_manage_tags, can_sell_tickets = excluded.can_sell_tickets, door_methods = excluded.door_methods',
+        [$event['id'], $uid, $b['canScan'], $b['canManageTags'], $b['canSellTickets'], $doorMethods, $u['id'], now_iso()]);
+    $details = ['eventId' => $event['id'], 'by' => $by, 'change' => $before ? 'updated' : 'added', 'canScan' => $b['canScan'], 'canManageTags' => $b['canManageTags'], 'canSellTickets' => $b['canSellTickets'], 'doorMethods' => door_methods_list($doorMethods)];
+    if ($before) $details['before'] = ['canScan' => (bool) $before['can_scan'], 'canManageTags' => (bool) $before['can_manage_tags'], 'canSellTickets' => (bool) $before['can_sell_tickets'], 'doorMethods' => door_methods_list($before['door_methods'])];
     audit('event.staff_set', ['actor' => $u, 'entityType' => 'user', 'entityId' => $uid, 'organiserId' => $event['organiser_id'], 'details' => $details]);
     // Someone who already has an account is told they were added, and how to
     // be taken off the team if they did not expect it.
     if (!$invited && !$before) {
         outbox_enqueue(['to' => $found['email'], 'userId' => $uid] + tpl('staffAdded', ['name' => $found['full_name'], 'organiser' => $org['name'], 'event' => $event['title'],
-            'canScan' => $b['canScan'], 'canManageTags' => $b['canManageTags'], 'canSellTickets' => $b['canSellTickets']]));
+            'canScan' => $b['canScan'], 'canManageTags' => $b['canManageTags'], 'canSellTickets' => $b['canSellTickets'], 'doorMethods' => door_methods_list($doorMethods)]));
     }
     return ['ok' => true, 'invited' => $invited, 'updated' => (bool) $before, 'userId' => $uid];
 }

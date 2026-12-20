@@ -790,6 +790,7 @@ CREATE TABLE event_staff (
   can_scan BIGINT NOT NULL DEFAULT 1,
   can_manage_tags BIGINT NOT NULL DEFAULT 0,
   can_sell_tickets BIGINT NOT NULL DEFAULT 0,
+  door_methods MEDIUMTEXT,
   added_by VARCHAR(191),
   created_at MEDIUMTEXT NOT NULL,
   PRIMARY KEY (event_id, user_id),
@@ -1289,6 +1290,8 @@ CREATE TABLE payments (
   provider_payment_id VARCHAR(191),
   purpose MEDIUMTEXT NOT NULL DEFAULT ('order'),
   topup_id VARCHAR(191),
+  account_topup_id MEDIUMTEXT,
+  wallet_user_id MEDIUMTEXT,
   PRIMARY KEY (id),
   g_payments_one_active_order_uq_0 VARCHAR(191) GENERATED ALWAYS AS (CASE WHEN order_id IS NOT NULL AND status IN ('initiated','pending') THEN order_id END) STORED INVISIBLE,
   FOREIGN KEY (topup_id) REFERENCES wallet_topups (id),
@@ -1726,6 +1729,98 @@ CREATE INDEX wallet_topups_event_idx ON wallet_topups (event_id, status)
 ;;
 CREATE INDEX wallet_topups_paid_by_idx ON wallet_topups (paid_by, event_id)
 ;;
+CREATE TABLE account_wallets (
+  user_id VARCHAR(191) NOT NULL,
+  balance_cents BIGINT NOT NULL DEFAULT 0,
+  test_balance_cents BIGINT NOT NULL DEFAULT 0,
+  created_at MEDIUMTEXT NOT NULL,
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (user_id),
+  FOREIGN KEY (user_id) REFERENCES users (id),
+  CHECK (balance_cents >= 0),
+  CHECK (test_balance_cents >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE TABLE account_topups (
+  id VARCHAR(191) NOT NULL,
+  reference VARCHAR(191) NOT NULL,
+  user_id VARCHAR(191) NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  status VARCHAR(191) NOT NULL DEFAULT 'pending',
+  idempotency_key VARCHAR(191) NOT NULL,
+  return_path MEDIUMTEXT,
+  test BIGINT NOT NULL DEFAULT 0,
+  created_at MEDIUMTEXT NOT NULL,
+  confirmed_at MEDIUMTEXT,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_account_topups_11 (user_id, idempotency_key),
+  UNIQUE KEY uq_account_topups_12 (reference),
+  FOREIGN KEY (user_id) REFERENCES users (id),
+  CHECK (amount_cents > 0),
+  CHECK (status IN ('pending','confirmed','failed','cancelled'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX account_topups_user_idx ON account_topups (user_id, status)
+;;
+CREATE TABLE account_wallet_moves (
+  id VARCHAR(191) NOT NULL,
+  user_id VARCHAR(191) NOT NULL,
+  kind MEDIUMTEXT NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  reference MEDIUMTEXT,
+  order_id MEDIUMTEXT,
+  payment_id MEDIUMTEXT,
+  refund_id MEDIUMTEXT,
+  note MEDIUMTEXT,
+  test BIGINT NOT NULL DEFAULT 0,
+  created_at VARCHAR(40) NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX account_wallet_moves_user_idx ON account_wallet_moves (user_id, created_at)
+;;
+CREATE TABLE door_wallet_requests (
+  id VARCHAR(191) NOT NULL,
+  token_hash VARCHAR(191) NOT NULL,
+  event_id VARCHAR(191) NOT NULL,
+  order_id VARCHAR(191) NOT NULL,
+  cashier_id VARCHAR(191) NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  status MEDIUMTEXT NOT NULL DEFAULT ('pending'),
+  payer_id VARCHAR(191),
+  expires_at MEDIUMTEXT NOT NULL,
+  created_at MEDIUMTEXT NOT NULL,
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_door_wallet_requests_12 (token_hash),
+  FOREIGN KEY (payer_id) REFERENCES users (id),
+  FOREIGN KEY (cashier_id) REFERENCES users (id),
+  FOREIGN KEY (order_id) REFERENCES orders (id),
+  FOREIGN KEY (event_id) REFERENCES events (id),
+  CHECK (amount_cents > 0),
+  CHECK (status IN ('pending','paid','cancelled','expired'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX door_wallet_requests_order_idx ON door_wallet_requests (order_id)
+;;
+CREATE TABLE account_pay_codes (
+  id VARCHAR(191) NOT NULL,
+  token_hash VARCHAR(191) NOT NULL,
+  user_id VARCHAR(191) NOT NULL,
+  status VARCHAR(191) NOT NULL DEFAULT 'pending',
+  sale_id MEDIUMTEXT,
+  expires_at MEDIUMTEXT NOT NULL,
+  created_at MEDIUMTEXT NOT NULL,
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_account_pay_codes_9 (token_hash),
+  FOREIGN KEY (user_id) REFERENCES users (id),
+  CHECK (status IN ('pending','used','cancelled','expired'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX account_pay_codes_user_idx ON account_pay_codes (user_id, status)
+;;
 CREATE TABLE vendors (
   id VARCHAR(191) NOT NULL,
   event_id VARCHAR(191) NOT NULL,
@@ -1820,9 +1915,10 @@ CREATE TABLE pos_sales (
   test BIGINT NOT NULL DEFAULT 0,
   created_at VARCHAR(40) NOT NULL,
   reversed_at MEDIUMTEXT,
+  paid_from MEDIUMTEXT,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_pos_sales_18 (terminal_id, idempotency_key),
-  UNIQUE KEY uq_pos_sales_19 (reference),
+  UNIQUE KEY uq_pos_sales_19 (terminal_id, idempotency_key),
+  UNIQUE KEY uq_pos_sales_20 (reference),
   FOREIGN KEY (user_id) REFERENCES users (id),
   FOREIGN KEY (tag_id) REFERENCES tags (id),
   FOREIGN KEY (cashier_id) REFERENCES users (id),

@@ -44,9 +44,9 @@ return [
         'fromName' => 'TicketRoom Client Services',
     ],
 
-    // Default fees: R10 service fee and 5% + R2.50 organiser commission per paid ticket.
+    // Default fees: R10 service fee and 5% + R5 organiser commission per paid ticket.
     // Free tickets carry no fees.
-    'fees' => ['ticketFeeFixedCents' => 1000, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 250],
+    'fees' => ['ticketFeeFixedCents' => 1000, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 500],
 
     // Promote: the once-off price of promoting one event until it ends, and
     // what one SMS segment costs (shown to organisers before an SMS send; 0

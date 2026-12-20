@@ -1,7 +1,7 @@
 // Event team and Team activity, shared by the organiser portal (an event's
 // Gate staff and Team activity tabs) and the admin portal (an event's page).
 // The API is the same shape on both: <base>/staff and <base>/team-activity.
-import { html, render, $, $$, get, post, del, moneyExact, plural, fmtDateTime, fmtTime, toLocalInput, fromLocalInput, toast, onSubmit, empty, spinner, dialog, confirmDialog } from "/assets/core.js";
+import { features, html, render, $, $$, get, post, del, moneyExact, plural, fmtDateTime, fmtTime, toLocalInput, fromLocalInput, toast, onSubmit, empty, spinner, dialog, confirmDialog } from "/assets/core.js";
 
 // Tables turn into one card per person on phones.
 const STYLE = html`<style>
@@ -10,6 +10,10 @@ const STYLE = html`<style>
   .team-member .perm { display: flex; flex-wrap: wrap; gap: 6px 18px; }
   .team-member .who { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
   .team-member .who > div { min-width: 0; overflow-wrap: anywhere; }
+  .team-pay { border: 0; border-left: 3px solid var(--line); margin: 0; padding: 2px 0 2px 12px; display: grid; gap: 6px; }
+  .team-pay legend { float: left; width: 100%; font-weight: 700; padding: 0; margin-bottom: 4px; }
+  .team-pay legend + * { clear: both; }
+  .team-pay[hidden] { display: none; }
   .team-act td .tiny { display: block; }
   .team-act .person { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--navy-800, inherit); text-decoration: underline; cursor: pointer; text-align: left; min-height: 40px; }
   .team-filter { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); align-items: end; }
@@ -28,11 +32,18 @@ const STYLE = html`<style>
 
 const PERMS = [["canScan", "Scan tickets"], ["canManageTags", "Wristbands (tag desk and top-ups)"], ["canSellTickets", "Box office (sell tickets at the door)"]];
 const col = { canScan: "can_scan", canManageTags: "can_manage_tags", canSellTickets: "can_sell_tickets" };
+// What a box office seller may take. Everything is ticked for new people and
+// for everyone added before this choice existed.
+const PAY = [["online", "Online checkout on the buyer's phone"], ["cash", "Cash"], ["yoco", "Yoco"], ["snapscan", "SnapScan"], ["titopay", "TitoPay"], ["external_card", "Other card machine"], ["wallet", "TicketRoom wallet (buyer scans a QR)"]];
+// The TicketRoom wallet is offered only while an admin has it switched on.
+let walletOn = false;
+const payBoxes = (have, canEdit) => html`<fieldset class="team-pay" data-pay><legend class="small">Payments they can take at the box office</legend><div class="perm">${PAY.filter(([m]) => m !== "wallet" || walletOn).map(([m, l]) => html`<label class="check"><input type="checkbox" data-method="${m}" ${!have || have.includes(m) ? "checked" : ""} ${canEdit ? "" : "disabled"}><span>${l}</span></label>`)}</div></fieldset>`;
 
 // Who is on the event team, with what they may do. canEdit adds the form,
 // the permission switches and Remove. viewer is "organiser" or "admin".
 export async function teamSection(el, { base, list, canEdit, viewer = "organiser" }) {
   const staff = list || (await get(`${base}/staff`)).staff;
+  try { walletOn = !!(await features()).accountWallet; } catch { walletOn = false; }
   const intro = viewer === "admin"
     ? "Add people by email and choose what each person can do at this event. The organiser sees them on their Gate staff tab, marked Added by TicketRoom. New people get an email invite to set a password; they sign in at ticketroom.co.za/scan."
     : "Add your team by email and choose what each person can do. They sign in at ticketroom.co.za/scan and only see this event. New people get an email invite to set a password.";
@@ -42,24 +53,38 @@ export async function teamSection(el, { base, list, canEdit, viewer = "organiser
       <div class="who"><div><strong>${s.full_name}</strong>${s.added_by_ticketroom ? html` <span class="badge plain">Added by TicketRoom</span>` : ""}<div class="small muted">${s.email}</div></div>
         <div class="small muted">${plural(s.admitted, "person", "people")} admitted</div></div>
       <div class="perm">${PERMS.map(([k, l]) => html`<label class="check" ${k === "canManageTags" ? "data-feature=tags" : ""}><input type="checkbox" data-perm="${k}" ${s[col[k]] ? "checked" : ""} ${canEdit ? "" : "disabled"}><span>${l}</span></label>`)}</div>
+      ${s.can_sell_tickets ? payBoxes(s.door_methods, canEdit) : ""}
       ${canEdit ? html`<div class="row"><button type="button" class="btn btn-ghost btn-sm" data-remove="${s.id}">Remove from team</button></div>` : ""}
     </div>`)}</div>` : html`<p class="muted">No one on the event team yet.${canEdit ? " Add the first person below." : ""}</p>`}
     ${canEdit ? html`<form class="stack mt" data-team-add><div class="grid-2"><div class="field"><label for="tm-name">Name <span class="muted">(for new people)</span></label><input id="tm-name" name="fullName" maxlength="120" autocomplete="off"></div>
       <div class="field"><label for="tm-email">Email</label><input id="tm-email" name="email" type="email" required autocomplete="off"></div></div>
       ${PERMS.map(([k, l]) => html`<label class="check" ${k === "canManageTags" ? "data-feature=tags" : ""}><input type="checkbox" name="${k}" ${k === "canScan" ? "checked" : ""}><span>${l}</span></label>`)}
+      <div data-add-pay hidden>${payBoxes(null, true)}</div>
       <div class="row"><button class="btn btn-dark">Add to team</button></div></form>` : ""}`);
   const redraw = () => teamSection(el, { base, canEdit, viewer });
   if (!canEdit) return;
-  onSubmit($("[data-team-add]", el), async (v) => {
-    const r = await post(`${base}/staff`, { email: v.email, fullName: v.fullName || undefined, canScan: !!v.canScan, canManageTags: !!v.canManageTags, canSellTickets: !!v.canSellTickets });
+  const addForm = $("[data-team-add]", el), addPay = $("[data-add-pay]", el), sellBox = $('[name="canSellTickets"]', addForm);
+  sellBox.addEventListener("change", () => { addPay.hidden = !sellBox.checked; });
+  const picked = (box) => $$("[data-method]", box).filter((b) => b.checked).map((b) => b.dataset.method);
+  onSubmit(addForm, async (v) => {
+    const doorMethods = v.canSellTickets ? picked(addPay) : undefined;
+    if (doorMethods && !doorMethods.length) throw new Error("Choose at least one payment they can take at the box office.");
+    const r = await post(`${base}/staff`, { email: v.email, fullName: v.fullName || undefined, canScan: !!v.canScan, canManageTags: !!v.canManageTags, canSellTickets: !!v.canSellTickets, doorMethods });
     toast(r.invited ? `Invite emailed to ${v.email}. They can use their event tools once they set a password.` : r.updated ? "Permissions saved." : `${v.email} was added and told by email.`, "good");
     redraw();
   });
-  $$("[data-member]", el).forEach((row) => $$("[data-perm]", row).forEach((box) => box.addEventListener("change", async () => {
+  $$("[data-member]", el).forEach((row) => $$("[data-perm], [data-method]", row).forEach((box) => box.addEventListener("change", async () => {
     const body = { email: row.dataset.email };
     $$("[data-perm]", row).forEach((b) => { body[b.dataset.perm] = b.checked; });
-    try { await post(`${base}/staff`, body); toast("Permissions saved.", "good"); }
-    catch (err) { box.checked = !box.checked; toast(err.message, "bad"); }
+    const pay = $("[data-pay]", row);
+    if (pay && body.canSellTickets) {
+      body.doorMethods = picked(pay);
+      if (!body.doorMethods.length) { box.checked = true; toast("Leave at least one payment ticked, or untick Box office.", "bad"); return; }
+    }
+    try {
+      await post(`${base}/staff`, body); toast("Permissions saved.", "good");
+      if (box.dataset.perm === "canSellTickets") redraw();
+    } catch (err) { box.checked = !box.checked; toast(err.message, "bad"); }
   })));
   $$("[data-remove]", el).forEach((b) => b.addEventListener("click", async () => {
     const ok = await confirmDialog("Remove from the event team?", "They can no longer scan, run the desk or sell at the door for this event. What they already did stays in Team activity.", { confirm: "Remove", danger: true });

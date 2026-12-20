@@ -1019,6 +1019,7 @@ async function eventPage(slug, opts = {}) {
           ${e.transfers_enabled ? html`<p class="guests-foot">Emailed guests get their own QR code once they accept. Until then it stays with you.</p>` : ""}</section>` : ""}
         ${quote.totalCents > 0 ? html`<fieldset class="stack card flat"><legend class="label">Pay with</legend>
           <label class="check"><input type="radio" name="paymentMethod" value="card" checked><span>Card, EFT or instant EFT</span></label>
+          ${pm.ticketroomWallet?.enabled ? html`<label class="check" data-pay-wallet><input type="radio" name="paymentMethod" value="ticketroom_wallet"><span>TicketRoom wallet <span class="muted small">balance ${moneyExact(pm.ticketroomWallet.balanceCents)}${pm.ticketroomWallet.balanceCents < quote.totalCents ? ", top up by card on the next step" : ""}</span></span></label>` : ""}
           ${pm.titopayAvailable ? (titopay ? html`<label class="check"><input type="radio" name="paymentMethod" value="titopay_wallet"><span>TitoPay wallet <span class="muted small">${titopay.display_handle}</span></span></label>`
             : html`<p class="small mb-0">Have a TitoPay wallet? <a href="/account#/payment-methods">Link it</a> to pay in one tap.</p>`) : ""}</fieldset>` : ""}
         <fieldset class="stack card flat"><legend class="label">Stay in the loop <span class="muted">(optional)</span></legend>
@@ -1131,6 +1132,27 @@ async function orderPage(ref) {
   }
   const q = k ? `?k=${encodeURIComponent(k)}` : "";
   let tries = 0;
+  // Pay the order from the wallet, or top it up by card first and come back here.
+  const walletPanel = async (o) => {
+    const box = $("[data-wallet-pay]");
+    let w;
+    try { w = await get("/api/me/balance"); } catch (err) { render(box, html`<p class="callout warn mb-0">${err.message}</p>`); return; }
+    const short = Math.max(0, Number(o.totalCents) - w.balanceCents);
+    const topUp = Math.min(w.limits.maxTopupCents, Math.max(w.limits.minTopupCents, Math.ceil(short / 100) * 100));
+    render(box, html`<div class="row between"><span>Your wallet</span><strong>${moneyExact(w.balanceCents)}</strong></div>
+      ${short ? html`<p class="mb-0">You need ${moneyExact(short)} more.</p><button class="btn btn-primary" data-wallet-topup>Top up ${moneyExact(topUp)} by card</button>`
+        : html`<button class="btn btn-primary" data-wallet-paynow>Pay ${moneyExact(o.totalCents)} from my wallet</button>`}`);
+    $("[data-wallet-paynow]", box)?.addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      try { const r = await post("/api/me/balance/pay-order", { reference: o.reference }); if (r.payment.status !== "confirmed") toast("Your balance changed. Please check it and try again.", "bad"); draw(); }
+      catch (err) { toast(err.message, "bad"); draw(); }
+    });
+    $("[data-wallet-topup]", box)?.addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      try { const r = await post("/api/me/balance/topups", { amountCents: topUp, idempotencyKey: idem(), returnPath: `/orders/${o.reference}` }); if (r.payment.redirectUrl) location.href = r.payment.redirectUrl; else draw(); }
+      catch (err) { toast(err.message, "bad"); e.currentTarget.disabled = false; }
+    });
+  };
   const draw = async () => {
     const { order: o, items, addons, tickets, payment, guest, email, ticketsHidden, ticketCount, whatsapp } = await get(`/api/public/orders/${encodeURIComponent(ref)}${q}`);
     const wallet = payment?.method === "titopay_wallet";
@@ -1139,6 +1161,8 @@ async function orderPage(ref) {
     const pending = o.status === "pending_payment";
     const paid = o.status === "paid" || o.status === "partially_refunded";
     const free = Number(o.totalCents) === 0 && !Number(o.refundedCents);
+    // Chose the TicketRoom wallet but the balance was short: nothing is paid yet.
+    const walletWait = pending && !payment && signedIn && !!f.accountWallet;
     // The tickets of this order as one PDF, for whoever can see them here.
     const pdfUrl = `/api/public/orders/${encodeURIComponent(o.reference)}/tickets.pdf${q}`;
     const showTickets = paid && (guest || k) && tickets.length > 0;
@@ -1154,9 +1178,10 @@ async function orderPage(ref) {
           : html`<div class="row"><a class="btn btn-primary" href="/account#/tickets">View my tickets</a><a class="btn btn-ghost" href="/events/${o.event.slug}">Back to event</a></div>`}`
         : pending && wallet && payment.status === "failed" ? html`<h1>Payment not approved</h1><p>The TitoPay wallet payment was declined or not approved in time. Nothing was charged.</p><div class="row"><button class="btn btn-primary" data-repay>Try again</button><button class="btn btn-ghost" data-cancel>Cancel order</button></div>`
         : pending && payment && ["failed", "cancelled"].includes(payment.status) ? html`<h1>Payment not completed</h1><p>The payment was cancelled or declined, so nothing was charged. Your tickets are still held for a few minutes.</p><div class="row"><button class="btn btn-primary" data-repay>Try paying again</button><button class="btn btn-ghost" data-cancel>Cancel order</button></div>`
+        : walletWait ? html`<h1>Finish paying</h1><p>Your tickets are held until ${fmtTime(o.expiresAt)}. Pay ${moneyExact(o.totalCents)} from your TicketRoom wallet.</p><div class="stack" data-wallet-pay><p class="muted small mb-0">Checking your wallet…</p></div><div class="row"><button class="btn btn-ghost" data-repay>Pay by card instead</button><button class="btn btn-ghost" data-cancel>Cancel order</button></div>`
         : pending ? html`<h1>Confirming your payment…</h1><p>We're waiting for the payment provider to confirm. This usually takes a few seconds. Please don't pay again.</p>${tries > 20 ? html`<p class="callout warn">Still waiting. If you completed payment, your tickets will appear as soon as the provider confirms, and we'll email them to you. <button class="btn-link" data-repay>Return to payment</button> · <button class="btn-link" data-cancel>Cancel order</button></p>` : spinner()}`
         : o.status === "paid_unfulfilled" ? html`<h1>Payment received, but the tickets ran out</h1><p class="callout warn">Your payment arrived after your reservation expired and the tickets had sold out. A full refund has been started automatically.</p>`
-        : o.status === "refunded" ? html`<h1>Order refunded</h1><p>This order was refunded in full${o.refundedCents ? ` (${moneyExact(o.refundedCents)})` : ""}. Card refunds usually reach your account within 5 to 10 working days.</p>`
+        : o.status === "refunded" ? html`<h1>Order refunded</h1><p>This order was refunded in full${o.refundedCents ? ` (${moneyExact(o.refundedCents)})` : ""}. ${payment?.method === "wallet" ? "The money is back on your TicketRoom wallet." : "Card refunds usually reach your account within 5 to 10 working days."}</p>`
         : html`<h1>${o.status === "expired" ? "Reservation expired" : o.status === "cancelled" ? "Order cancelled" : "Order " + o.status.replace(/_/g, " ")}</h1><p>No tickets were issued${o.status === "expired" || o.status === "cancelled" ? " and nothing was charged" : ""}.</p><a class="btn btn-primary" href="/events/${o.event.slug}">Try again</a>`}
       <div class="card flat"><h3>${o.event.title}</h3><p class="muted small mb-0">${o.event.visitLabel || fmtDateTime(o.event.startsAt)} · ${o.event.venue}, ${o.event.city}</p>
         <div class="totals">${items.map((i) => html`<div class="line"><span>${i.quantity} × ${i.name}</span><span>${free ? "Free" : moneyExact(i.unit_price_cents * i.quantity)}</span></div>`)}
@@ -1191,7 +1216,8 @@ async function orderPage(ref) {
     }));
     $("[data-repay]")?.addEventListener("click", async () => { try { const r = await post(`/api/public/orders/${ref}/pay${q}`); if (r.payment.redirectUrl) location.href = r.payment.redirectUrl; else { tries = 0; draw(); } } catch (err) { toast(err.message, "bad"); } });
     $("[data-cancel]")?.addEventListener("click", async () => { await post(`/api/public/orders/${ref}/cancel${q}`); draw(); });
-    if (pending && !(payment && ["failed", "cancelled"].includes(payment.status)) && tries++ < 120) setTimeout(draw, tries < 10 ? 1500 : 4000);
+    if (walletWait) walletPanel(o);
+    if (pending && !walletWait && !(payment && ["failed", "cancelled"].includes(payment.status)) && tries++ < 120) setTimeout(draw, tries < 10 ? 1500 : 4000);
   };
   await draw();
 }
@@ -1238,7 +1264,7 @@ async function sellPage() {
         <ul><li>Team access for scanners and box office staff, event by event</li><li>Waitlists and fair resale at face value when you sell out</li><li>Refunds with dual approval and a full audit trail</li><li>Payouts to your verified bank account once your event has run</li></ul></div>
       </div>
       <div class="card" id="pricing"><h2>What it costs</h2><div class="grid-3">
-        <div><div class="kpi"><div class="k">Commission</div><div class="v">${commissionPct}% + ${moneyExact(fees.organiserCommissionFixedCents ?? 250)}</div><div class="s">per paid ticket, deducted from your payout</div></div></div>
+        <div><div class="kpi"><div class="k">Commission</div><div class="v">${commissionPct}% + ${moneyExact(fees.organiserCommissionFixedCents ?? 500)}</div><div class="s">per paid ticket, deducted from your payout</div></div></div>
         <div><div class="kpi"><div class="k">Service fee</div><div class="v">${moneyExact(fees.ticketFeeFixedCents || 0)}${fees.ticketFeeBps ? ` + ${(fees.ticketFeeBps / 100).toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%` : ""}</div><div class="s">per paid ticket; you choose who covers it</div></div></div>
         <div><div class="kpi"><div class="k">Free events</div><div class="v">R0</div><div class="s">no fees at all on free events</div></div></div></div>
         <p class="callout mt" data-feature="promote">Promote, optional: <span data-promote-price>R1 600</span> once off per event, everything included until the event ends.</p>
@@ -1251,7 +1277,7 @@ async function sellPage() {
           <div class="field"><label for="calc-payer">Who covers the service fee?</label><select id="calc-payer"><option value="customer">Customer pays at checkout</option><option value="organiser">I cover it from my proceeds</option></select></div></div>
         <div class="kpis calc-results" aria-live="polite" data-calculator-results><div class="kpi kpi-payout"><div class="k">Estimated payout</div><div class="v" data-calc-payout>–</div><div class="s">Before refunds or other deductions</div></div>
           <div class="kpi"><div class="k">Gross ticket sales</div><div class="v" data-calc-turnover>–</div></div>
-          <div class="kpi"><div class="k">Commission</div><div class="v" data-calc-commission>–</div><div class="s">${commissionPct}% + ${moneyExact(fees.organiserCommissionFixedCents ?? 250)} per paid ticket</div></div>
+          <div class="kpi"><div class="k">Commission</div><div class="v" data-calc-commission>–</div><div class="s">${commissionPct}% + ${moneyExact(fees.organiserCommissionFixedCents ?? 500)} per paid ticket</div></div>
           <div class="kpi"><div class="k">Service fees covered by you</div><div class="v" data-calc-service>–</div></div></div>
         <p class="callout mb-0" data-calc-buyer>Customer service fee per average order: –</p></section>
     </div></section>`);
@@ -1263,7 +1289,7 @@ async function sellPage() {
     const price = Math.max(0, Math.round(Number($("#calc-price").value || 0) * 100));
     const orderSize = Math.min(50, Math.max(1, Number($("#calc-order").value || 1)));
     const turnover = tickets * price;
-    const commission = turnover > 0 ? Math.round(turnover * Number(fees.organiserCommissionBps ?? 500) / 10000) + tickets * Number(fees.organiserCommissionFixedCents ?? 250) : 0;
+    const commission = turnover > 0 ? Math.round(turnover * Number(fees.organiserCommissionBps ?? 500) / 10000) + tickets * Number(fees.organiserCommissionFixedCents ?? 500) : 0;
     const service = feePerTicket(price);
     const organiserPays = $("#calc-payer").value === "organiser";
     const organiserService = organiserPays ? tickets * service : 0;

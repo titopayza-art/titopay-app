@@ -638,6 +638,7 @@ CREATE TABLE event_staff (
   can_scan        INTEGER NOT NULL DEFAULT 1,
   can_manage_tags INTEGER NOT NULL DEFAULT 0,
   can_sell_tickets INTEGER NOT NULL DEFAULT 0,
+  door_methods    TEXT,
   added_by        TEXT REFERENCES users(id),
   created_at      TEXT NOT NULL,
   PRIMARY KEY (event_id, user_id)
@@ -1025,7 +1026,9 @@ CREATE TABLE IF NOT EXISTS payments (
   checkout_url      TEXT,
   provider_payment_id TEXT,
   purpose            TEXT NOT NULL DEFAULT 'order' CHECK (purpose IN ('order','topup')),
-  topup_id           TEXT REFERENCES wallet_topups(id)
+  topup_id           TEXT REFERENCES wallet_topups(id),
+  account_topup_id   TEXT,
+  wallet_user_id     TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS payments_provider_ref_uq ON payments (provider, provider_reference);
 CREATE INDEX IF NOT EXISTS payments_order_idx ON payments (order_id);
@@ -1314,6 +1317,68 @@ CREATE TABLE IF NOT EXISTS wallet_topups (
 );
 CREATE INDEX IF NOT EXISTS wallet_topups_wallet_idx ON wallet_topups (user_id, event_id, status);
 CREATE INDEX IF NOT EXISTS wallet_topups_event_idx ON wallet_topups (event_id, status);
+-- The TicketRoom wallet (lib/balance.php): one balance per person, topped up
+-- by card and spent on tickets online or at the box office.
+CREATE TABLE IF NOT EXISTS account_wallets (
+  user_id            TEXT PRIMARY KEY REFERENCES users(id),
+  balance_cents      INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
+  test_balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (test_balance_cents >= 0),
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_topups (
+  id              TEXT PRIMARY KEY,
+  reference       TEXT NOT NULL UNIQUE,
+  user_id         TEXT NOT NULL REFERENCES users(id),
+  amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','failed','cancelled')),
+  idempotency_key TEXT NOT NULL,
+  return_path     TEXT,
+  test            INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT NOT NULL,
+  confirmed_at    TEXT,
+  UNIQUE (user_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS account_topups_user_idx ON account_topups (user_id, status);
+CREATE TABLE IF NOT EXISTS account_wallet_moves (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES users(id),
+  kind         TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  reference    TEXT,
+  order_id     TEXT,
+  payment_id   TEXT,
+  refund_id    TEXT,
+  note         TEXT,
+  test         INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS account_wallet_moves_user_idx ON account_wallet_moves (user_id, created_at);
+CREATE TABLE IF NOT EXISTS door_wallet_requests (
+  id           TEXT PRIMARY KEY,
+  token_hash   TEXT NOT NULL UNIQUE,
+  event_id     TEXT NOT NULL REFERENCES events(id),
+  order_id     TEXT NOT NULL REFERENCES orders(id),
+  cashier_id   TEXT NOT NULL REFERENCES users(id),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','cancelled','expired')),
+  payer_id     TEXT REFERENCES users(id),
+  expires_at   TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS door_wallet_requests_order_idx ON door_wallet_requests (order_id);
+CREATE TABLE IF NOT EXISTS account_pay_codes (
+  id           TEXT PRIMARY KEY,
+  token_hash   TEXT NOT NULL UNIQUE,
+  user_id      TEXT NOT NULL REFERENCES users(id),
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','used','cancelled','expired')),
+  sale_id      TEXT,
+  expires_at   TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS account_pay_codes_user_idx ON account_pay_codes (user_id, status);
 
 CREATE TABLE IF NOT EXISTS vendors (
   id             TEXT PRIMARY KEY,
@@ -1383,6 +1448,7 @@ CREATE TABLE IF NOT EXISTS pos_sales (
   test             INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT NOT NULL,
   reversed_at      TEXT,
+  paid_from        TEXT,
   UNIQUE (terminal_id, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS pos_sales_vendor_idx ON pos_sales (vendor_id, created_at);
