@@ -184,7 +184,16 @@ function org_event_split(array $event): array
     $org = row('SELECT commission_bps FROM organisers WHERE id = ?', [$orgId]);
     $fees = settings_all()['fees'] ?? [];
     $bps = $org['commission_bps'] === null ? (int) ($fees['organiserCommissionBps'] ?? 500) : (int) $org['commission_bps'];
+    // VAT inside TicketRoom's commission and the service fee the organiser
+    // covers, on sales from the VAT registration date (before refunds).
+    $vat = null;
+    if ($vi = vat_on()) {
+        $charged = (int) val("SELECT COALESCE(SUM(organiser_fee_cents + organiser_service_fee_cents),0) FROM orders WHERE event_id = ? AND status IN " . ORG_PAID . "
+                               AND test = 0 AND resale_listing_id IS NULL AND COALESCE(paid_at, created_at) >= ?", [$event['id'], vat_day_start($vi['from'])]);
+        if ($charged > 0) $vat = ['number' => $vi['number'], 'name' => $vi['name'], 'rateBps' => $vi['rateBps'], 'from' => $vi['from'], 'chargedCents' => $charged, 'vatCents' => vat_part($charged, $vi['rateBps'])];
+    }
     return [
+        'vat' => $vat,
         'buyersPaidCents' => $s['paid'], 'serviceFeesCents' => $s['fees'], 'salesCents' => $s['sales'],
         'commissionCents' => $s['commission'],
         'serviceFeesCoveredCents' => $s['covered'], 'earnedCents' => $earned, 'refundsCents' => $refunds,

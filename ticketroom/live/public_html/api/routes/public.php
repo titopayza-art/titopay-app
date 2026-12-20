@@ -432,7 +432,7 @@ route('GET', '/api/public/orders/:ref', function ($a) {
         'order' => [
             'reference' => $o['reference'], 'status' => $o['status'], 'subtotalCents' => $o['subtotal_cents'], 'discountCents' => $o['discount_cents'],
             'feeCents' => $o['fee_cents'], 'totalCents' => $o['total_cents'], 'refundedCents' => $o['refunded_cents'], 'expiresAt' => $o['expires_at'], 'paidAt' => $o['paid_at'],
-            'buyerName' => $o['buyer_name'], 'test' => (int) $o['test'] === 1, 'testEvent' => is_test_event($o['event_id']),
+            'buyerName' => $o['buyer_name'], 'test' => (int) $o['test'] === 1, 'testEvent' => is_test_event($o['event_id']), 'vat' => vat_order($o),
             'event' => ['title' => $o['title'], 'slug' => $o['slug'], 'startsAt' => $visit['visit_starts_at'] ?? $o['starts_at'], 'endsAt' => $visit['visit_ends_at'] ?? $o['ends_at'], 'venue' => $loc['venue'] ?? $o['venue_name'], 'city' => $loc['city'] ?? $o['city'],
                 'visitAt' => $o['visit_at'] ?? null, 'visitLabel' => $visitEv ? sched_visit_label($o['visit_at'], $visitEv) : null],
             'location' => $loc,

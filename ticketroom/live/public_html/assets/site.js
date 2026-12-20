@@ -1187,8 +1187,9 @@ async function orderPage(ref) {
         <div class="totals">${items.map((i) => html`<div class="line"><span>${i.quantity} × ${i.name}</span><span>${free ? "Free" : moneyExact(i.unit_price_cents * i.quantity)}</span></div>`)}
         ${(addons || []).filter((x) => x.status !== "cancelled").map((x) => html`<div class="line"><span>${x.quantity} × ${x.name}${x.status === "refunded" ? " (refunded)" : x.collected ? ` (${x.collected} collected)` : ""}</span><span>${x.unitPriceCents ? moneyExact(x.unitPriceCents * x.quantity) : "Free"}</span></div>`)}
         ${o.discountCents ? html`<div class="line"><span>Discount</span><span>−${moneyExact(o.discountCents)}</span></div>` : ""}
-        ${free ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(o.feeCents)}</span></div><div class="line total"><span>Total</span><span>${moneyExact(o.totalCents)}</span></div>`}
-        ${o.refundedCents ? html`<div class="line"><span>Refunded</span><span>−${moneyExact(o.refundedCents)}</span></div>` : ""}</div></div>
+        ${free ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(o.feeCents)}</span></div>${o.vat ? html`<div class="line small muted" data-vat-line><span>Includes VAT at ${Number((o.vat.rateBps / 100).toFixed(2))}%</span><span>${moneyExact(o.vat.feeVatCents)}</span></div>` : ""}<div class="line total"><span>Total</span><span>${moneyExact(o.totalCents)}</span></div>`}
+        ${o.refundedCents ? html`<div class="line"><span>Refunded</span><span>−${moneyExact(o.refundedCents)}</span></div>` : ""}</div>
+        ${o.vat ? html`<div class="small muted mt" data-vat-invoice><strong>Tax invoice for the service fee</strong><br>${o.vat.name}${o.vat.address ? `, ${o.vat.address}` : ""} · VAT number ${o.vat.number}<br>Invoice ${o.reference}${o.paidAt ? ` · ${fmtDateTime(o.paidAt)}` : ""} · Service fee ${moneyExact(o.vat.feeCents)} including VAT of ${moneyExact(o.vat.feeVatCents)}. The ticket price is charged by the event organiser.</div>` : ""}</div>
       ${paid && !ticketsHidden ? M.holderCard(o.location) : ""}
     </div>
     ${showTickets ? html`<div class="stack-lg" data-order-tickets>${tickets.map((t) => orderTicket(t, o, f, q))}</div>

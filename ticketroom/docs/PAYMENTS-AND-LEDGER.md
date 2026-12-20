@@ -73,6 +73,17 @@ Off until an admin switches it on (Settings, `accountWallet`), and only while ca
 - **Books**: `bal_ledger_check()` (part of `ledger_check()`): what the ledger owes all wallets equals the sum of real balances plus withdrawals on their way back to cards. Test money lives in `test:` accounts only.
 - **Tests**: `dev/tests/balance.js` (W1 to W9) and `dev/tests/vendorwallet.js` (V1 to V7), on SQLite and MySQL.
 
+## VAT (TicketRoom's own fees)
+
+Off by default (Admin portal, Site settings, VAT). It can be switched on only with a South African VAT number (10 digits, starting with 4) and a physical address in Legal details, a rate (15% by default) and the date the registration starts.
+
+* **No price changes.** TicketRoom's fees are treated as VAT-inclusive. The VAT shown is the part of each fee already paid: amount x rate / (100 + rate), to the nearest cent. Nothing is added at checkout and nothing new is posted to the ledger.
+* **Buyer receipt and email.** For orders paid on or after the start date, the order page shows a tax invoice for the service fee (TicketRoom's name, address and VAT number, the order reference as the invoice number, the date, the fee and the VAT inside it), and the confirmation email states the VAT. The ticket price is the organiser's and carries no TicketRoom VAT.
+* **Organiser statement.** An event's "Where the money goes" shows the VAT inside TicketRoom's commission and any service fee the organiser covers, on sales from the start date, before refunds.
+* **VAT report.** Admin and finance can list TicketRoom's income (`revenue:*` ledger accounts, real money only, after refunds) for up to 13 months, with the VAT inside the part booked from the start date, and download it as CSV. VAT is rounded per income line.
+* Organisers' own VAT on ticket prices is not handled here.
+* Have an accountant confirm the invoice wording and the report before filing.
+
 ## Transaction states
 
 * **payments:** `initiated → pending → confirmed → partially_refunded → refunded`. Also `pending → failed | cancelled`. A confirmed payment never goes back to failed. A conflicting late "failed" is recorded in the audit log and ignored.

@@ -845,6 +845,17 @@ route('PUT', '/api/admin/settings/:key', function ($a) {
     return ['value' => setting_set($u, $a['key'], body())];
 });
 
+// ---- VAT report (Site settings, VAT) ---------------------------------------------------
+route('GET', '/api/admin/vat-report', function () {
+    adm_any(); require_role('admin', 'finance');
+    $day = '/^\d{4}-\d{2}-\d{2}$/';
+    $from = (string) qs('from', ''); $to = (string) qs('to', '');
+    if (!preg_match($day, $from) || !preg_match($day, $to)) throw invalid(['from' => 'Choose a start and an end date.']);
+    if ($to < $from) throw invalid(['to' => 'The end date must be on or after the start date.']);
+    if ((new DateTimeImmutable($from))->diff(new DateTimeImmutable($to))->days > 400) throw invalid(['to' => 'Choose a period of up to 13 months.']);
+    return vat_report($from, $to);
+});
+
 // ---- advertising posters ------------------------------------------------------------
 route('POST', '/api/admin/uploads', function () {
     $u = adm_admin();

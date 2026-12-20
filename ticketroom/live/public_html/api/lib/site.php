@@ -66,6 +66,9 @@ function setting_defaults(): array
         'autopilot' => autopilot_defaults(),
         // TicketRoom wallet (lib/balance.php): off until an admin switches it on.
         'accountWallet' => ['enabled' => false, 'minTopupCents' => 5000, 'maxTopupCents' => 300000, 'maxBalanceCents' => 500000],
+        // VAT (vat_on below): off until TicketRoom is registered. Prices never
+        // change: TicketRoom's fees are VAT-inclusive once this is on.
+        'vat' => ['registered' => false, 'rateBps' => 1500, 'effectiveFrom' => null],
     ];
 }
 function settings_all(bool $fresh = false): array
@@ -86,6 +89,66 @@ function settings_all(bool $fresh = false): array
     return $cache = $out;
 }
 function setting(string $key): array { return settings_all()[$key]; }
+
+// ============================================================== VAT
+// Off until TicketRoom is registered (Settings, VAT). Nothing is charged on top:
+// TicketRoom's own fees (service fees, commission, Promote and the like) are
+// VAT-inclusive, so the VAT is the part of each fee already paid. It shows on
+// receipts, organiser statements and the VAT report only for money from the
+// registration date. The VAT number is the one in Legal details.
+const VAT_INCOME = ['revenue:booking_fees' => 'Service fees paid by buyers', 'revenue:service_fees' => 'Service fees covered by organisers',
+    'revenue:commission' => "Commission on organisers' sales", 'revenue:promotions' => 'Promote and advertising',
+    'revenue:cashless_commission' => 'Commission on stall sales', 'revenue:cashout_fees' => 'Cash-out fees'];
+function vat_number(): string { return preg_replace('/\s+/', '', (string) (setting('legal')['vatNumber'] ?? '')); }
+// Midnight in South Africa at the start of a YYYY-MM-DD day, as stored times are written.
+function vat_day_start(string $day): string { return iso_at((float) (new DateTimeImmutable("$day 00:00:00", new DateTimeZone('Africa/Johannesburg')))->getTimestamp()); }
+// TicketRoom's VAT details for money taken at $at (now when null), or null when it was not registered then.
+function vat_on(?string $at = null): ?array
+{
+    $v = setting('vat');
+    if (empty($v['registered']) || empty($v['effectiveFrom']) || (int) $v['rateBps'] < 1 || !preg_match('/^4\d{9}$/', vat_number())) return null;
+    if (($at ?? now_iso()) < vat_day_start($v['effectiveFrom'])) return null;
+    $L = setting('legal');
+    return ['number' => vat_number(), 'name' => (string) $L['entityName'], 'address' => (string) ($L['physicalAddress'] ?? ''), 'rateBps' => (int) $v['rateBps'], 'from' => $v['effectiveFrom']];
+}
+// The VAT inside a VAT-inclusive amount, to the nearest cent (a refund gives a negative part).
+function vat_part(int $cents, int $rateBps): int
+{
+    if ($cents < 0) return -vat_part(-$cents, $rateBps);
+    return $rateBps < 1 ? 0 : intdiv($cents * $rateBps + intdiv(10000 + $rateBps, 2), 10000 + $rateBps);
+}
+// The buyer's service fee on an order, with the VAT inside it, for receipts and emails.
+function vat_order(array $o): ?array
+{
+    $fee = (int) ($o['fee_cents'] ?? 0);
+    $vi = $fee > 0 ? vat_on($o['paid_at'] ?? null ?: ($o['created_at'] ?? null)) : null;
+    return $vi ? ['number' => $vi['number'], 'name' => $vi['name'], 'address' => $vi['address'], 'rateBps' => $vi['rateBps'], 'feeCents' => $fee, 'feeVatCents' => vat_part($fee, $vi['rateBps'])] : null;
+}
+// TicketRoom's income booked in a period (real money, after refunds) and the
+// VAT inside the part booked from the registration date. Days are South African.
+function vat_report(string $from, string $to): array
+{
+    $v = setting('vat');
+    $on = !empty($v['registered']) && !empty($v['effectiveFrom']) && preg_match('/^4\d{9}$/', vat_number());
+    $start = vat_day_start($from);
+    $end = vat_day_start((new DateTimeImmutable($to))->modify('+1 day')->format('Y-m-d'));
+    $vatFrom = $on ? vat_day_start(max($from, $v['effectiveFrom'])) : $end;
+    $bps = (int) $v['rateBps'];
+    $lines = [];
+    $tot = ['incomeCents' => 0, 'vatableCents' => 0, 'vatCents' => 0, 'exclCents' => 0];
+    foreach (rows("SELECT l.account, COALESCE(SUM(l.amount_cents),0) AS total, COALESCE(SUM(CASE WHEN j.created_at >= ? THEN l.amount_cents ELSE 0 END),0) AS vatable
+                     FROM ledger_entries l JOIN ledger_journals j ON j.id = l.journal_id
+                    WHERE l.account LIKE 'revenue:%' AND j.created_at >= ? AND j.created_at < ? GROUP BY l.account ORDER BY l.account", [$vatFrom, $start, $end]) as $r) {
+        $income = -(int) $r['total']; $vatable = -(int) $r['vatable'];
+        if ($income === 0 && $vatable === 0) continue;
+        $vat = $on ? vat_part($vatable, $bps) : 0;
+        $line = ['account' => $r['account'], 'label' => VAT_INCOME[$r['account']] ?? $r['account'], 'incomeCents' => $income, 'vatableCents' => $on ? $vatable : 0, 'vatCents' => $vat, 'exclCents' => ($on ? $vatable : 0) - $vat];
+        foreach ($tot as $k => $_) $tot[$k] += $line[$k];
+        $lines[] = $line;
+    }
+    return ['from' => $from, 'to' => $to, 'registered' => (bool) $on, 'vatNumber' => vat_number(), 'rateBps' => $bps, 'effectiveFrom' => $v['effectiveFrom'],
+        'lines' => $lines, 'totals' => $tot];
+}
 
 function setting_clean(string $key, $v): array
 {
@@ -170,6 +233,22 @@ function setting_clean(string $key, $v): array
             if ($w['maxTopupCents'] < $w['minTopupCents']) throw invalid(['maxTopupCents' => 'Must be at least the smallest top-up.']);
             if ($w['maxBalanceCents'] < $w['maxTopupCents']) throw invalid(['maxBalanceCents' => 'Must be at least the largest top-up.']);
             return $w;
+        case 'vat':
+            $c = check($v, ['registered' => R::bool(), 'rateBps' => R::int(['min' => 0, 'max' => 3000]),
+                'effectiveFrom' => R::str(['optional' => true, 'fallback' => null, 'max' => 10, 'pattern' => '/^\d{4}-\d{2}-\d{2}$/', 'message' => 'Use a date like 2027-03-01.'])]);
+            $c['effectiveFrom'] ??= null;
+            if ($c['effectiveFrom'] !== null && !checkdate((int) substr($c['effectiveFrom'], 5, 2), (int) substr($c['effectiveFrom'], 8, 2), (int) substr($c['effectiveFrom'], 0, 4)))
+                throw invalid(['effectiveFrom' => 'Use a real date.']);
+            if ($c['registered']) {
+                $e = [];
+                if (!preg_match('/^4\d{9}$/', vat_number())) $e['registered'] = "Add TicketRoom's VAT number under Legal details first. A South African VAT number has 10 digits and starts with 4.";
+                // A tax invoice shows the supplier's address.
+                elseif (trim((string) (setting('legal')['physicalAddress'] ?? '')) === '') $e['registered'] = "Add TicketRoom's physical address under Legal details first. Tax invoices show it.";
+                if ($c['effectiveFrom'] === null) $e['effectiveFrom'] = 'Enter the date the VAT registration starts.';
+                if ($c['rateBps'] < 1) $e['rateBps'] = 'Enter the VAT rate.';
+                if ($e) throw invalid($e);
+            }
+            return $c;
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }
     throw bad('Unknown setting.');
@@ -198,7 +277,7 @@ function setting_set(array $actor, string $key, $value): array
     }
     q('INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at',
         [$key, json_encode($clean, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $actor['id'], now_iso()]);
-    audit("settings.{$key}_updated", ['actor' => $actor, 'entityType' => 'site_setting', 'entityId' => $key, 'details' => in_array($key, ['maintenance', 'banner', 'retail'], true) ? ['enabled' => $clean['enabled']] : []]);
+    audit("settings.{$key}_updated", ['actor' => $actor, 'entityType' => 'site_setting', 'entityId' => $key, 'details' => in_array($key, ['maintenance', 'banner', 'retail'], true) ? ['enabled' => $clean['enabled']] : ($key === 'vat' ? $clean : [])]);
     return settings_all(true)[$key];
 }
 

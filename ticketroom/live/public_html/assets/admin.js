@@ -2,6 +2,8 @@
 // hides what a role cannot do.
 import { refreshButtons, categoryLabel, barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime } from "/assets/core.js";
 import { teamSection, teamActivity } from "/assets/team.js";
+// Today in South Africa, as YYYY-MM-DD.
+const saDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" });
 import { deskPicker } from "/assets/cashdesk.js";
 import { socialStudio } from "/assets/social.js";
 import { copilotPage, askCopilot } from "/assets/copilot.js";
@@ -1500,7 +1502,20 @@ async function siteSettings() {
         <div class="field"><label for="lg-a">Physical address</label><input id="lg-a" name="physicalAddress" maxlength="300" value="${s.legal.physicalAddress || ""}" ${ro}></div>
         <div class="field"><label for="lg-p">Postal address</label><input id="lg-p" name="postalAddress" maxlength="300" value="${s.legal.postalAddress || ""}" ${ro}></div></div>
         <input type="hidden" name="website" value="${s.legal.website || "ticketroom.co.za"}">
-        <div class="row"><button class="btn btn-dark" ${ro}>Save legal details</button><a class="btn btn-ghost" href="/legal/terms" target="_blank">Preview documents</a></div></form></section>`);
+        <div class="row"><button class="btn btn-dark" ${ro}>Save legal details</button><a class="btn btn-ghost" href="/legal/terms" target="_blank">Preview documents</a></div></form></section>
+
+    <section class="card stack mt" aria-labelledby="vat-h" data-vat-card><div class="card-title"><h2 id="vat-h">VAT</h2><span class="badge ${s.vat.registered ? "good" : "plain"}">${s.vat.registered ? "VAT on" : "Off"}</span></div>
+      <p class="small muted mb-0">Switch this on once TicketRoom is registered for VAT. No price changes: TicketRoom's fees are treated as already including VAT. From the start date, buyer receipts show a tax invoice for the service fee, organiser statements show the VAT in TicketRoom's commission, and the report below shows the VAT to declare. The VAT number and address come from Legal details: <strong>${s.legal.vatNumber || "VAT number not added yet"}</strong>${s.legal.physicalAddress ? "" : ", address not added yet"}.</p>
+      <form class="stack" id="f-vat">
+        <label class="check"><input type="checkbox" name="registered" ${raw(s.vat.registered ? "checked" : "")} ${ro}><span>TicketRoom is registered for VAT</span></label>
+        <div class="grid-2"><div class="field"><label for="vat-r">VAT rate (%)</label><input id="vat-r" name="rate" inputmode="decimal" required value="${Number((s.vat.rateBps / 100).toFixed(2))}" ${ro}></div>
+          <div class="field"><label for="vat-f">Registered from</label><input id="vat-f" name="effectiveFrom" type="date" value="${s.vat.effectiveFrom || ""}" ${ro}></div></div>
+        <div class="row"><button class="btn btn-dark" ${ro}>Save VAT</button></div></form>
+      <h3 class="mt">VAT report</h3>
+      <p class="small muted mb-0">TicketRoom's income booked in the period, after refunds. Real money only. VAT is worked out on the part from the registration date. Check the figures with your accountant before you file.</p>
+      <form class="row wrap" id="f-vat-rep"><div class="field"><label for="vr-f">From</label><input id="vr-f" type="date" required value="${saDay().slice(0, 8)}01"></div>
+        <div class="field"><label for="vr-t">To</label><input id="vr-t" type="date" required value="${saDay()}"></div><button class="btn btn-ghost">Show report</button></form>
+      <div id="vat-rep" aria-live="polite"></div></section>`);
   if (!isA()) return;
   const fv = (f) => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, String(v)]));
   $("#f-mt").addEventListener("submit", async (e) => {
@@ -1547,6 +1562,36 @@ async function siteSettings() {
   $("#f-sp").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); save("support", { email: v.email, phone: v.phone || undefined, responseTime: v.responseTime, signupAlerts: (v.signupAlerts || "").trim() }, "Contact details saved."); });
   $("#f-ai").addEventListener("submit", (e) => { e.preventDefault(); save("chatbot", { enabled: e.target.enabled.checked, aiEnabled: e.target.aiEnabled.checked, greeting: e.target.greeting.value }, "Website chat saved."); });
   $("#f-lg").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); for (const k of Object.keys(v)) if (!v[k]) delete v[k]; save("legal", v, "Legal details saved."); });
+  $("#f-vat").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target, rate = Number(String(f.rate.value).replace(",", "."));
+    if (!Number.isFinite(rate) || rate < 0 || rate > 30) return toast("Enter a VAT rate from 0% to 30%.", "bad");
+    save("vat", { registered: f.registered.checked, rateBps: Math.round(rate * 100), effectiveFrom: f.effectiveFrom.value || null }, f.registered.checked ? "VAT is on." : "VAT settings saved. VAT is off.");
+  });
+  $("#f-vat-rep").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const box = $("#vat-rep"), from = $("#vr-f").value, to = $("#vr-t").value;
+    render(box, spinner());
+    try {
+      const r = await get(`/api/admin/vat-report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+      const pct = `${Number((r.rateBps / 100).toFixed(2))}%`;
+      const rows = [...r.lines, { label: "Total", ...r.totals, total: true }];
+      render(box, html`${r.registered ? (r.effectiveFrom > r.from ? html`<p class="small callout mb-0">VAT is worked out from ${fmtDate(r.effectiveFrom)}, the registration date.</p>` : "") : html`<p class="small callout mb-0">VAT is off, so no VAT is shown. Income is listed for your records.</p>`}
+        ${r.lines.length ? html`<div class="table-wrap mt"><table data-vat-table><thead><tr><th>Income</th><th class="num">Total in period</th><th class="num">From VAT start</th><th class="num">VAT (${pct})</th><th class="num">Excluding VAT</th></tr></thead>
+          <tbody>${rows.map((l) => html`<tr class="${l.total ? "total-row" : ""}"><td>${l.label}</td><td class="num">${moneyExact(l.incomeCents)}</td><td class="num">${moneyExact(l.vatableCents)}</td><td class="num">${moneyExact(l.vatCents)}</td><td class="num">${moneyExact(l.exclCents)}</td></tr>`)}</tbody></table></div>
+          <div class="row mt"><button class="btn btn-ghost btn-sm" data-vat-csv>Download CSV</button></div>` : html`<p class="small muted mt mb-0">No TicketRoom income was booked in this period.</p>`}`);
+      $("[data-vat-csv]", box)?.addEventListener("click", () => {
+        const cell = (v) => `"${String(v).replace(/"/g, '""')}"`, rand = (c) => (c / 100).toFixed(2);
+        const csv = [["Income", "Total in period (R)", "From VAT start (R)", `VAT ${pct} (R)`, "Excluding VAT (R)"].map(cell).join(","),
+          ...rows.map((l) => [l.label, rand(l.incomeCents), rand(l.vatableCents), rand(l.vatCents), rand(l.exclCents)].map(cell).join(",")),
+          "", cell(`TicketRoom VAT report ${r.from} to ${r.to}${r.registered ? ` · VAT number ${r.vatNumber}` : " · VAT off"}`)].join("\r\n");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        a.download = `ticketroom-vat-${r.from}-to-${r.to}.csv`;
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      });
+    } catch (err) { render(box, html`<p class="small callout warn mb-0">${err.message}</p>`); }
+  });
 }
 
 // ---------------- advertising posters ----------------

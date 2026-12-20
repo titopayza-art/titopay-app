@@ -1859,7 +1859,8 @@ function moneySplit(s) {
       ${s.otherCents ? line("Door, desk and other", s.otherCents, "Door and desk money you already hold, and any other adjustments") : ""}
       ${line("Owed to you for this event", s.owedCents, "Before payouts. Payouts are made under Finance and payouts.", "total-row")}
     </tbody></table></div>
-    <p class="small muted mb-0">TicketRoom keeps ${moneyExact(s.ticketRoomCents)} from this event: the service fee and its commission${s.refundedToBuyersCents ? ", after refunds" : ""}.${s.refundedToBuyersCents ? ` Buyers were refunded ${moneyExact(s.refundedToBuyersCents)} in total.` : ""}</p></section>`;
+    <p class="small muted mb-0">TicketRoom keeps ${moneyExact(s.ticketRoomCents)} from this event: the service fee and its commission${s.refundedToBuyersCents ? ", after refunds" : ""}.${s.refundedToBuyersCents ? ` Buyers were refunded ${moneyExact(s.refundedToBuyersCents)} in total.` : ""}</p>
+    ${s.vat ? html`<p class="small muted mb-0 mt" data-vat-note>VAT: TicketRoom's commission${s.serviceFeesCoveredCents ? " and the service fee you cover" : ""} on sales from ${fmtDate(s.vat.from)} came to ${moneyExact(s.vat.chargedCents)} before refunds, including VAT of ${moneyExact(s.vat.vatCents)} at ${Number((s.vat.rateBps / 100).toFixed(2))}%. ${s.vat.name}, VAT number ${s.vat.number}.</p>` : ""}</section>`;
 }
 
 // ---------------- finance ----------------

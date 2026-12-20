@@ -397,6 +397,7 @@ function tpl_text(string $name, array $a): array
                 'body' => $hi . ($test ? "This is a TEST order, paid while TicketRoom payments were in test mode. No real money moved and these tickets will not get you in.\n\n" : '') . ($free ? "You're booked for {$e['title']}. Your " . plural($n, 'free ticket') . " $isAre waiting in your TicketRoom account."
                                        : 'Thanks for your order. Your ' . plural($n, 'ticket') . " for {$e['title']} $isAre ready.")
                     . "\n\n" . place(maps_holder_event($e)) . "\n" . ($e['visit_label'] ?? when_str($e['starts_at'])) . "\nOrder {$o['reference']}" . ($free ? '' : ' · ' . format_zar((int) $o['total_cents']))
+                    . (($vo = vat_order($o)) ? "\nService fee " . format_zar($vo['feeCents']) . ' includes VAT of ' . format_zar($vo['feeVatCents']) . " ({$vo['name']}, VAT number {$vo['number']})" : '')
                     . maps_message_lines($e)
                     . (!empty($a['seats']) ? "\n\nYour " . (count($a['seats']) === 1 ? 'seat' : 'seats') . ":\n" . implode("\n", $a['seats']) : '')
                     . (!empty($a['addons']) ? "\n\nExtras: " . implode(', ', $a['addons']) . ". Show any ticket from this order to collect them at the event." : '')
