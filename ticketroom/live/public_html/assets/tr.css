@@ -1136,10 +1136,11 @@ button.side-profile:hover { background: rgba(255,255,255,.13); }
 .pos-pay-total { padding: 14px 0; margin-bottom: 10px; border-top: 1px solid var(--line); font-size: 1.15rem; }
 .pos-pay-review [data-topup-tools] p { margin: 0 0 10px; }
 @media (max-width: 560px) { .pos-pay-review { padding: 20px; } .pos-payment-qr { width: min(220px, 64vw); } }
-.pay-sources { border: 0; padding: 0; margin-inline: 0; }
-.pay-source { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
-.pay-source input { margin-right: 8px; }
-.pay-source:has(input:checked) { border-color: var(--ink); }
+.pay-sources { border: 0; padding: 0; margin-inline: 0; display: grid; gap: 8px; min-width: 0; }
+.pay-sources legend { padding: 0; margin-bottom: 6px; }
+.pay-source { align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.pay-source input { margin-top: 0; }
+.pay-source:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .side-menu[hidden] { display: none; }
 .side-menu a, .side-menu button { display: block; width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); text-decoration: none; cursor: pointer; }
 .side-menu a:hover, .side-menu button:hover { background: var(--line-2); }
