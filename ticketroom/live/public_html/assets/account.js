@@ -1,6 +1,8 @@
 // Attendee portal: tickets wallet, transfers, tags, cashless, refunds, privacy.
 import { printTickets, html, raw, render, $, $$, get, post, patch, put, api, money, moneyExact, plural, fmtDate, fmtTime, fmtDateTime, header, authDialog, me, emailLinkPage, wrongAccountPage, accountType, toast, onSubmit, idem, badge, empty, spinner, dialog, confirmDialog, parseRand, poster, router, gate, matchPasswords, features, ticketPng, calendarFile, walletBadges, phoneVerifyDialog, accountDeletionDialog, svgIcon, installPrompt, pullToRefresh, categoryLabel } from "/assets/core.js?build=2026-10-22-phases";
 import { wrappedKit } from "/assets/wrapped.js?build=2026-10-22-phases";
+// Birthday (Settings, Profile): day and month only, for birthday wishes.
+const BDAY_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 const main = $("#main");
 const CACHE_KEY = "tr_wallet_v1";
@@ -702,6 +704,10 @@ async function settings() {
         <div class="field"><label>Email</label><input value="${u.email}" disabled></div>
         <div class="field"><label for="ph">Mobile ${u.phone_verified_at ? html`<span class="badge good">Confirmed</span>` : ""}</label><input id="ph" name="phone" type="tel" value="${u.phone || ""}" placeholder="082 123 4567">
           <span class="hint" data-feature="sms">${u.phone_verified_at ? "Confirmed by SMS. Changing it means confirming the new number." : html`Not confirmed yet. <button type="button" class="btn-link" data-phone>Confirm by SMS</button>`}</span></div>
+        <fieldset class="field bday"><legend class="label">Birthday <span class="muted">(optional)</span></legend>
+          <div class="bday-row"><select name="bDay" aria-label="Birthday day"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => html`<option value="${i + 1}" ${raw(Number(u.birthday?.slice(3, 5)) === i + 1 ? "selected" : "")}>${i + 1}</option>`)}</select>
+            <select name="bMonth" aria-label="Birthday month"><option value="">Month</option>${BDAY_MONTHS.map((m, i) => html`<option value="${i + 1}" ${raw(Number(u.birthday?.slice(0, 2)) === i + 1 ? "selected" : "")}>${m}</option>`)}</select></div>
+          <span class="hint">Day and month only, so we can wish you a happy birthday. Clear it to stop.</span></fieldset>
         <button class="btn btn-dark">Save profile</button></form></section>
       <section class="card" data-feature="cashless"><h2>Spending PIN</h2><p class="muted small">Needed for cashless purchases of R200.00 or more, so a lost wristband can't be used for big spends. ${u.has_pin ? "A PIN is set." : "No PIN set yet."}</p>
         <form class="stack" id="pin"><div class="field"><label for="pn">New PIN (4–6 digits)</label><input id="pn" name="pin" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="off"></div>
@@ -725,7 +731,13 @@ async function settings() {
     </div>
     <section class="card mt"><h2>Your data (POPIA)</h2><p class="muted">Download a copy of your data or ask us to review an account deletion. Some ticket, payment and legally required records may need to be retained.</p>
       <div class="row"><a class="btn btn-ghost" href="/api/auth/me/export" download>Download my data</a><button class="btn btn-danger" id="del">Request account deletion</button></div></section>`);
-  onSubmit($("#prof"), async (v) => { await patch("/api/auth/me", v); toast("Profile saved.", "good"); });
+  onSubmit($("#prof"), async (v) => {
+    const { bDay, bMonth, ...profile } = v;
+    if (!bDay !== !bMonth) throw new Error("Choose both the day and the month of your birthday, or neither.");
+    await patch("/api/auth/me", profile);
+    await put("/api/auth/me/birthday", { day: bDay ? Number(bDay) : null, month: bMonth ? Number(bMonth) : null });
+    toast("Profile saved.", "good");
+  });
   onSubmit($("#login-otp-settings"), async (v, f) => { await put("/api/auth/me/email-otp", v); f.elements.password.value = ""; toast(v.enabled ? "Email sign-in codes enabled." : "Email sign-in codes disabled.", "good"); });
   $("[data-phone]")?.addEventListener("click", () => phoneVerifyDialog($("#ph").value.trim() || u.phone, () => settings()));
   onSubmit($("#pin"), async (v, f) => { await post("/api/auth/me/pin", v); f.reset(); toast("Spending PIN saved.", "good"); await me(true); });

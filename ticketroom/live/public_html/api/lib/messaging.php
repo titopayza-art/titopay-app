@@ -690,6 +690,12 @@ function tpl_text(string $name, array $a): array
                 'body' => $hi . "Thanks for applying to sell tickets on TicketRoom as {$a['organiser']}. Before we can approve it, we still need:\n"
                     . implode("\n", array_map(fn($m) => "- $m", $a['missing']))
                     . "\n\nAdd them in your organiser portal: {$a['url']}\n\nWe check applications again on our own once they are in, so there is no need to write to us." . FOOTER];
+        case 'birthdayWish':
+            $w = setting('wishes');
+            $first = first_name($a['name'] ?? null);
+            return ['subject' => (string) $w['subject'],
+                'body' => $hi . str_replace('{firstName}', $first, (string) $w['message']) . "\n\nSee what's on: $B/events"
+                    . "\n\nYou get this once a year because you added your birthday to your TicketRoom account. To stop it, remove your birthday under Account, Settings: $B/account#/settings" . FOOTER];
         case 'autopilotDigest':
             $list = fn(array $xs) => implode("\n", array_map(fn($x) => "- $x", $xs));
             return ['subject' => 'Autopilot: ' . ($a['doneCount'] ? "{$a['doneCount']} done" : 'nothing done') . ', ' . ($a['waitingCount'] ? "{$a['waitingCount']} waiting for a person" : 'nothing waiting'),
@@ -918,6 +924,7 @@ function email_catalog(): array
         ['key' => 'friendInviteMember', 'name' => 'Friend wants to top you up', 'audience' => 'Attendee', 'trigger' => 'When someone asks to top up a friend who already has an account', 'sample' => fn() => tpl('friendInviteMember', ['fromName' => 'Sipho Ndlovu', 'event' => $ev, 'eventUrl' => "$B/events/soweto-sunset-sessions"])],
         ['key' => 'autopilotChase', 'name' => 'Organiser application still missing details', 'audience' => 'Organiser', 'trigger' => 'Autopilot, when an application is missing something (at most 3 times, 3 days apart)', 'sample' => fn() => tpl('autopilotChase', ['name' => 'Naledi Dlamini', 'organiser' => 'Soweto Community Arts', 'missing' => ['A contact number', 'A short description of the events you run'], 'url' => base_url() . '/organisers#/settings'])],
         ['key' => 'autopilotDigest', 'name' => 'Autopilot daily summary', 'audience' => 'Staff', 'trigger' => 'Once a day after 7am, to admins, when Autopilot did something or something waits', 'sample' => fn() => tpl('autopilotDigest', ['done' => ['Approved organiser Soweto Community Arts', 'Published Jazz on the Lawn', 'Answered SUP-7KQ2M9'], 'doneCount' => 3, 'waiting' => ['Rooftop Sessions: The listing shows a phone number, email address or asks for payment outside TicketRoom.'], 'waitingCount' => 1, 'money' => ['2 payouts to approve or pay, 1 looks right'], 'yesterday' => 'Yesterday: 14 paid orders (R4 620.00), TicketRoom fees R612.50, 1 refund paid (R150.00).'])],
+        ['key' => 'birthdayWish', 'name' => 'Birthday wish', 'audience' => 'Customer', 'trigger' => 'On the customer\'s birthday after 9am, once a year, while birthday wishes are on (Calendar)', 'sample' => fn() => tpl('birthdayWish', ['name' => 'Naledi Khumalo'])],
         ['key' => 'opsAlert', 'name' => 'Site needs a look', 'audience' => 'Staff', 'trigger' => 'When email or background jobs are stuck (at most every 6 hours, to the owner)', 'sample' => fn() => tpl('opsAlert', ['problems' => ['40 messages are waiting to go out, the oldest for 45 minutes.']])],
         ['key' => 'promotionConfirmed', 'name' => 'Promote receipt', 'audience' => 'Organiser', 'trigger' => 'When a Promote purchase is paid (card or balance)', 'sample' => fn() => tpl('promotionConfirmed', ['name' => 'Naledi', 'event' => $ev + ['ends_at' => $ev['starts_at']],
             'promotion' => ['reference' => 'PR-7KQ2M9XW', 'price_cents' => 160000, 'paid_with' => 'card', 'paid_at' => now_iso(), 'ends_at' => $ev['starts_at'], 'test' => 0]])],

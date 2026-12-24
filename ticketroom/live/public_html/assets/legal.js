@@ -168,6 +168,7 @@ For Attendee information they receive, Organisers are separate responsible parti
 - **Linked devices:** for scanners and phones that Organisers link to an Event, the device's name, browser type, when it was last used, and the scans and top-ups made on it.
 - **Organisers and vendors:** business and contact details, team members, bank details for payouts (encrypted; only the last four digits are displayed).
 - **Support:** callback requests, messages to us, questions asked to our online assistant.
+- **Birthday (optional):** the day and month only, if you add it under Settings. No year is kept.
 - **Recently viewed:** up to 20 events you viewed while signed in, used to show your personal Recently viewed list. It is not shared with organisers or used for advertising.
 - **Technical:** IP address, browser type, session identifiers and security logs needed to protect the Platform.
 - **Marketing preferences:** which organisers and channels you opted in to, and when you changed them.`],
@@ -179,7 +180,8 @@ For Attendee information they receive, Organisers are separate responsible parti
 - To remind you about Events you hold tickets for, and to send one reminder if you leave a booking unfinished (you can opt out at any time): **legitimate interest**.
 - To send marketing from TicketRoom or an Organiser: **only with your consent** (s69), which you can withdraw at any time.
 - To answer support requests and improve our help content: **legitimate interests**.
-- To show events you recently viewed when you are signed in: **our legitimate interests**, with a clear-history control available to you.`],
+- To show events you recently viewed when you are signed in: **our legitimate interests**, with a clear-history control available to you.
+- To send you one birthday email a year, if you added your birthday: **your consent**, which you withdraw by removing it.`],
         ["5. Who we share it with", `- **Organisers** of Events you book or attend: your name, email, ticket and admission details, and your phone number if you provided it, so they can run the Event and contact you about it. Organisers may send you marketing only if you opted in for them.
 - **Service providers (operators)** who process information for us under written agreements: hosting, payment processing, email and SMS delivery, WhatsApp delivery through Meta's WhatsApp Business service (only your mobile number, first name, Event details and ticket link, and only if you ask for your tickets on WhatsApp), and, where our online assistant uses artificial intelligence, an AI service provider that processes the text of your question (do not include personal details in assistant questions).
 - **Authorities, regulators and professional advisers** where required by law or to protect rights, safety and property.

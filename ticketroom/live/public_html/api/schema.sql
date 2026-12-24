@@ -36,9 +36,12 @@ CREATE TABLE users (
   totp_secret         TEXT,
   totp_pending        TEXT,
   totp_enabled_at     TEXT,
-  totp_last_step      INTEGER
+  totp_last_step      INTEGER,
+  -- Upgrade 80: the customer's birthday, MM-DD (no year), for the admin Calendar and birthday wishes.
+  birthday            TEXT
 );
 CREATE UNIQUE INDEX users_email_uq ON users (lower(email));
+CREATE INDEX users_birthday_idx ON users (birthday);
 CREATE INDEX users_type_idx ON users (account_type, created_at);
 CREATE INDEX users_email_key_idx ON users (email_key);
 CREATE INDEX users_phone_idx ON users (phone);

@@ -29,6 +29,7 @@ CREATE TABLE users (
   totp_pending MEDIUMTEXT,
   totp_enabled_at MEDIUMTEXT,
   totp_last_step BIGINT,
+  birthday VARCHAR(191),
   PRIMARY KEY (id),
   email_lc VARCHAR(191) GENERATED ALWAYS AS (lower(email)) STORED INVISIBLE,
   CHECK (status IN ('active','suspended','deleted')),
@@ -37,6 +38,8 @@ CREATE TABLE users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
 CREATE UNIQUE INDEX users_email_uq ON users (email_lc)
+;;
+CREATE INDEX users_birthday_idx ON users (birthday)
 ;;
 CREATE INDEX users_type_idx ON users (account_type, created_at)
 ;;

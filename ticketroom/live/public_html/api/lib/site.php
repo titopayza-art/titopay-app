@@ -69,6 +69,9 @@ function setting_defaults(): array
         // VAT (vat_on below): off until TicketRoom is registered. Prices never
         // change: TicketRoom's fees are VAT-inclusive once this is on.
         'vat' => ['registered' => false, 'rateBps' => 1500, 'effectiveFrom' => null],
+        // Birthday wishes (lib/calendar.php): off until an admin switches them on.
+        'wishes' => ['birthday' => false, 'subject' => 'Happy birthday from TicketRoom',
+            'message' => "Happy birthday from all of us at TicketRoom. We hope you have a lovely day, and plenty of good nights out this year."],
     ];
 }
 function settings_all(bool $fresh = false): array
@@ -249,6 +252,10 @@ function setting_clean(string $key, $v): array
                 if ($e) throw invalid($e);
             }
             return $c;
+        case 'wishes':
+            $w = check($v, ['birthday' => R::bool(), 'subject' => R::str(['min' => 3, 'max' => 120]), 'message' => R::text(['max' => 800])]);
+            if (mb_strlen($w['message']) < 10) throw invalid(['message' => 'Write a short message, at least 10 characters.']);
+            return $w;
         case 'verification': return check($v, ['retentionYears' => R::int(['min' => 5, 'max' => 10]), 'discardRejectedDays' => R::int(['min' => 30, 'max' => 365])]);
     }
     throw bad('Unknown setting.');

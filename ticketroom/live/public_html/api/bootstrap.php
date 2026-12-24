@@ -51,11 +51,12 @@ require TR_APP . '/lib/prereg.php';
 require TR_APP . '/lib/schedule.php';
 require TR_APP . '/lib/wrapped.php';
 require TR_APP . '/lib/autopilot.php';
+require TR_APP . '/lib/calendar.php';
 
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -251,7 +252,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 79;
+const SCHEMA_VERSION = 80;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -687,6 +688,16 @@ const UPGRADES = [
             'ALTER TABLE chat_messages ADD COLUMN escalated BIGINT NOT NULL DEFAULT 0',
             'ALTER TABLE chat_messages ADD COLUMN latency_ms BIGINT NULL',
             'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
+        ],
+    ],
+    // A customer's birthday (lib/calendar.php): day and month only, added by
+    // the customer under Account, Settings. One added column, empty for everyone.
+    80 => [
+        'ALTER TABLE users ADD COLUMN birthday TEXT',
+        'CREATE INDEX IF NOT EXISTS users_birthday_idx ON users (birthday)',
+        'mysql' => [
+            'ALTER TABLE users ADD COLUMN birthday VARCHAR(191) NULL',
+            'CREATE INDEX users_birthday_idx ON users (birthday)',
         ],
     ],
     // A short staff file for each person on the admin team (admin Staff & roles):
@@ -1125,6 +1136,8 @@ function jobs(): array
         }],
         // A copy of the database every day, the newest 14 kept (Admin portal, Backups).
         ['backup', 86400, fn() => backup_take('daily')],
+        // Birthday wishes to customers who added their birthday, while switched on (Admin portal, Calendar).
+        ['birthday-wishes', 1800, fn() => cal_birthday_wishes()],
         // Images that ended up on nothing (uploaded but never saved to an event).
         ['upload-cleanup', 21600, fn() => uploads_cleanup()],
         // One email to the owner when email or the background jobs get stuck.

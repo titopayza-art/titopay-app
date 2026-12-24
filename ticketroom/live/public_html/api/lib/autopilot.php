@@ -505,6 +505,7 @@ const AP_JOB_WORDS = [
     'cashless-leftover-refunds' => 'Raises refunds of unused wristband balances after events',
     'exchange' => 'Moves waitlist offers along and closes resale at the doors',
     'backup' => 'Takes a copy of the database every day',
+    'birthday-wishes' => 'Wishes customers a happy birthday, when switched on under Calendar',
     'ops-alerts' => 'Emails the owner when email or background jobs get stuck',
     'verification-retention' => 'Deletes verification documents past their keeping time',
     'deliver-outbox' => 'Sends queued emails',

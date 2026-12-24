@@ -665,7 +665,7 @@ route('POST', '/api/admin/users/:id/delete', function ($a) {
         if (!$t) throw not_found('User not found.');
         $now = now_iso();
         $placeholder = "deleted.{$t['id']}@" . DELETED_EMAIL_DOMAIN;
-        q("UPDATE users SET status = 'deleted', email = ?, email_key = ?, updated_at = ? WHERE id = ?", [$placeholder, email_key($placeholder), $now, $t['id']]);
+        q("UPDATE users SET status = 'deleted', email = ?, email_key = ?, birthday = NULL, updated_at = ? WHERE id = ?", [$placeholder, email_key($placeholder), $now, $t['id']]);
         q('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [$now, $t['id']]);
         return $t;
     });

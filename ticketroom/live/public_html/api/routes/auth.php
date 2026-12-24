@@ -451,7 +451,7 @@ route('GET', '/api/auth/me/export', function () {
     $id = $u['id'];
     $data = [
         'exportedAt' => now_iso(), 'operator' => 'TicketRoom',
-        'profile' => row('SELECT id, email, full_name, phone, email_verified_at, created_at FROM users WHERE id = ?', [$id]),
+        'profile' => row('SELECT id, email, full_name, phone, email_verified_at, created_at, birthday FROM users WHERE id = ?', [$id]),
         'orders' => rows('SELECT reference, status, total_cents, buyer_name, buyer_email, buyer_phone, created_at, paid_at FROM orders WHERE user_id = ?', [$id]),
         'tickets' => rows('SELECT code, status, holder_name, admitted_at, created_at FROM tickets WHERE owner_user_id = ?', [$id]),
         'marketingConsents' => rows('SELECT organiser_id, channel, granted, source, updated_at FROM marketing_consents WHERE user_id = ?', [$id]),
