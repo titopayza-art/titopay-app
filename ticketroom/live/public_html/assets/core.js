@@ -2197,6 +2197,54 @@ if (typeof window !== "undefined" && typeof MutationObserver !== "undefined") {
   window.addEventListener("resize", scrollCues);
 }
 
+// ---------- tables on a phone ----------
+// A table with two or more text columns squeezes names, dates and references
+// to a word a line on a phone. Each cell gets its column heading (data-label)
+// and tr.css shows each row there as a small card: the first cell on top, then
+// one "heading  value" line per cell. Wider screens keep the table. Roles keep
+// it a table for screen readers. data-keep-table on a table or its box opts out.
+function stackTable(t) {
+  const head = t.tHead && t.tHead.rows[0];
+  if (!head || !t.parentElement || !t.parentElement.classList.contains("table-wrap") || t.closest("[data-keep-table], .cop-card")) return;
+  const cells = [...head.cells];
+  // Three or more columns with two of text, or four or more of any kind.
+  if (cells.length < 3 || (cells.length < 4 && cells.filter((c) => !c.classList.contains("num")).length < 2)) return;
+  const labels = cells.map((c) => c.textContent.replace(/\s+/g, " ").trim());
+  if (!t.classList.contains("tbl-stack")) {
+    t.classList.add("tbl-stack");
+    t.setAttribute("role", "table");
+    t.tHead.setAttribute("role", "rowgroup"); head.setAttribute("role", "row");
+    cells.forEach((c) => c.setAttribute("role", "columnheader"));
+  }
+  for (const body of t.tBodies) {
+    if (!body.hasAttribute("role")) body.setAttribute("role", "rowgroup");
+    for (const tr of body.rows) {
+      if (tr.hasAttribute("role")) continue;
+      tr.setAttribute("role", "row");
+      [...tr.cells].forEach((td, i) => {
+        td.setAttribute("role", "cell");
+        if (!td.hasAttribute("data-label")) td.setAttribute("data-label", td.colSpan > 1 ? "" : labels[i] || "");
+        // Long text (details, reasons, lists) gets the card's full width, under its heading.
+        if (i > 0 && td.textContent.replace(/\s+/g, " ").trim().length > 48) td.classList.add("tbl-long");
+      });
+    }
+  }
+}
+function stackTables(records) {
+  const seen = new Set();
+  for (const r of records) for (const n of r.addedNodes) {
+    if (n.nodeType !== 1) continue;
+    const up = n.closest("table"); // the table itself, or the one a new row went into
+    if (up) seen.add(up);
+    for (const t of n.getElementsByTagName("table")) seen.add(t);
+  }
+  seen.forEach(stackTable);
+}
+if (typeof window !== "undefined" && typeof MutationObserver !== "undefined") {
+  const startStack = () => { new MutationObserver(stackTables).observe(document.body, { childList: true, subtree: true }); document.querySelectorAll(".table-wrap > table").forEach(stackTable); };
+  if (document.body) startStack(); else document.addEventListener("DOMContentLoaded", startStack);
+}
+
 // ---------- the app on a phone ----------
 // Portal pages keep their side menu on a computer. On a phone the menu is a
 // bar of tabs at the bottom of the screen with the most used sections, then

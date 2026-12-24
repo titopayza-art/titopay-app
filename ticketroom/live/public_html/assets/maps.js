@@ -574,7 +574,7 @@ export function mapsKit(k) {
             <div class="row"><a class="btn btn-ghost btn-sm" href="#/integrations">Open Integrations</a><button class="btn btn-ghost btn-sm" type="button" data-test ${raw(v.keys.serverKey ? "" : "disabled")}>Test the server key</button></div>
             ${t ? html`<p class="small mb-0 ${t.ok ? "good" : "bad"}" data-test-result>${t.ok ? "Passed" : "Failed"} · ${fmtDateTime(t.at)} · ${t.ms} ms · ${t.detail}</p>` : html`<p class="small muted mb-0" data-test-result>Not tested yet.</p>`}</section>
           <form class="card stack" id="maps-form"><h2 class="mb-0">What is switched on</h2>
-            <fieldset class="field"><legend class="label">Which maps</legend><div class="seg" role="radiogroup">
+            <fieldset class="field"><legend class="label">Which maps</legend><div class="seg seg-2" role="radiogroup">
               <label class="seg-opt"><input type="radio" name="provider" value="own" ${raw(own ? "checked" : "")}><span>Own maps (no Google, no cost)</span></label>
               <label class="seg-opt"><input type="radio" name="provider" value="google" ${raw(own ? "" : "checked")}><span>Google Maps (keys, paid)</span></label></div>
               <span class="hint">Directions links (Google Maps, Apple Maps, Waze) work with either and need no key. Save to switch.</span></fieldset>
