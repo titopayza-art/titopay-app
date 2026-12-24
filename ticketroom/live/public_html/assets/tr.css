@@ -118,7 +118,8 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .badge.amber { background: var(--amber-100); color: #7A4C00; }
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
 /* On a phone a wide table scrolls sideways in its box instead of squeezing names and dates to a word a line. */
-@media (max-width: 720px) { .table-wrap td:not(.num) { min-width: 7.5em; } }
+.table-wrap td:not(.num) { min-width: var(--fit, 0); } /* --fit: core.js fitTable */
+@media (max-width: 720px) { .table-wrap td:not(.num) { min-width: max(7.5em, var(--fit, 0px)); } }
 /* Phones: tables with two or more text columns become one small card per row
    (core.js stackTable labels each cell with its column heading). */
 @media (max-width: 640px) {
@@ -1819,7 +1820,7 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .rank-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .rank-n { font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
 .rank-label { flex: 1 1 auto; }
-.funnel { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.funnel { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 16px; }
 .funnel li { display: grid; gap: 6px; align-content: start; }
 .funnel-n { font-size: 1.6rem; font-weight: 800; color: var(--t-navy-900); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .funnel-l { font-weight: 600; font-size: .92rem; }
@@ -2685,3 +2686,4 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .ap-area:first-child { border-top: 0; }
 .ap-area select { width: 100%; }
 @media (min-width: 640px) { .ap-area { grid-template-columns: minmax(0, 1fr) 180px; align-items: center; } }
+.wrap-any { overflow-wrap: anywhere; }

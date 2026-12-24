@@ -2167,10 +2167,10 @@ export const ageGroupList = (v) => String(v || "").split(",").filter((k) => AGE_
 export const ageGroupText = (v) => ageGroupList(v).map((k) => AGE_GROUPS[k]).join(", ");
 
 // ---------- strips that scroll sideways show there is more ----------
-// Menu strips, tabs and chip rows on a phone: data-more says which edge has
+// Menu strips, tabs, chip rows and tables wider than their box: data-more says which edge has
 // more (tr.css fades that edge), and the current menu entry is scrolled into
 // view so the strip opens where the person is.
-const STRIPS = ".sidenav, .tabs, .chips, .cashless-rail, .artist-rail, .feature-rail";
+const STRIPS = ".sidenav, .tabs, .chips, .cashless-rail, .artist-rail, .feature-rail, .table-wrap";
 function scrollCue(el) {
   const max = el.scrollWidth - el.clientWidth;
   if (max > 2 && !el._cueSeen) {
@@ -2230,6 +2230,31 @@ function stackTable(t) {
     }
   }
 }
+// Every table in a box: a cell with words in it asks for room for about two
+// lines of its text (--fit, used by tr.css as its least width), so a crowded
+// table on an iPad or laptop scrolls sideways in its box instead of squeezing
+// names and dates to a word a line.
+function fitTable(t) {
+  if (!t.tHead || !t.parentElement || !t.parentElement.classList.contains("table-wrap")) return;
+  for (const body of t.tBodies) for (const tr of body.rows) {
+    if (tr._fit) continue;
+    tr._fit = true;
+    for (const td of tr.cells) {
+      if (td.classList.contains("num")) continue;
+      const words = [];
+      const walk = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) words.push(...n.nodeValue.split(/\s+/).filter(Boolean));
+      if (!words.length) continue;
+      // A short name on two lines, a longer one on three, long notes about 16
+      // letters a line, and never narrower than the longest word or code (a
+      // reference never breaks at its hyphens). +4 covers the cell's padding.
+      const longest = Math.min(Math.max(...words.map((w) => w.length)), 26);
+      if (words.length === 1 && longest < 7) continue;
+      const perLine = Math.max(Math.min(Math.ceil(words.join(" ").length / (words.length >= 5 ? 3 : 2)), 16), longest) + 1;
+      td.style.setProperty("--fit", `${perLine + 4}ch`);
+    }
+  }
+}
 function stackTables(records) {
   const seen = new Set();
   for (const r of records) for (const n of r.addedNodes) {
@@ -2238,10 +2263,10 @@ function stackTables(records) {
     if (up) seen.add(up);
     for (const t of n.getElementsByTagName("table")) seen.add(t);
   }
-  seen.forEach(stackTable);
+  seen.forEach((t) => { fitTable(t); stackTable(t); });
 }
 if (typeof window !== "undefined" && typeof MutationObserver !== "undefined") {
-  const startStack = () => { new MutationObserver(stackTables).observe(document.body, { childList: true, subtree: true }); document.querySelectorAll(".table-wrap > table").forEach(stackTable); };
+  const startStack = () => { new MutationObserver(stackTables).observe(document.body, { childList: true, subtree: true }); document.querySelectorAll(".table-wrap > table").forEach((t) => { fitTable(t); stackTable(t); }); };
   if (document.body) startStack(); else document.addEventListener("DOMContentLoaded", startStack);
 }
 

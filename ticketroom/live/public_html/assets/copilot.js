@@ -71,7 +71,7 @@ async function chatTab(body) {
       <nav class="cop-list" data-list></nav>
     </aside>
     <section class="cop-thread">
-      <div class="cop-thread-head"><button type="button" class="btn btn-ghost btn-sm cop-hist" data-hist>${svgIcon("list", 16)} Conversations</button><strong class="cop-title" data-title>New conversation</strong></div>
+      <div class="cop-thread-head"><button type="button" class="btn btn-ghost btn-sm cop-hist" data-hist>${svgIcon("list", 16)} Conversations</button><strong class="cop-title" data-title data-user-text>New conversation</strong></div>
       <div class="cop-msgs" data-msgs aria-live="polite"></div>
       <form class="cop-input" data-form>
         <div class="cop-files" data-files></div>
@@ -103,7 +103,7 @@ async function chatTab(body) {
 function paintList(list) {
   const el = $("[data-list]", st.main);
   if (!el) return;
-  render(el, list.length ? html`${list.map((c) => html`<a href="#/copilot" data-conv="${c.id}" aria-current="${c.id === st.convId ? "page" : "false"}"><span>${c.title}</span><small>${fmtDateTime(c.updated_at)}</small></a>`)}` : html`<p class="small muted">No conversations yet.</p>`);
+  render(el, list.length ? html`${list.map((c) => html`<a href="#/copilot" data-conv="${c.id}" aria-current="${c.id === st.convId ? "page" : "false"}"><span data-user-text>${c.title}</span><small>${fmtDateTime(c.updated_at)}</small></a>`)}` : html`<p class="small muted">No conversations yet.</p>`);
   $$("[data-conv]", el).forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); $(".cop-convs", st.main).classList.remove("open"); openConv(a.dataset.conv); }));
 }
 async function refreshList() {

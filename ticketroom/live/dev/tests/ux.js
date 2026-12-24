@@ -181,8 +181,10 @@ function pageAudit({ phone, portal, HYPE_SOURCE }) {
     for (const bg of bgs) worst = Math.min(worst, ratio(fg[3] < 1 ? over(fg, bg) : fg, bg));
     if (worst < 4.5) out.contrast.push(`${worst.toFixed(2)}:1 "${text.slice(0, 40)}" (${describe(el)})`);
   }
-  // Words and punctuation the style guide rules out, raw codes and JSON.
-  const txt = document.body.innerText;
+  // Words and punctuation the style guide rules out, raw codes and JSON. Text a
+  // person typed (marked data-user-text, such as a Copilot conversation title) is theirs, not the site's.
+  let txt = document.body.innerText;
+  for (const u of document.querySelectorAll("[data-user-text]")) { const s = u.innerText.trim(); if (s) txt = txt.split(s).join(" "); }
   for (const m of txt.matchAll(/[^\n]{0,30}[—!][^\n]{0,30}/g)) out.words.push(`"${m[0].trim()}"`);
   for (const m of txt.matchAll(new RegExp(HYPE_SOURCE, "giu"))) out.words.push(`filler: "${m[0]}"`);
   const rawRes = [
