@@ -77,6 +77,17 @@ See `.env.example` (every variable, with no real values). Production refuses to 
 
 The dashboard endpoint needs a platform session. For an external monitor, add a token-protected `/api/ops/status` (not built) or poll the database directly.
 
+## Running TicketRoom alone
+
+The admin portal is built so one person can run it. Nothing below needs a second person, and nothing moves money without that person's click.
+
+* **Every morning:** read the Autopilot summary email (after 7am, to admins). It gives yesterday's paid orders, TicketRoom fees and refunds paid, what Autopilot did, what waits for a person, and the money waiting. On Mondays it adds team checks: anyone without two-step sign-in, and anyone who has not signed in for 30 days or more.
+* **Refunds:** Autopilot checks each refund waiting for finance and marks it *Looks right* (every check passed) or *Needs a look*, with the reasons. The checks: the event was cancelled or the buyer asked from their own account; the refund is not more than the buyer paid, with earlier refunds; no other refund for the order is waiting; it was asked for before the event started; the buyer has not had two or more refunds in 90 days; it is not above R5,000; goodwill, undelivered and stall-sale refunds always need a look. *Approve the N that look right* approves only those. Autopilot never approves a refund itself.
+* **Payouts:** the same marks. The checks: the organiser is verified, their available balance covers the payout, it goes to the same bank account as their last paid payout, and no refunds on their events are waiting. A first payout, or a changed bank account, always needs a look: phone the organiser on a number you already have before you pay.
+* **Large cash-outs** (at or above the two-person amount): with no one else in finance, approve it, then approve it again at least an hour later. The audit log marks the second approval as solo.
+* **When you hire:** add the person under Staff & roles with only the roles they need, and fill in their staff file (job title, start date, phone, emergency contact, notes). Only admins see staff files; the audit log records which fields changed, never what they say. When someone leaves, untick all their roles: they are signed out straight away. Once a second person has the finance role, refunds and large cash-outs go back to needing two people.
+* **Not covered:** payroll, leave balances, PAYE and UIF. Use payroll software or an accountant for those.
+
 ## Incident response
 
 | Incident | Immediate action | Then |

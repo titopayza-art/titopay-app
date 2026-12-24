@@ -2660,6 +2660,20 @@ CREATE TABLE event_slots (
   FOREIGN KEY (event_id) REFERENCES events (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
+CREATE TABLE staff_profiles (
+  user_id VARCHAR(191) NOT NULL,
+  job_title MEDIUMTEXT,
+  started_on MEDIUMTEXT,
+  phone MEDIUMTEXT,
+  emergency_contact MEDIUMTEXT,
+  notes MEDIUMTEXT,
+  updated_by VARCHAR(191),
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (user_id),
+  FOREIGN KEY (updated_by) REFERENCES users (id),
+  FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END

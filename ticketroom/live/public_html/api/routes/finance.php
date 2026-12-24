@@ -150,8 +150,14 @@ function fin_refund_rows(string $where, array $p): array
                    WHERE $where ORDER BY r.created_at DESC LIMIT 300", $p);
     // "mine" tells the page to ask for a second person: only when there is one.
     $others = (int) val("SELECT count(*) FROM platform_roles pr JOIN users x ON x.id = pr.user_id WHERE pr.role = 'finance' AND x.status = 'active' AND x.id <> ?", [$me]);
-    foreach ($list as &$r) $r['mine'] = $r['requested_by'] === $me && $others > 0;
+    // Autopilot's checks on each one still waiting (lib/autopilot.php): it never decides.
+    foreach ($list as &$r) { $r['mine'] = $r['requested_by'] === $me && $others > 0; $r['check'] = $r['status'] === 'requested' ? ap_refund_check($r) : null; }
     return $list;
+}
+// No one else in finance: that person approves what they raised themselves (fin_can_decide).
+function fin_solo(string $uid): bool
+{
+    return !(int) val("SELECT count(*) FROM platform_roles pr JOIN users x ON x.id = pr.user_id WHERE pr.role = 'finance' AND x.status = 'active' AND x.id <> ?", [$uid]);
 }
 // Two people for every refund: whoever asked for it can't also approve it,
 // unless they are the only person on the finance team.
@@ -194,9 +200,9 @@ function fin_decide_refund(array $u, string $id, bool $approve, ?string $note): 
 }
 
 route('GET', '/api/admin/refunds', function () {
-    adm_any();
+    $u = adm_any();
     $st = qs('status');
-    return ['refunds' => $st ? fin_refund_rows('r.status = ?', [$st]) : fin_refund_rows('1 = 1', [])];
+    return ['refunds' => $st ? fin_refund_rows('r.status = ?', [$st]) : fin_refund_rows('1 = 1', []), 'solo' => fin_solo($u['id'])];
 });
 // Customer care or finance raises a refund for an order (all or some tickets).
 route('POST', '/api/admin/orders/:ref/refund', function ($a) {
@@ -252,7 +258,7 @@ function fin_payout_rows(string $where, array $p): array
                     FROM payouts po JOIN organisers o ON o.id = po.organiser_id LEFT JOIN users rq ON rq.id = po.requested_by LEFT JOIN users ap ON ap.id = po.approved_by
                     LEFT JOIN vendors v ON v.id = po.vendor_id
                    WHERE $where ORDER BY po.created_at DESC LIMIT 300", $p);
-    foreach ($list as &$r) $r['mine'] = $r['requested_by'] === $me;
+    foreach ($list as &$r) { $r['mine'] = $r['requested_by'] === $me; $r['check'] = $r['status'] === 'requested' ? ap_payout_check($r) : null; }
     return $list;
 }
 function fin_peach_payout_apply(string $attemptId, string $status, ?string $failure = null, ?string $updatedAt = null): array

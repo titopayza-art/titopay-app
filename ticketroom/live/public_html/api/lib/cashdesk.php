@@ -399,9 +399,20 @@ function cashout_decide(array $u, string $id, bool $approve, ?string $note): arr
             q("UPDATE wallet_cashouts SET status = 'approved_once', first_approved_by = ?, updated_at = ? WHERE id = ?", [$u['id'], $now, $c['id']]);
             audit('wallet.cashout_approved_once', ['actor' => $u, 'entityType' => 'wallet_cashout', 'entityId' => $c['id']]);
         } else {
-            if ($c['status'] === 'approved_once' && $c['first_approved_by'] === $u['id']) throw forbidden('A second person in finance must approve a cash-out this large.');
+            $solo = false;
+            if ($c['status'] === 'approved_once' && $c['first_approved_by'] === $u['id']) {
+                // The only person in finance gives the second approval themselves, an hour
+                // after the first: the wait is the check. With a colleague, it is theirs to give.
+                $others = (int) val("SELECT count(*) FROM platform_roles pr JOIN users x ON x.id = pr.user_id WHERE pr.role = 'finance' AND x.status = 'active' AND x.id <> ?", [$u['id']]);
+                if ($others > 0) throw forbidden('A second person in finance must approve a cash-out this large.');
+                if ($c['updated_at'] > iso_in(-3600)) {
+                    $at = (new DateTimeImmutable($c['updated_at']))->modify('+1 hour')->setTimezone(new DateTimeZone('Africa/Johannesburg'))->format('H:i');
+                    throw forbidden("You are the only person in finance, so you give the second approval yourself an hour after the first. Approve it again from $at.");
+                }
+                $solo = true;
+            }
             q("UPDATE wallet_cashouts SET status = 'approved', approved_by = ?, updated_at = ? WHERE id = ?", [$u['id'], $now, $c['id']]);
-            audit('wallet.cashout_approved', ['actor' => $u, 'entityType' => 'wallet_cashout', 'entityId' => $c['id']]);
+            audit('wallet.cashout_approved', ['actor' => $u, 'entityType' => 'wallet_cashout', 'entityId' => $c['id'], 'details' => $solo ? ['solo' => true] : null]);
         }
         return row('SELECT * FROM wallet_cashouts WHERE id = ?', [$c['id']]);
     });

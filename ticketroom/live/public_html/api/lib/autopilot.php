@@ -6,7 +6,10 @@
 // customers, the same audit trail), so nothing here skips a control.
 //
 // What stays with a person, always: money (refunds, payouts), ID and
-// verification documents, anything that looks like buyers being sent off
+// verification documents. Autopilot does check each refund and payout and says
+// whether it looks right or needs a look (ap_refund_check, ap_payout_check), so
+// one person can approve the plain ones quickly. The rest of what stays with a
+// person: anything that looks like buyers being sent off
 // TicketRoom, and anything the rules are unsure about. Autopilot never
 // declines an organiser and never cancels or suspends anything.
 //
@@ -341,14 +344,118 @@ function ap_money_waiting(): array
 {
     $out = [];
     foreach ([
-        ["SELECT count(*) FROM refunds WHERE status IN ('requested','manual_pending')", 'refund waiting for finance', 'refunds waiting for finance', '#/refunds'],
-        ["SELECT count(*) FROM refunds WHERE status = 'failed'", 'refund that failed', 'refunds that failed', '#/refunds'],
-        ["SELECT count(*) FROM payouts WHERE status IN ('requested','approved')", 'payout to approve or pay', 'payouts to approve or pay', '#/payouts'],
-        ["SELECT count(*) FROM verification_documents WHERE status = 'submitted'", 'verification document to review', 'verification documents to review', '#/verification'],
-        ["SELECT count(*) FROM events WHERE cancellation_requested_at IS NOT NULL AND status <> 'cancelled'", 'cancellation request', 'cancellation requests', '#/events'],
-    ] as [$sql, $one, $many, $link]) {
+        ["SELECT count(*) FROM refunds WHERE status IN ('requested','manual_pending')", 'refund waiting for finance', 'refunds waiting for finance', '#/refunds', 'refunds'],
+        ["SELECT count(*) FROM refunds WHERE status = 'failed'", 'refund that failed', 'refunds that failed', '#/refunds', null],
+        ["SELECT count(*) FROM payouts WHERE status IN ('requested','approved')", 'payout to approve or pay', 'payouts to approve or pay', '#/payouts', 'payouts'],
+        ["SELECT count(*) FROM verification_documents WHERE status = 'submitted'", 'verification document to review', 'verification documents to review', '#/verification', null],
+        ["SELECT count(*) FROM events WHERE cancellation_requested_at IS NOT NULL AND status <> 'cancelled'", 'cancellation request', 'cancellation requests', '#/events', null],
+    ] as [$sql, $one, $many, $link, $checked]) {
         try { $n = (int) val($sql); } catch (Throwable $e) { continue; }
-        if ($n) $out[] = ['text' => "$n " . ($n === 1 ? $one : $many), 'link' => $link, 'count' => $n];
+        if (!$n) continue;
+        $text = "$n " . ($n === 1 ? $one : $many);
+        if ($checked) { $good = ap_count_ok($checked); if ($good) $text .= ", $good " . ($good === 1 ? 'looks' : 'look') . ' right'; }
+        $out[] = ['text' => $text, 'link' => $link, 'count' => $n];
+    }
+    return $out;
+}
+
+// ---------------------------------------------------------------- money checks
+// Autopilot never approves, refunds or pays. It checks what waits for finance
+// and gives the reasons: Looks right (every check passed) or Needs a look.
+const AP_REFUND_LOOK_CENTS = 500000; // a refund above this always gets a closer look
+function ap_refund_check(array $r): array
+{
+    $ok = []; $look = [];
+    $total = (int) $r['amount_cents'] + (int) $r['fee_refund_cents'];
+    $o = $r['order_id'] ? row('SELECT * FROM orders WHERE id = ?', [$r['order_id']]) : null;
+    $evId = $o['event_id'] ?? ($r['event_id'] ?? null);
+    $ev = $evId ? row('SELECT status, starts_at FROM events WHERE id = ?', [$evId]) : null;
+    $cancelled = ($ev['status'] ?? '') === 'cancelled';
+    switch ($r['kind']) {
+        case 'event_cancelled':
+            if ($cancelled) $ok[] = 'The event was cancelled, so the buyer is owed this';
+            else $look[] = 'It says the event was cancelled, but the event is not cancelled';
+            break;
+        case 'customer':
+            if ($cancelled) $ok[] = 'The event was cancelled';
+            elseif ($o && $r['requested_by'] && $r['requested_by'] === $o['user_id']) $ok[] = 'The buyer asked from their own account';
+            else $ok[] = 'Raised by the team for the buyer';
+            if (!$cancelled && !empty($ev['starts_at']) && $r['created_at'] > $ev['starts_at']) $look[] = 'Asked for after the event started';
+            break;
+        case 'wallet_balance':
+            $ok[] = 'Unused balance going back to its owner';
+            break;
+        case 'unfulfilled':
+            $look[] = 'The organiser did not deliver. Check what happened first';
+            break;
+        case 'goodwill':
+            $look[] = 'A goodwill refund is a judgement call';
+            break;
+        default:
+            $look[] = 'A stall sale. Check with the vendor first';
+    }
+    if ($o) {
+        if (!in_array($o['status'], ['paid', 'partially_refunded', 'paid_unfulfilled'], true)) $look[] = 'The order is ' . str_replace('_', ' ', (string) $o['status']) . ', not paid';
+        $earlier = (int) val("SELECT COALESCE(SUM(amount_cents + fee_refund_cents), 0) FROM refunds WHERE order_id = ? AND id <> ? AND status IN ('processing','manual_pending','completed')", [$o['id'], $r['id']]);
+        if ($earlier + $total > (int) $o['total_cents']) $look[] = 'With earlier refunds this is more than the order cost';
+        else $ok[] = 'Not more than the buyer paid';
+        if ((int) val("SELECT count(*) FROM refunds WHERE order_id = ? AND id <> ? AND status = 'requested'", [$o['id'], $r['id']])) $look[] = 'Another refund for this order is also waiting';
+        if ($r['kind'] === 'customer') {
+            $n = (int) val("SELECT count(*) FROM refunds x JOIN orders y ON y.id = x.order_id WHERE x.id <> ? AND x.kind = 'customer' AND x.status <> 'rejected' AND x.created_at > ? AND (y.user_id = ? OR lower(y.buyer_email) = lower(?))",
+                [$r['id'], iso_in(-90 * 86400), (string) ($o['user_id'] ?? ''), (string) $o['buyer_email']]);
+            if ($n >= 2) $look[] = "This buyer had $n other refunds in the last 90 days";
+        }
+    }
+    if ($total > AP_REFUND_LOOK_CENTS) $look[] = 'More than ' . format_zar(AP_REFUND_LOOK_CENTS);
+    return ['ok' => !$look, 'reasons' => $look ?: $ok];
+}
+function ap_payout_check(array $po): array
+{
+    if (!function_exists('fin_payout_funds')) tr_load_routes();
+    $ok = []; $look = [];
+    try { kyc_require_for_payout($po['organiser_id']); $ok[] = 'The organiser is verified'; } catch (AppError $e) { $look[] = rtrim($e->getMessage(), '.'); }
+    try { fin_payout_funds($po); $ok[] = 'Their balance covers it'; } catch (AppError $e) { $look[] = rtrim($e->getMessage(), '.'); }
+    $last = row("SELECT bank_account_last4, bank_branch_code FROM payouts WHERE organiser_id = ? AND COALESCE(vendor_id, '') = ? AND status = 'paid' AND id <> ? ORDER BY paid_at DESC LIMIT 1",
+        [$po['organiser_id'], (string) ($po['vendor_id'] ?? ''), $po['id']]);
+    if (!$last) $look[] = 'First payout to this account. Check the account holder is the organiser';
+    elseif ((string) $last['bank_account_last4'] !== (string) $po['bank_account_last4'] || (string) $last['bank_branch_code'] !== (string) $po['bank_branch_code'])
+        $look[] = 'Not the bank account the last payout went to. Phone the organiser on a number you already have before you pay';
+    else $ok[] = 'Same bank account as their last payout';
+    $waiting = (int) val("SELECT count(*) FROM refunds r LEFT JOIN orders o ON o.id = r.order_id JOIN events e ON e.id = COALESCE(o.event_id, r.event_id) WHERE r.status = 'requested' AND e.organiser_id = ?", [$po['organiser_id']]);
+    if ($waiting) $look[] = $waiting === 1 ? 'A refund on their events is still waiting. Decide it first' : "$waiting refunds on their events are still waiting. Decide those first";
+    return ['ok' => !$look, 'reasons' => $look ?: $ok];
+}
+function ap_count_ok(string $what): int
+{
+    $list = $what === 'refunds' ? rows("SELECT * FROM refunds WHERE status = 'requested' ORDER BY created_at LIMIT 200") : rows("SELECT * FROM payouts WHERE status = 'requested' ORDER BY created_at LIMIT 100");
+    $n = 0;
+    foreach ($list as $x) { try { $n += ($what === 'refunds' ? ap_refund_check($x) : ap_payout_check($x))['ok'] ? 1 : 0; } catch (Throwable $e) { error_log('[autopilot] money check: ' . $e->getMessage()); } }
+    return $n;
+}
+
+// Yesterday's money in one line, for the daily summary. Real money only.
+function ap_yesterday(DateTimeImmutable $now): ?string
+{
+    $from = vat_day_start($now->modify('-1 day')->format('Y-m-d'));
+    $to = vat_day_start($now->format('Y-m-d'));
+    $s = row("SELECT count(*) AS n, COALESCE(SUM(total_cents), 0) AS cents FROM orders WHERE test = 0 AND total_cents > 0 AND paid_at >= ? AND paid_at < ?", [$from, $to]);
+    $fees = -(int) val("SELECT COALESCE(SUM(l.amount_cents), 0) FROM ledger_entries l JOIN ledger_journals j ON j.id = l.journal_id WHERE l.account LIKE 'revenue:%' AND j.created_at >= ? AND j.created_at < ?", [$from, $to]);
+    $rf = row("SELECT count(*) AS n, COALESCE(SUM(r.amount_cents + r.fee_refund_cents), 0) AS cents FROM refunds r LEFT JOIN orders o ON o.id = r.order_id
+                WHERE r.status = 'completed' AND COALESCE(o.test, 0) = 0 AND r.completed_at >= ? AND r.completed_at < ?", [$from, $to]);
+    if (!(int) $s['n'] && !$fees && !(int) $rf['n']) return null;
+    return 'Yesterday: ' . plural((int) $s['n'], 'paid order') . ' (' . format_zar((int) $s['cents']) . '), TicketRoom fees ' . format_zar($fees)
+        . ', ' . plural((int) $rf['n'], 'refund') . ' paid' . ((int) $rf['n'] ? ' (' . format_zar((int) $rf['cents']) . ')' : '') . '.';
+}
+// The admin team, checked once a week: two-step sign-in, and people who no longer sign in.
+// Old sign-ins are cleared after about a month, so "30 days" is as far back as it can tell.
+function ap_team_checks(): array
+{
+    $out = [];
+    foreach (rows("SELECT u.full_name, u.created_at, (u.totp_enabled_at IS NOT NULL) AS two_step, (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_in
+                     FROM users u WHERE u.account_type = 'staff' AND u.status = 'active' AND EXISTS (SELECT 1 FROM platform_roles r WHERE r.user_id = u.id) ORDER BY u.full_name") as $p) {
+        if (!(int) $p['two_step']) $out[] = "{$p['full_name']} has no two-step sign-in yet.";
+        if ((!$p['last_in'] || $p['last_in'] < iso_in(-30 * 86400)) && $p['created_at'] < iso_in(-30 * 86400)) $out[] = "{$p['full_name']} has not signed in for 30 days or more. If they left, take them off the team.";
+        elseif (!$p['last_in'] && $p['created_at'] < iso_in(-14 * 86400)) $out[] = "{$p['full_name']} has not signed in since they were added.";
     }
     return $out;
 }
@@ -363,9 +470,11 @@ function ap_digest_maybe(array $s, ?DateTimeImmutable $now = null): void
         rows("SELECT action, details FROM audit_log WHERE actor_role = 'autopilot' AND action LIKE 'autopilot.%' AND action <> 'autopilot.email_retried' AND occurred_at > ? ORDER BY id", [iso_in(-86400)]));
     $waiting = array_map(fn($i) => $i['label'] . ': ' . implode(' ', $i['reasons']), array_values(array_filter(autopilot_plan($s), fn($i) => $i['decision'] === 'person')));
     $money = array_map(fn($m) => $m['text'], ap_money_waiting());
-    if (!$done && !$waiting && !$money) return;
+    $yesterday = ap_yesterday($now);
+    $team = $now->format('N') === '1' ? ap_team_checks() : [];
+    if (!$done && !$waiting && !$money && !$yesterday && !$team) return;
     $to = array_unique(array_filter(array_map('strval', array_column(rows("SELECT DISTINCT u.email FROM platform_roles r JOIN users u ON u.id = r.user_id WHERE r.role = 'admin' AND u.status = 'active' AND u.account_type = 'staff'"), 'email'))));
-    foreach ($to as $email) outbox_enqueue(['to' => $email] + tpl('autopilotDigest', ['done' => array_slice($done, 0, 40), 'doneCount' => count($done), 'waiting' => array_slice($waiting, 0, 25), 'waitingCount' => count($waiting), 'money' => $money]));
+    foreach ($to as $email) outbox_enqueue(['to' => $email] + tpl('autopilotDigest', ['done' => array_slice($done, 0, 40), 'doneCount' => count($done), 'waiting' => array_slice($waiting, 0, 25), 'waitingCount' => count($waiting), 'money' => $money, 'yesterday' => $yesterday, 'team' => $team]));
 }
 // The Autopilot page: settings, what waits, what it did, and the jobs that run on their own.
 function autopilot_status(): array

@@ -327,15 +327,16 @@ const ROLE_INFO = [
 async function staffPage() {
   const { staff } = await get("/api/admin/staff");
   const meId = (await me()).id;
+  const meOwner = !!staff.find((x) => x.id === meId)?.owner;
   const roleBoxes = (prefix, has = []) => html`<fieldset class="stack card flat"><legend class="label">Roles</legend>${ROLE_INFO.map(([k, name, what]) => html`<label class="check"><input type="checkbox" name="${prefix}${k}" ${raw(has.includes(k) ? "checked" : "")}><span><strong>${name}</strong><br><span class="small muted">${what}</span></span></label>`)}</fieldset>`;
   render(main, html`${head("Staff & roles", "Everyone who can open the admin portal. Give each person only the roles they need.")}
     ${isA() ? html`<section class="card stack"><h2>Add a staff member</h2>
       <form class="stack" id="sf"><div class="grid-2"><div class="field"><label for="sn">Full name</label><input id="sn" name="fullName" required maxlength="120"></div>
         <div class="field"><label for="se">Work email</label><input id="se" name="email" type="email" required><span class="hint">A new staff account is made for this email, and they get a link to set their password. Customer and organiser emails can't be used.</span></div></div>
         ${roleBoxes("r_")}<button class="btn btn-primary">Add to the team</button></form></section>` : ""}
-    <section class="mt"><h2>The team</h2>${tbl(["Name", "Email", "Roles", ""], staff.map((s) => html`<tr><td>${s.full_name}${s.owner ? html` <span class="badge info">Owner</span>` : ""}${s.id === meId ? html` <span class="tiny muted">(you)</span>` : ""}</td><td class="small">${s.email}</td>
+    <section class="mt"><h2>The team</h2>${tbl(["Name", "Email", "Roles", ""], staff.map((s) => html`<tr><td>${s.full_name}${s.owner ? html` <span class="badge info">Owner</span>` : ""}${s.id === meId ? html` <span class="tiny muted">(you)</span>` : ""}${s.job_title ? html`<div class="tiny muted">${s.job_title}</div>` : ""}</td><td class="small">${s.email}${s.last_sign_in ? html`<div class="tiny muted">Signed in ${fmtDate(s.last_sign_in)}</div>` : ""}</td>
       <td>${s.status === "active" ? (s.two_step ? html`<span class="badge good">Two-step on</span> ` : html`<span class="badge plain">No two-step</span> `) : ""}${s.status !== "active" ? html`<span class="badge plain">Off the team</span>` : s.roles.map((r) => html`<span class="badge ${r === "admin" ? "bad" : r === "finance" ? "info" : "good"}">${(ROLE_INFO.find(([k]) => k === r) || [, r])[1]}</span> `)}</td>
-      <td class="nowrap">${isA() && s.id !== meId && !s.owner ? html`<button class="btn btn-ghost btn-sm" data-edit="${s.id}">Change roles</button>${s.status === "active" ? html` <button class="btn btn-ghost btn-sm" data-reset="${s.id}">Send password link</button>` : ""}` : ""}</td></tr>`), "No staff yet.")}
+      <td class="nowrap">${isA() && (!s.owner || meOwner) ? html`<button class="btn btn-ghost btn-sm" data-file="${s.id}">Staff file</button> ` : ""}${isA() && s.id !== meId && !s.owner ? html`<button class="btn btn-ghost btn-sm" data-edit="${s.id}">Change roles</button>${s.status === "active" ? html` <button class="btn btn-ghost btn-sm" data-reset="${s.id}">Send password link</button>` : ""}` : ""}</td></tr>`), "No staff yet.")}
       <p class="small muted">Staff can't reset their own password from the sign-in box. If someone is locked out, send them a password link here; it works for 24 hours. The owner's account can only be changed by the owner.</p></section>`);
   const f = $("#sf");
   if (f) onSubmit(f, async (v) => {
@@ -362,6 +363,24 @@ async function staffPage() {
     const s = staff.find((x) => x.id === b.dataset.reset);
     if (!(await confirmDialog(`Send ${s.full_name} a password link?`, `${s.email} gets a link to choose a new password, valid for 24 hours. Their current password keeps working until they use it.`, { confirm: "Send link" }))) return;
     try { const r = await post(`/api/admin/staff/${s.id}/reset`); toast(r.message, "good"); } catch (err) { toast(err.message, "bad"); }
+  }));
+  // A short staff file for each person. Only admins see it.
+  $$("[data-file]").forEach((b) => b.addEventListener("click", async () => {
+    const s = staff.find((x) => x.id === b.dataset.file);
+    let f;
+    try { f = (await get(`/api/admin/staff/${s.id}/file`)).file; } catch (err) { toast(err.message, "bad"); return; }
+    const d = dialog(`Staff file: ${s.full_name}`, html`<form class="stack" id="sff">
+      <div class="grid-2"><div class="field"><label for="sf-job">Job title</label><input id="sf-job" name="jobTitle" maxlength="80" value="${f.jobTitle || ""}"></div>
+        <div class="field"><label for="sf-start">Start date</label><input id="sf-start" name="startedOn" type="date" value="${f.startedOn || ""}"></div></div>
+      <div class="grid-2"><div class="field"><label for="sf-phone">Phone</label><input id="sf-phone" name="phone" type="tel" maxlength="30" value="${f.phone || ""}"></div>
+        <div class="field"><label for="sf-em">Emergency contact</label><input id="sf-em" name="emergencyContact" maxlength="160" placeholder="Name and number" value="${f.emergencyContact || ""}"></div></div>
+      <div class="field"><label for="sf-notes">Notes</label><textarea id="sf-notes" name="notes" rows="4" maxlength="2000" placeholder="Contract, where documents are kept, leave taken">${f.notes || ""}</textarea></div>
+      <p class="tiny muted mb-0">Only admins see this. Added ${fmtDate(f.addedAt)}${f.lastSignIn ? `, last signed in ${fmtDateTime(f.lastSignIn)}` : ""}.</p>
+      <div class="row"><button class="btn btn-primary">Save staff file</button></div></form>`);
+    onSubmit($("#sff", d), async (v) => {
+      await put(`/api/admin/staff/${s.id}/file`, { jobTitle: v.jobTitle || "", startedOn: v.startedOn || "", phone: v.phone || "", emergencyContact: v.emergencyContact || "", notes: v.notes || "" });
+      d.close(); toast("Staff file saved.", "good"); staffPage();
+    });
   }));
   $$("[data-edit]").forEach((b) => b.addEventListener("click", () => {
     const s = staff.find((x) => x.id === b.dataset.edit);
@@ -972,15 +991,22 @@ async function lookup() {
   });
 }
 
+// Autopilot's check on a refund or payout waiting for finance (api/lib/autopilot.php). It never decides.
+const checkLine = (c) => (c ? html`<div class="tiny" style="margin-top:4px" data-check="${c.ok ? "ok" : "look"}"><span class="badge ${c.ok ? "good" : "warn"}">${c.ok ? "Looks right" : "Needs a look"}</span> <span class="muted">${c.reasons.map((x) => (/[.?]$/.test(x) ? x : `${x}.`)).join(" ")}</span></div>` : "");
+
 async function refunds() {
   const filter = sessionStorage.getItem("adm_rf") || "requested";
-  const { refunds: list } = await get(`/api/admin/refunds${filter === "all" ? "" : `?status=${filter}`}`);
+  const { refunds: list, solo } = await get(`/api/admin/refunds${filter === "all" ? "" : `?status=${filter}`}`);
   const actionable = list.filter((r) => r.status === "requested" && !r.mine);
-  render(main, html`${head("Refunds", "Every refund needs a second person: you cannot approve a refund you requested.", isF() && filter === "requested" && actionable.length ? html`<button class="btn btn-good" data-bulk>Approve all ${actionable.length} I can</button>` : "")}
+  const looksRight = actionable.filter((r) => r.check?.ok);
+  const bulk = isF() && filter === "requested" && actionable.length
+    ? html`${looksRight.length && looksRight.length < actionable.length ? html`<button class="btn btn-ghost" data-bulk-ok>Approve the ${looksRight.length} that look right</button> ` : ""}<button class="btn btn-good" data-bulk>Approve all ${actionable.length} I can</button>`
+    : "";
+  render(main, html`${head("Refunds", solo ? "You are the only person in finance, so you also approve refunds you raised. Autopilot checks each one first." : "Every refund needs a second person: you cannot approve a refund you requested.", bulk)}
     ${!isF() ? html`<p class="callout">View only. Approving refunds needs the finance role.</p>` : ""}
     <div class="chips">${["requested", "manual_pending", "failed", "completed", "rejected", "all"].map((k) => html`<button class="chip" data-f="${k}" aria-pressed="${filter === k}">${sentence(k)}</button>`)}</div>
     <div class="mt">${tbl(["Ref", "Event", "Type", "Reason", "By", "#Amount", "Status", ""], list.map((r) => html`<tr><td class="mono">${r.reference}${r.order_reference ? html`<div class="tiny muted">${r.order_reference}</div>` : ""}</td><td>${r.event_title}</td><td>${r.kind.replace("_", " ")}</td><td class="small">${r.reason}${r.failure_reason ? html`<div class="tiny">Failed: ${r.failure_reason}</div>` : ""}</td><td class="small">${r.requested_by_name || "system"}${r.decided_by_name ? html`<div class="tiny muted">decided: ${r.decided_by_name}</div>` : ""}</td>
-      <td class="num">${moneyExact(r.amount_cents + r.fee_refund_cents)}</td><td>${badge(r.status)}</td>
+      <td class="num">${moneyExact(r.amount_cents + r.fee_refund_cents)}</td><td>${badge(r.status)}${checkLine(r.check)}</td>
       <td>${isF() && r.status === "requested" && !r.mine ? html`<div class="row"><button class="btn btn-good btn-sm" data-ok="${r.id}">Approve</button><button class="btn btn-ghost btn-sm" data-no="${r.id}">Reject</button></div>` : ""}
         ${isF() && r.status === "failed" ? html`<button class="btn btn-ghost btn-sm" data-retry="${r.id}">Retry</button>` : ""}${isF() && r.status === "manual_pending" ? html`<button class="btn btn-dark btn-sm" data-manual="${r.id}">Mark paid manually</button>` : ""}${r.mine && r.status === "requested" ? html`<span class="tiny muted">You requested this, so someone else must approve it</span>` : ""}</td></tr>`))}</div>`);
   if ((await features()).cashDesk) main.insertAdjacentHTML("beforeend", '<div id="cos"></div>'), cashouts($("#cos"));
@@ -993,6 +1019,11 @@ async function refunds() {
     const ref = await reason("Complete refund manually", "Pay the customer by EFT or in the provider dashboard first, then enter its reference here.", "Payment reference");
     if (ref && await act(() => post(`/api/admin/refunds/${b.dataset.manual}/complete-manually`, { providerReference: ref }), "Refund marked as paid.")) refunds();
   }));
+  $("[data-bulk-ok]")?.addEventListener("click", async () => {
+    if (!(await confirmDialog("Approve refunds", `Approve and process the ${looksRight.length} refunds Autopilot says look right? The others stay waiting.`, { confirm: "Approve these" }))) return;
+    const r = await post("/api/admin/refunds/bulk-approve", { refundIds: looksRight.map((x) => x.id) });
+    toast(`${r.results.filter((x) => !x.error).length} processed, ${r.results.filter((x) => x.error).length} failed.`, "good"); refunds();
+  });
   $("[data-bulk]")?.addEventListener("click", async () => {
     if (!(await confirmDialog("Approve refunds", `Approve and process ${actionable.length} refunds?`, { confirm: "Approve all" }))) return;
     const r = await post("/api/admin/refunds/bulk-approve", { refundIds: actionable.map((x) => x.id) });
@@ -1059,7 +1090,7 @@ async function payouts() {
   render(main, html`${head("Payouts", livePeach ? "Approve each request, then choose whether to send it through Peach or handle the EFT manually. Peach transfers cannot be recalled." : peachActive ? "Peach is in sandbox mode. Test approved payouts against Peach’s sandbox; these tests never settle or reduce real organiser balances." : "TicketRoom does not move money automatically. Approve, make the EFT from TicketRoom's bank account, then record it here with the bank reference.")}
     ${tbl(["Ref", "Beneficiary", "Bank", "#Amount", "Requested", "Status", ""], list.map((p) => html`<tr><td class="mono">${p.reference}</td><td>${p.organiser_name}${p.vendor_name ? html`<div class="small">vendor: ${p.vendor_name}</div>` : ""}</td>
       <td class="small">${p.bank_name || "–"} ${p.bank_account_last4 ? `••${p.bank_account_last4}` : ""}<div class="tiny muted">${p.bank_account_holder || ""} ${p.bank_branch_code || ""}</div></td><td class="num">${moneyExact(p.amount_cents)}</td>
-      <td class="small">${fmtDate(p.created_at)}<div class="tiny muted">${p.requested_by_name}${p.approved_by_name ? ` · approved ${p.approved_by_name}` : ""}</div></td><td>${badge(p.status)}${p.peach_status ? html`<div class="tiny">Peach: ${p.peach_status}</div>` : ""}${p.peach_failure_reason ? html`<div class="tiny muted">${p.peach_failure_reason}</div>` : ""}${p.bank_reference ? html`<div class="tiny mono">${p.bank_reference}</div>` : ""}</td>
+      <td class="small">${fmtDate(p.created_at)}<div class="tiny muted">${p.requested_by_name}${p.approved_by_name ? ` · approved ${p.approved_by_name}` : ""}</div></td><td>${badge(p.status)}${checkLine(p.check)}${p.peach_status ? html`<div class="tiny">Peach: ${p.peach_status}</div>` : ""}${p.peach_failure_reason ? html`<div class="tiny muted">${p.peach_failure_reason}</div>` : ""}${p.bank_reference ? html`<div class="tiny mono">${p.bank_reference}</div>` : ""}</td>
       <td>${isF() ? html`<div class="row">${p.status === "requested" && !p.mine ? html`<button class="btn btn-good btn-sm" data-ok="${p.id}">Approve</button><button class="btn btn-ghost btn-sm" data-no="${p.id}">Reject</button>` : ""}
         ${p.status === "approved" ? html`<button class="btn btn-ghost btn-sm" data-reveal="${p.id}">Show account no.</button>${peachActive ? (['submitting','pending','processing'].includes(p.peach_status) ? html`<button class="btn btn-dark btn-sm" data-peach-check="${p.id}">Re-check Peach ${peach.environment === "sandbox" ? "sandbox" : ""}</button>` : html`<button class="btn btn-dark btn-sm" data-peach-send="${p.id}">${peach.environment === "sandbox" ? "Test with Peach sandbox" : "Send with Peach"}</button>`) : ""}${!peachActive ? html`<button class="btn btn-ghost btn-sm" data-paid="${p.id}">Record EFT</button>` : ""}` : ""}</div>` : ""}</td></tr>`))}`);
   $$("[data-ok]").forEach((b) => b.addEventListener("click", async () => { if (await act(() => post(`/api/admin/payouts/${b.dataset.ok}/decide`, { approve: true }))) payouts(); }));

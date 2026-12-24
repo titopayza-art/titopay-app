@@ -50,7 +50,7 @@ Every check runs on the server (`src/middleware/access.js`, `requirePlatformRole
 | Suspend users, grant roles | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ (never self) |
 | Audit log view and verify | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ | ✓ |
 
-¹ **Maker-checker:** never for a request you made yourself. This is enforced in code and by database CHECK constraints.
+¹ **Maker-checker:** never for a request you made yourself while someone else in finance can decide it. This is enforced in code and by database CHECK constraints. When you are the only active person with the finance role, you decide refunds you raised yourself, and the second approval of a large cash-out is yours too, at least an hour after the first. Autopilot checks every refund and payout first (see OPERATIONS.md, Running TicketRoom alone).
 ² Admins are not vendor members. Granting POS access means adding the person as a vendor member, which is audited.
 
 High-risk actions are audit-logged with actor and role. They include bank-detail changes, account-number reveals, role grants, refunds, payouts, ticket revocation and reissue, tag status changes, attendee exports and event cancellation. No role can edit or delete ledger, audit, admission or consent history: the database rejects UPDATE and DELETE on those tables.

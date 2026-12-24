@@ -1909,3 +1909,5 @@ CREATE UNIQUE INDEX event_prereg_one ON event_preregistrations (event_id, email_
 CREATE INDEX event_prereg_notify_idx ON event_preregistrations (event_id, notified_at);
 -- Upgrade 73: places taken per session of a calendar listing.
 CREATE TABLE event_slots ( event_id TEXT NOT NULL REFERENCES events(id), slot TEXT NOT NULL, sold INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (event_id, slot) );
+-- Upgrade 79: a short staff file for each person on the admin team (admin Staff & roles).
+CREATE TABLE IF NOT EXISTS staff_profiles ( user_id TEXT PRIMARY KEY REFERENCES users(id), job_title TEXT, started_on TEXT, phone TEXT, emergency_contact TEXT, notes TEXT, updated_by TEXT REFERENCES users(id), updated_at TEXT NOT NULL );

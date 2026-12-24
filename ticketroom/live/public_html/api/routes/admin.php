@@ -706,7 +706,8 @@ function adm_staff_reset_link(string $userId, int $days = 7): string
 }
 route('GET', '/api/admin/staff', function () {
     adm_any();
-    $list = rows("SELECT u.id, u.full_name, u.email, u.status, u.created_at, (u.totp_enabled_at IS NOT NULL) AS two_step, group_concat(r.role) AS roles
+    $list = rows("SELECT u.id, u.full_name, u.email, u.status, u.created_at, (u.totp_enabled_at IS NOT NULL) AS two_step, group_concat(r.role) AS roles,
+                         (SELECT p.job_title FROM staff_profiles p WHERE p.user_id = u.id) AS job_title, (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_sign_in
                     FROM users u LEFT JOIN platform_roles r ON r.user_id = u.id WHERE u.account_type = 'staff' GROUP BY u.id ORDER BY u.full_name");
     $owner = adm_owner_id();
     foreach ($list as &$x) { $x['roles'] = array_values(array_filter(explode(',', (string) $x['roles']))); $x['owner'] = $x['id'] === $owner; $x['two_step'] = (int) $x['two_step'] === 1; }
@@ -740,6 +741,46 @@ route('POST', '/api/admin/staff', function () {
         audit('staff.added', ['actor' => $u, 'entityType' => 'user', 'entityId' => $id, 'details' => ['roles' => $roles, 'newAccount' => !$existing]]);
         return json_out(['ok' => true, 'invited' => !$existing], 201);
     });
+});
+// A short staff file: job title, start date, phone, emergency contact and notes.
+// Admins only. The audit log records which fields changed, never what they say.
+const STAFF_FILE = ['jobTitle' => 'job_title', 'startedOn' => 'started_on', 'phone' => 'phone', 'emergencyContact' => 'emergency_contact', 'notes' => 'notes'];
+function adm_staff_file_target(string $id): array
+{
+    $s = row("SELECT id, full_name, created_at FROM users WHERE id = ? AND account_type = 'staff'", [$id]);
+    if (!$s) throw not_found('Staff member not found.');
+    return $s;
+}
+route('GET', '/api/admin/staff/:id/file', function ($a) {
+    adm_admin();
+    $s = adm_staff_file_target($a['id']);
+    $p = row('SELECT * FROM staff_profiles WHERE user_id = ?', [$s['id']]) ?: [];
+    $out = [];
+    foreach (STAFF_FILE as $k => $c) $out[$k] = $p[$c] ?? null;
+    return ['file' => $out + ['updatedAt' => $p['updated_at'] ?? null, 'addedAt' => $s['created_at'], 'lastSignIn' => val('SELECT MAX(created_at) FROM sessions WHERE user_id = ?', [$s['id']])]];
+});
+route('PUT', '/api/admin/staff/:id/file', function ($a) {
+    $u = adm_admin();
+    $b = check(body(), ['jobTitle' => R::str(['optional' => true, 'min' => 0, 'max' => 80]), 'startedOn' => R::str(['optional' => true, 'min' => 0, 'max' => 10]),
+        'phone' => R::str(['optional' => true, 'min' => 0, 'max' => 30, 'pattern' => '/^[0-9+() -]*$/', 'message' => 'Use numbers, spaces and + only.']),
+        'emergencyContact' => R::str(['optional' => true, 'min' => 0, 'max' => 160]), 'notes' => R::text(['optional' => true, 'max' => 2000])]);
+    $d = (string) ($b['startedOn'] ?? '');
+    if ($d !== '' && !(preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1]))) throw invalid(['startedOn' => 'Enter a real date.']);
+    $s = adm_staff_file_target($a['id']);
+    adm_guard_owner($u, $s['id']);
+    tx(function () use ($u, $s, $b) {
+        $old = row('SELECT * FROM staff_profiles WHERE user_id = ?', [$s['id']]) ?: [];
+        $new = [];
+        foreach (STAFF_FILE as $k => $c) { $v = trim((string) ($b[$k] ?? '')); $new[$c] = $v === '' ? null : $v; }
+        $changed = array_keys(array_filter(STAFF_FILE, fn($c) => ($old[$c] ?? null) !== $new[$c]));
+        if (!$changed) return;
+        $now = now_iso();
+        q('INSERT INTO staff_profiles (user_id, job_title, started_on, phone, emergency_contact, notes, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?)
+           ON CONFLICT(user_id) DO UPDATE SET job_title = excluded.job_title, started_on = excluded.started_on, phone = excluded.phone, emergency_contact = excluded.emergency_contact, notes = excluded.notes, updated_by = excluded.updated_by, updated_at = excluded.updated_at',
+           [$s['id'], $new['job_title'], $new['started_on'], $new['phone'], $new['emergency_contact'], $new['notes'], $u['id'], $now]);
+        audit('staff.file_updated', ['actor' => $u, 'entityType' => 'user', 'entityId' => $s['id'], 'details' => ['fields' => $changed]]);
+    });
+    return ['ok' => true];
 });
 // Set exactly these roles. An empty list takes the person off the team: their
 // staff account is switched off until someone adds them again.

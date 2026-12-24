@@ -15,6 +15,7 @@ Labelled honestly. Anything marked **SIMULATED** has been tested only against Ti
 * Offline ticket admission at the gate is not built. The scanner refuses to admit when it cannot reach the server. Offline cashless is intentionally unsupported.
 * Dynamic or rotating QR codes are not built. A copied current QR admits whoever arrives first.
 * MFA for organisers and staff is not built (required before the pilot).
+* Staff: the staff file (Staff & roles) is a record, not an HR or payroll system. No payroll, leave balances, PAYE or UIF.
 * VAT: TicketRoom's own fees can show VAT once it is registered (off by default; see PAYMENTS-AND-LEDGER.md). Organisers' VAT numbers on ticket prices are not built.
 * Reserved accounts for provider fees exist, but settlement-report fees are not yet posted.
 * Organiser self-service date or venue changes after sales are blocked (they go via support). There is no "notify all buyers of change" tool yet.

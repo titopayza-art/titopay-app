@@ -251,7 +251,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 78;
+const SCHEMA_VERSION = 79;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -687,6 +687,14 @@ const UPGRADES = [
             'ALTER TABLE chat_messages ADD COLUMN escalated BIGINT NOT NULL DEFAULT 0',
             'ALTER TABLE chat_messages ADD COLUMN latency_ms BIGINT NULL',
             'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
+        ],
+    ],
+    // A short staff file for each person on the admin team (admin Staff & roles):
+    // one new table, empty until an admin fills a file in. Nothing existing changes.
+    79 => [
+        'CREATE TABLE IF NOT EXISTS staff_profiles ( user_id TEXT PRIMARY KEY REFERENCES users(id), job_title TEXT, started_on TEXT, phone TEXT, emergency_contact TEXT, notes TEXT, updated_by TEXT REFERENCES users(id), updated_at TEXT NOT NULL )',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS staff_profiles ( user_id VARCHAR(191) NOT NULL, job_title MEDIUMTEXT, started_on MEDIUMTEXT, phone MEDIUMTEXT, emergency_contact MEDIUMTEXT, notes MEDIUMTEXT, updated_by VARCHAR(191), updated_at MEDIUMTEXT NOT NULL, PRIMARY KEY (user_id), FOREIGN KEY (user_id) REFERENCES users (id), FOREIGN KEY (updated_by) REFERENCES users (id) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
         ],
     ],
     // Box office payment methods per seller (lib/team.php, lib/boxoffice.php):
