@@ -1,4 +1,4 @@
-// MOVE by TicketRoom, race day tools and transport extras, MV1-MV9:
+// MOVE by TicketRoom, race day tools and transport extras, MV1-MV11:
 //   MV1 /move shows the hero, run clubs, active events, safety tips and the first-run guide, light and dark;
 //       "Use my location" lists what is nearest within the chosen distance
 //   MV2 MOVE alerts: signed out is refused; a customer turns them on and off
@@ -9,6 +9,9 @@
 //   MV7 medals: scanning a ticket in Medals mode gives one medal; a second scan says when; other events and unknown codes are refused
 //   MV8 the participant list has race number, contact details, check-in and medal times
 //   MV9 proposals: run clubs, races and active events, with MOVE, race numbers and medals
+//   MV10 entry details: with the switches on, a booking needs an emergency contact and an ASA licence (or a temporary
+//        licence); stored encrypted; the download shows emergency contacts to owners and managers only; door sales are not asked
+//   MV11 entry details are cleared 30 days after the event
 //
 //   node tests/move.js <dir from serve.sh> [port]
 const path = require("path");
@@ -182,6 +185,44 @@ const mails = (to, like) => sql(DATA, "SELECT subject, body FROM message_outbox 
     assert(r.label === "Run clubs, races and active events" && r.ok && ["move", "racenos", "medals"].every((k) => r.b.includes(k)), js(r).slice(0, 300));
     const txt = JSON.stringify(r.pub);
     assert(/Race day needs/.test(txt) && /Listed on MOVE/.test(txt) && /Race numbers/.test(txt) && /Medals and your data/.test(txt), txt.slice(0, 400));
+  });
+
+  let entryOrder = null;
+  await test("MV10 entry details: emergency contact and ASA licence asked, encrypted, emergency for owners and managers only, not at the door", async () => {
+    const st = await org.call("PUT", `/api/organiser/${SEED.organiser.orgId}/events/${ev.id}/race-entry`, { askEmergency: true, askAsa: true });
+    assert(st.askEmergency && st.askAsa && st.detailsGiven === 0, `switches: ${js(st)}`);
+    const sos = "'emergency' => ['name' => 'Nomsa Dlamini', 'phone' => '082 555 1234', 'relation' => 'Mother']";
+    const r = php(`$ev = json_decode(${js(js(ev))}, true); $base = ['eventSlug' => $ev['slug'], 'items' => [['ticketTypeId' => $ev['ticketTypeId'], 'quantity' => 1]]];
+      $msg = function ($fn) { try { $fn(); return 'none'; } catch (AppError $e) { return $e->getMessage(); } };
+      $e1 = $msg(fn() => create_order(tm_buyer(), $base + ['idempotencyKey' => uuid()]));
+      $e2 = $msg(fn() => create_order(tm_buyer(), $base + ['idempotencyKey' => uuid(), ${sos}]));
+      $e3 = $msg(fn() => create_order(tm_buyer(), $base + ['idempotencyKey' => uuid(), ${sos}, 'asa' => ['number' => '!']]));
+      $ok = create_order(tm_buyer(), $base + ['idempotencyKey' => uuid(), ${sos}, 'asa' => ['number' => 'wp  12345', 'club' => 'Sunrise AC']])['order'];
+      $tmp = create_order(tm_buyer(), $base + ['idempotencyKey' => uuid(), ${sos}, 'asa' => ['temporary' => true]])['order'];
+      $door = create_order(tm_buyer(), $base + ['idempotencyKey' => uuid(), 'door' => true])['order'];
+      tm_start($ok); q('UPDATE orders SET test = 0 WHERE id = ?', [$ok['id']]); q("UPDATE payments SET environment = 'live' WHERE order_id = ?", [$ok['id']]); tm_pay($ok); q('UPDATE tickets SET test = 0 WHERE order_id = ?', [$ok['id']]);
+      $raw = val('SELECT entry_details FROM orders WHERE id = ?', [$ok['id']]);
+      $event = row('SELECT * FROM events WHERE id = ?', [$ev['id']]);
+      $csv = fn($o) => (function ($c) { return is_string($c) ? $c : implode('', iterator_to_array($c)); })(org_event_report($event, 'participants', $o)[1]);
+      tm_out(['e1' => $e1, 'e2' => $e2, 'e3' => $e3, 'plain' => str_contains((string) $raw, 'Nomsa') || str_contains((string) $raw, '12345'), 'read' => order_entry_read($raw),
+        'tmp' => order_entry_read(val('SELECT entry_details FROM orders WHERE id = ?', [$tmp['id']])), 'door' => val('SELECT entry_details FROM orders WHERE id = ?', [$door['id']]),
+        'owner' => $csv(['emergency' => true]), 'viewer' => $csv([]), 'id' => $ok['id']]);`);
+    assert(/emergency contact/i.test(r.e1) && /ASA licence/i.test(r.e2) && /ASA licence/i.test(r.e3), `refusals: ${js([r.e1, r.e2, r.e3])}`);
+    assert(!r.plain, "stored encrypted, not as plain text");
+    assert(r.read.emergency?.name === "Nomsa Dlamini" && r.read.emergency.phone === "0825551234" && r.read.asa?.number === "WP 12345" && r.read.asa.club === "Sunrise AC", `read: ${js(r.read)}`);
+    assert(r.tmp.asa?.temporary === true && r.door === null, `temporary and door: ${js([r.tmp, r.door])}`);
+    const owner = r.owner.replace(/"/g, ""), viewer = r.viewer.replace(/"/g, "");
+    assert(/ASA licence,Club,Emergency contact,Emergency phone,Relationship/.test(owner.split("\n")[0]) && /WP 12345,Sunrise AC,Nomsa Dlamini,0825551234,Mother/.test(owner), `owner csv: ${owner.split("\n").slice(0, 2).join(" | ")}`);
+    assert(/ASA licence,Club\s*$/.test(viewer.split(/\r?\n/)[0]) && /WP 12345/.test(viewer) && !/Nomsa/.test(viewer), `viewer csv: ${viewer.split("\n")[0]}`);
+    entryOrder = r.id;
+    const st2 = await org.call("GET", raceUrl);
+    assert(st2.detailsGiven >= 2, `count: ${js(st2)}`);
+  });
+
+  await test("MV11 entry details are cleared 30 days after the event", async () => {
+    const r = php(`q('UPDATE events SET starts_at = ?, ends_at = ? WHERE id = ?', [iso_in(-41 * 86400), iso_in(-40 * 86400), ${js(ev.id)}]); $n = entry_details_prune();
+      tm_out(['n' => $n, 'left' => (int) val('SELECT COUNT(*) FROM orders WHERE event_id = ? AND entry_details IS NOT NULL', [${js(ev.id)}]), 'other' => (int) val('SELECT COUNT(*) FROM orders WHERE id = ?', [${js(entryOrder || "")}])]);`);
+    assert(r.n >= 2 && r.left === 0 && r.other === 1, `prune: ${js(r)}`);
   });
 
   console.log(`\n${passes} passed, ${failures} failed`);

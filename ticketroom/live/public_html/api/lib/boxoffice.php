@@ -81,7 +81,7 @@ function door_create_order(array $u, array $event, ?array $retailPartner = null)
     if (!empty($b['buyer']['phone'])) $guest['phone'] = $b['buyer']['phone'];
     $buyer = tx(fn() => guest_buyer($guest));
     $created = create_order($buyer, ['eventSlug' => $event['slug'], 'items' => $b['items'], 'promoCode' => $b['promoCode'] ?? null, 'retailPartnerId' => $retailPartner['id'] ?? null,
-        'idempotencyKey' => $b['idempotencyKey'], 'buyerPhone' => $b['buyer']['phone'] ?? null]);
+        'idempotencyKey' => $b['idempotencyKey'], 'buyerPhone' => $b['buyer']['phone'] ?? null, 'door' => true]);
     $order = $created['order'];
     if (!in_array($order['status'], ['pending_payment','paid'], true)) throw conflict('That Box Office order is no longer active. Start a new sale.', 'door_order_closed');
     $payment = null;

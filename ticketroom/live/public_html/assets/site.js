@@ -1017,6 +1017,14 @@ async function eventPage(slug, opts = {}) {
               <input id="a${i}e" name="a${i}e" type="email" class="guest-input" autocomplete="off" placeholder="Their email address" aria-label="Email for ticket ${i + 2}" hidden>` : ""}</div></li>`)}
           </ol>
           ${e.transfers_enabled ? html`<p class="guests-foot">Emailed guests get their own QR code once they accept. Until then it stays with you.</p>` : ""}</section>` : ""}
+        ${e.ask_emergency || e.ask_asa ? html`<fieldset class="stack card flat entry-details"><legend class="label">Race entry details</legend>
+          <p class="small muted mb-0">Shared only with ${e.organiser_name} for this event, kept encrypted and deleted 30 days after it.${guestSlots.length ? " One set of details for this booking." : ""}</p>
+          ${e.ask_emergency ? html`<div class="field"><label for="em-n">Emergency contact (next of kin)</label><input id="em-n" name="emName" required maxlength="120" autocomplete="off" placeholder="Their full name"></div>
+            <div class="entry-pair"><div class="field"><label for="em-p">Their phone</label><input id="em-p" name="emPhone" type="tel" required autocomplete="off" placeholder="082 123 4567"></div>
+            <div class="field"><label for="em-r">Relationship</label><input id="em-r" name="emRel" required maxlength="40" autocomplete="off" placeholder="Mother, partner, friend"></div></div>` : ""}
+          ${e.ask_asa ? html`<div class="entry-pair"><div class="field"><label for="asa-n">ASA licence number</label><input id="asa-n" name="asaNumber" required maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="As on your licence"></div>
+            <div class="field"><label for="asa-c">Club <span class="muted">(optional)</span></label><input id="asa-c" name="asaClub" maxlength="80" autocomplete="off"></div></div>
+            <label class="check"><input type="checkbox" name="asaTemp" data-asa-temp><span>I don't have an ASA licence. I will get a temporary licence for this race.</span></label>` : ""}</fieldset>` : ""}
         ${quote.totalCents > 0 ? html`<fieldset class="stack card flat"><legend class="label">Pay with</legend>
           <label class="check"><input type="radio" name="paymentMethod" value="card" checked><span>Card, EFT or instant EFT</span></label>
           ${pm.ticketroomWallet?.enabled ? html`<label class="check" data-pay-wallet><input type="radio" name="paymentMethod" value="ticketroom_wallet"><span>TicketRoom wallet <span class="muted small">balance ${moneyExact(pm.ticketroomWallet.balanceCents)}${pm.ticketroomWallet.balanceCents < quote.totalCents ? ", top up by card on the next step" : ""}</span></span></label>` : ""}
@@ -1037,6 +1045,7 @@ async function eventPage(slug, opts = {}) {
     window.scrollTo({ top: 0, behavior: "smooth" });
     $("#promo")?.addEventListener("submit", (ev) => { ev.preventDefault(); drawCheckout(u, $("#pc").value.trim()); });
     // "Email them their own ticket" shows that guest's email field.
+    $("[data-asa-temp]", box)?.addEventListener("change", (ev) => { for (const id of ["#asa-n", "#asa-c"]) { const f = $(id, box); f.disabled = ev.target.checked; if (id === "#asa-n") f.required = !ev.target.checked; } });
     $$("[data-send]", box).forEach((c) => c.addEventListener("change", () => { const f = $(`#a${c.dataset.send}e`, box); f.hidden = !c.checked; f.required = c.checked; if (c.checked) f.focus(); else f.value = ""; }));
     $("[data-signin]", box)?.addEventListener("click", () => authDialog("signin", { portal: "customer", onDone: async () => { header($("#header")); drawCheckout(await me(true), promo); } }));
     $("[data-back]", box).addEventListener("click", drawSelect);
@@ -1052,6 +1061,8 @@ async function eventPage(slug, opts = {}) {
         buyerPhone: v.buyerPhone, marketingOptIn: { email: !!v.mEmail, sms: !!v.mSms, ticketroom: !!v.mTr }, idempotencyKey: key, paymentMethod: v.paymentMethod || "card",
         attendees: guestSlots.map((t, i) => ({ ticketTypeId: t.id, fullName: String(v[`a${i}n`] || "").trim(), email: String(v[`a${i}e`] || "").trim() || undefined })).filter((a) => a.fullName || a.email),
         ...(u ? {} : { guest: { fullName: v.gName, email: v.gEmail, ...(v.buyerPhone ? { phone: v.buyerPhone } : {}) } }),
+        ...(e.ask_emergency ? { emergency: { name: v.emName || "", phone: v.emPhone || "", relation: v.emRel || "" } } : {}),
+        ...(e.ask_asa ? { asa: v.asaTemp ? { temporary: true } : { number: v.asaNumber || "", club: v.asaClub || "" } } : {}),
       };
       // On a big on-sale the server can be briefly too busy to answer. Try
       // again with the same key: the server books it once, however many tries.

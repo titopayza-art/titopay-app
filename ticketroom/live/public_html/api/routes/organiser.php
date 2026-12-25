@@ -1314,12 +1314,13 @@ route('POST', '/api/organiser/:orgId/events/:eventId/tracking-links', function (
 // marketing, and every event of the organiser. Read only; each download is audited.
 route('GET', '/api/organiser/:orgId/events/:eventId/reports/:kind', function ($a) {
     $u = require_auth();
-    ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ['owner', 'manager', 'marketing', 'finance', 'viewer']);
+    $acc = event_access($u, $a['orgId'], $a['eventId'], ['owner', 'manager', 'marketing', 'finance', 'viewer']);
+    $event = $acc['event'];
     $kind = preg_replace('/\.csv$/', '', (string) $a['kind']);
     if (!isset(REPORT_KINDS[$kind])) throw not_found('Report not found.');
     limit('reports', 60, 3600, $u['id']);
     @set_time_limit(120);
-    [$file, $csv] = org_event_report($event, $kind);
+    [$file, $csv] = org_event_report($event, $kind, ['emergency' => in_array($acc['role'] ?? '', ['owner', 'manager'], true)]);
     audit('report.downloaded', ['actor' => $u, 'entityType' => 'event', 'entityId' => $event['id'], 'organiserId' => $event['organiser_id'], 'details' => ['report' => $kind]]);
     return raw_out($csv, 'text/csv; charset=utf-8', 200, ['Content-Disposition' => "attachment; filename=\"$file\"", 'Cache-Control' => 'no-store']);
 });

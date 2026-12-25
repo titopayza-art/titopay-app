@@ -112,7 +112,7 @@ route('GET', '/api/public/events/:slug', function ($a) {
     // waiting for approval exactly as buyers will see it, without sales.
     $pv = qs('preview') ? verify_link(qs('preview')) : null;
     $states = "'published','cancelled','completed'" . ($pv ? ",'draft','pending_approval'" : '');
-    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.transfers_enabled, e.attendee_names_required, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, e.is_private, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo,
+    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.transfers_enabled, e.attendee_names_required, e.ask_emergency, e.ask_asa, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, e.is_private, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo,
                        e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.reveal_at
                 FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.slug = ? AND e.status IN ($states)", [$a['slug']]);
     if (!$ev || ($pv && ($pv['pv'] ?? '') !== $ev['id'] && $ev['status'] !== 'published')) throw not_found('Event not found.');

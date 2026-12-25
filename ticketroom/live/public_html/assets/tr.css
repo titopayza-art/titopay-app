@@ -2746,3 +2746,5 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .race-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .race-form label { display: grid; gap: 4px; font-size: .9rem; font-weight: 600; }
 .race-form input { width: 150px; }
+.entry-pair { display: grid; gap: 12px; }
+@media (min-width: 520px) { .entry-pair { grid-template-columns: 1fr 1fr; } }

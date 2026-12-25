@@ -298,6 +298,9 @@ CREATE TABLE events (
   is_private                INTEGER NOT NULL DEFAULT 0,
   -- Upgrade 83: race numbers (NULL = off; else the next number to give).
   race_next      INTEGER,
+  -- Upgrade 84: ask buyers for an emergency contact and an ASA licence number.
+  ask_emergency  INTEGER NOT NULL DEFAULT 0,
+  ask_asa        INTEGER NOT NULL DEFAULT 0,
   CHECK (ends_at > starts_at)
 );
 CREATE INDEX events_test_idx ON events (is_test, ends_at);
@@ -452,6 +455,8 @@ CREATE UNIQUE INDEX tracking_links_event_code_uq ON tracking_links (event_id, co
 
 CREATE TABLE orders (
   id                  TEXT PRIMARY KEY,
+  -- Upgrade 84: race entry details (emergency contact, ASA licence), encrypted; cleared 30 days after the event.
+  entry_details       TEXT,
   visit_at            TEXT,
   reference           TEXT NOT NULL UNIQUE,
   event_id            TEXT NOT NULL REFERENCES events(id),

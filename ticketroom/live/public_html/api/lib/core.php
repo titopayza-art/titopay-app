@@ -140,7 +140,7 @@ function tr_cache_prune(): void
 }
 
 // ============================================================== database
-const BOOL_COLS = ['is_free', 'featured', 'transfers_enabled', 'attendee_names_required', 'resale_enabled', 'cashless_enabled', 'can_scan', 'can_manage_tags', 'active', 'granted',
+const BOOL_COLS = ['ask_emergency', 'ask_asa', 'is_free', 'featured', 'transfers_enabled', 'attendee_names_required', 'resale_enabled', 'cashless_enabled', 'can_scan', 'can_manage_tags', 'active', 'granted',
     'has_pin', 'helpful', 'overdue', 'mine', 'resolved', 'signature_valid', 'email_verified'];
 const JSON_COLS = ['details', 'keywords', 'audience'];
 

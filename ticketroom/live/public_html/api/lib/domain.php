@@ -37,6 +37,43 @@ function organiser_access(array $u, string $orgId, array $roles = ['owner', 'man
     if (!in_array($org['member_role'], $roles, true)) throw forbidden('Your role in this organisation does not allow that.');
     return ['organiser' => $org, 'role' => $org['member_role']];
 }
+// Race entries (Race day tab): the organiser can ask each booking for an
+// emergency contact (next of kin) and an ASA licence number, or a temporary
+// licence. Kept encrypted, shown only to the organiser, never asked at the
+// door, and cleared 30 days after the event (entry_details_prune).
+function order_entry_details(array $event, array $in): ?string
+{
+    $d = [];
+    if (!empty($event['ask_emergency'])) {
+        $e = is_array($in['emergency'] ?? null) ? $in['emergency'] : [];
+        $name = trim((string) ($e['name'] ?? ''));
+        $phone = preg_replace('/[^\d+]/', '', (string) ($e['phone'] ?? ''));
+        $rel = trim((string) ($e['relation'] ?? ''));
+        if (mb_strlen($name) < 2 || mb_strlen($name) > 120) throw bad('Add the name of your emergency contact.', ['emergencyName' => 'Who should be called in an emergency?']);
+        if (!preg_match('/^\+?\d{9,15}$/', $phone)) throw bad('Add a phone number for your emergency contact.', ['emergencyPhone' => 'A number that can be called, like 082 123 4567.']);
+        if ($rel === '' || mb_strlen($rel) > 40) throw bad('Say how your emergency contact is related to you.', ['emergencyRelation' => 'For example: mother, partner or friend.']);
+        $d['emergency'] = ['name' => $name, 'phone' => $phone, 'relation' => $rel];
+    }
+    if (!empty($event['ask_asa'])) {
+        $a = is_array($in['asa'] ?? null) ? $in['asa'] : [];
+        if (!empty($a['temporary'])) $d['asa'] = ['temporary' => true];
+        else {
+            $no = strtoupper(trim((string) preg_replace('/\s+/', ' ', (string) ($a['number'] ?? ''))));
+            if (!preg_match('#^[A-Z0-9][A-Z0-9 /-]{1,19}$#', $no)) throw bad('Add your ASA licence number, or choose a temporary licence.', ['asaNumber' => 'As printed on your licence.']);
+            $d['asa'] = ['number' => $no, 'club' => mb_substr(trim((string) ($a['club'] ?? '')), 0, 80)];
+        }
+    }
+    return $d ? encrypt_str(json_encode($d)) : null;
+}
+function order_entry_read(?string $sealed): array
+{
+    if (!$sealed) return [];
+    try { return json_decode(decrypt_str($sealed), true) ?: []; } catch (Throwable) { return []; }
+}
+function entry_details_prune(): int
+{
+    return affected('UPDATE orders SET entry_details = NULL WHERE entry_details IS NOT NULL AND event_id IN (SELECT id FROM events WHERE ends_at < ?)', [iso_in(-30 * 86400)]);
+}
 function event_access(array $u, string $orgId, string $eventId, ?array $roles = null): array
 {
     $a = $roles ? organiser_access($u, $orgId, $roles) : organiser_access($u, $orgId);
@@ -475,6 +512,7 @@ function create_order(array $user, array $in): array
         $organiserCommission = bps_of($qt['subtotal'] - $qt['discount'], $commissionRate)
             + (($qt['subtotal'] - $qt['discount']) > 0 ? (int) ($feeSettings['organiserCommissionFixedCents'] ?? 500) * $paidTicketCount : 0);
         $attendees = order_attendees($event, $qt['lines'], $in['attendees'] ?? [], (string) ($user['email'] ?? ''));
+        $entry = empty($in['door']) ? order_entry_details($event, $in) : null;
         $retailPartnerId = !empty($in['retailPartnerId']) ? (string) $in['retailPartnerId'] : null;
         if ($retailPartnerId !== null && empty(settings_all()['retail']['enabled'])) {
             $retailSettings = settings_all()['retail'];
@@ -494,6 +532,7 @@ function create_order(array $user, array $in): array
             'expires_at' => iso_in(HOLD_MINUTES * 60), 'created_at' => $now, 'updated_at' => $now,
             'link_shows_tickets' => order_link_shows_tickets($user),
             'attendees' => $attendees ? json_encode($attendees) : null,
+            'entry_details' => $entry,
             'visit_at' => $session['slot'] ?? null,
             'addons_cents' => $qt['addons'], 'whatsapp_opt_in' => !empty($in['whatsapp']) && ($in['buyerPhone'] ?? $user['phone'] ?? null) && whatsapp_ready() ? 1 : 0,
         ]);

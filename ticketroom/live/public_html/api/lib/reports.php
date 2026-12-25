@@ -36,7 +36,7 @@ const REPORT_KINDS = [
 ];
 
 // One event report as [filename, csv].
-function org_event_report(array $event, string $kind): array
+function org_event_report(array $event, string $kind, array $opt = []): array
 {
     $id = $event['id'];
     $name = fn($k) => "{$event['slug']}-$k-" . gmdate('Y-m-d') . '.csv';
@@ -89,14 +89,25 @@ function org_event_report(array $event, string $kind): array
             return [$name('check-ins'), rep_csv(['Ticket code', 'Ticket type', 'Holder', 'Seat', 'Check-in', 'Checked in at', 'Order'], $gen)];
         case 'participants':
             // Run clubs, races and sport: one line per entry, for results and timing.
-            $st = q("SELECT t.race_no, t.holder_name, o.buyer_name, o.buyer_email, o.buyer_phone, tt.name AS type, t.visit_at, t.status, t.admitted_at, t.medal_at, o.reference
+            // Entry details: ASA licences for every report reader; emergency contacts for owners and managers only.
+            $asa = !empty($event['ask_asa']); $sos = !empty($event['ask_emergency']) && !empty($opt['emergency']);
+            $st = q("SELECT t.race_no, t.holder_name, o.buyer_name, o.buyer_email, o.buyer_phone, tt.name AS type, t.visit_at, t.status, t.admitted_at, t.medal_at, o.reference, o.entry_details
                        FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id
                       WHERE t.event_id = ? AND t.test = 0 AND t.status IN ('valid','used') ORDER BY t.race_no IS NULL, t.race_no, t.holder_name", [$id]);
-            $gen = (function () use ($st) {
-                while ($t = $st->fetch(PDO::FETCH_ASSOC)) yield [$t['race_no'] ?? '', $t['holder_name'], $t['buyer_name'], $t['buyer_email'], $t['buyer_phone'], $t['type'], $t['visit_at'] ? substr($t['visit_at'], 0, 10) : '',
-                    $t['status'] === 'used' ? 'Yes' : 'No', rep_time($t['admitted_at']), $t['medal_at'] ? 'Yes' : 'No', rep_time($t['medal_at']), $t['reference']];
+            $gen = (function () use ($st, $asa, $sos) {
+                while ($t = $st->fetch(PDO::FETCH_ASSOC)) {
+                    $d = ($asa || $sos) ? order_entry_read($t['entry_details']) : [];
+                    $row = [$t['race_no'] ?? '', $t['holder_name'], $t['buyer_name'], $t['buyer_email'], $t['buyer_phone'], $t['type'], $t['visit_at'] ? substr($t['visit_at'], 0, 10) : '',
+                        $t['status'] === 'used' ? 'Yes' : 'No', rep_time($t['admitted_at']), $t['medal_at'] ? 'Yes' : 'No', rep_time($t['medal_at']), $t['reference']];
+                    if ($asa) array_push($row, !empty($d['asa']['temporary']) ? 'Temporary licence' : ($d['asa']['number'] ?? ''), $d['asa']['club'] ?? '');
+                    if ($sos) array_push($row, $d['emergency']['name'] ?? '', $d['emergency']['phone'] ?? '', $d['emergency']['relation'] ?? '');
+                    yield $row;
+                }
             })();
-            return [$name('participants'), rep_csv(['Race number', 'Participant', 'Booked by', 'Email', 'Phone', 'Ticket type', 'Session date', 'Checked in', 'Checked in at', 'Medal', 'Medal given at', 'Order'], $gen)];
+            $head = ['Race number', 'Participant', 'Booked by', 'Email', 'Phone', 'Ticket type', 'Session date', 'Checked in', 'Checked in at', 'Medal', 'Medal given at', 'Order'];
+            if ($asa) array_push($head, 'ASA licence', 'Club');
+            if ($sos) array_push($head, 'Emergency contact', 'Emergency phone', 'Relationship');
+            return [$name('participants'), rep_csv($head, $gen)];
         case 'marketing':
             $rows = [];
             foreach (rows("SELECT l.label, l.code, l.clicks, (SELECT COUNT(*) FROM orders o WHERE o.tracking_link_id = l.id AND o.status IN " . REPORT_PAID . " AND o.test = 0) AS orders,

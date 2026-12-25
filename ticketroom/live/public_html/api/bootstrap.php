@@ -252,7 +252,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 83;
+const SCHEMA_VERSION = 84;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -695,6 +695,15 @@ const UPGRADES = [
     // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
     // indexed (it holds a 24-character time; nothing is cut).
     // MOVE by TicketRoom: run club alerts (routes/move.php).
+    84 => [
+        'ALTER TABLE events ADD COLUMN ask_emergency INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE events ADD COLUMN ask_asa INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE orders ADD COLUMN entry_details TEXT',
+        'mysql' => [
+            'ALTER TABLE events ADD COLUMN ask_emergency BIGINT NOT NULL DEFAULT 0, ADD COLUMN ask_asa BIGINT NOT NULL DEFAULT 0',
+            'ALTER TABLE orders ADD COLUMN entry_details MEDIUMTEXT NULL',
+        ],
+    ],
     83 => [
         'ALTER TABLE events ADD COLUMN race_next INTEGER',
         'ALTER TABLE tickets ADD COLUMN race_no INTEGER',
@@ -1164,6 +1173,7 @@ function jobs(): array
         ['retention', 21600, function () {
             q('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?', [iso_in(-30 * 86400), iso_in(-30 * 86400)]);
             q('DELETE FROM password_resets WHERE created_at < ?', [iso_in(-7 * 86400)]);
+            entry_details_prune();
             q('DELETE FROM rate_limits WHERE reset_at < ?', [time() - 3600]);
             // Chat questions and answers are kept as long as AI Chatbot says (90 days unless changed).
             q('DELETE FROM chat_messages WHERE created_at < ?', [iso_in(-max(7, (int) (setting('ai')['retentionDays'] ?? 90)) * 86400)]);

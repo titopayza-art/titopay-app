@@ -55,7 +55,10 @@ function race_state(string $eventId): array
     $next = val('SELECT race_next FROM events WHERE id = ?', [$eventId]);
     $c = row("SELECT COUNT(*) AS entries, COALESCE(SUM(CASE WHEN race_no IS NOT NULL THEN 1 ELSE 0 END), 0) AS numbered, COALESCE(SUM(CASE WHEN medal_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS medals
                 FROM tickets WHERE event_id = ? AND test = 0 AND status IN ('valid','used')", [$eventId]);
-    return ['on' => $next !== null, 'next' => $next !== null ? (int) $next : null, 'entries' => (int) $c['entries'], 'numbered' => (int) $c['numbered'], 'medals' => (int) $c['medals']];
+    $ask = row('SELECT ask_emergency, ask_asa FROM events WHERE id = ?', [$eventId]);
+    $given = (int) val('SELECT COUNT(*) FROM orders WHERE event_id = ? AND entry_details IS NOT NULL', [$eventId]);
+    return ['on' => $next !== null, 'next' => $next !== null ? (int) $next : null, 'entries' => (int) $c['entries'], 'numbered' => (int) $c['numbered'], 'medals' => (int) $c['medals'],
+        'askEmergency' => (bool) $ask['ask_emergency'], 'askAsa' => (bool) $ask['ask_asa'], 'detailsGiven' => $given];
 }
 route('GET', '/api/organiser/:orgId/events/:eventId/race-numbers', function ($a) {
     $u = require_auth();
@@ -79,6 +82,17 @@ route('PUT', '/api/organiser/:orgId/events/:eventId/race-numbers', function ($a)
         q('UPDATE events SET race_next = ?, updated_at = ? WHERE id = ?', [$next, now_iso(), $id]);
     });
     audit('event.race_numbers', ['actor' => $u, 'entityType' => 'event', 'entityId' => $event['id'], 'organiserId' => $event['organiser_id'], 'details' => ['on' => (bool) $b['on'], 'start' => $b['start'] ?? null]]);
+    return race_state($event['id']);
+});
+// Entry details asked at checkout: an emergency contact and an ASA licence
+// number (lib/domain.php order_entry_details). Bookings made before a switch
+// was turned on are not asked again.
+route('PUT', '/api/organiser/:orgId/events/:eventId/race-entry', function ($a) {
+    $u = require_auth();
+    ['event' => $event] = event_access($u, $a['orgId'], $a['eventId'], ['owner', 'manager']);
+    $b = check(body(), ['askEmergency' => R::bool(), 'askAsa' => R::bool()]);
+    q('UPDATE events SET ask_emergency = ?, ask_asa = ?, updated_at = ? WHERE id = ?', [$b['askEmergency'] ? 1 : 0, $b['askAsa'] ? 1 : 0, now_iso(), $event['id']]);
+    audit('event.race_entry', ['actor' => $u, 'entityType' => 'event', 'entityId' => $event['id'], 'organiserId' => $event['organiser_id'], 'details' => ['askEmergency' => (bool) $b['askEmergency'], 'askAsa' => (bool) $b['askAsa']]]);
     return race_state($event['id']);
 });
 // The finish line: scanning a ticket in the scanner's Medals mode gives one

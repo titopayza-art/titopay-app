@@ -1032,17 +1032,29 @@ async function raceDayTab(el, d) {
       ${manage ? html`<form class="race-form" data-race><label>${r.on ? "Next number" : "First number"}<input type="number" name="start" min="1" max="999999" inputmode="numeric" value="${r.next || 1}"></label>
         <button class="btn btn-dark btn-sm">${r.on ? "Save" : "Turn on race numbers"}</button>${r.on ? html`<button type="button" class="btn btn-ghost btn-sm" data-race-off>Turn off</button>` : ""}</form>` : ""}
     </section>
+    <section class="card"><div class="card-title"><h3>Entry details at checkout</h3></div>
+      <p class="small muted">Ask each booking for details you need on race day. They are kept encrypted, shown only to you in the participant list, and deleted 30 days after the event.</p>
+      <form class="stack race-ask" data-race-ask>
+        <label class="check"><input type="checkbox" name="askEmergency" ${raw(r.askEmergency ? "checked" : "")} ${raw(manage ? "" : "disabled")}><span>Emergency contact (next of kin): <span class="muted">name, phone and relationship. Only owners and managers see these.</span></span></label>
+        <label class="check"><input type="checkbox" name="askAsa" ${raw(r.askAsa ? "checked" : "")} ${raw(manage ? "" : "disabled")}><span>ASA licence number: <span class="muted">runners without one choose a temporary licence. Sell the temporary licence fee as an extra.</span></span></label>
+        ${manage ? html`<div><button class="btn btn-dark btn-sm">Save</button></div>` : ""}</form>
+      ${r.askEmergency || r.askAsa ? html`<p class="small mt mb-0"><strong>${r.detailsGiven}</strong> ${r.detailsGiven === 1 ? "booking has" : "bookings have"} given entry details.</p>` : ""}</section>
     <section class="card"><div class="card-title"><h3>Medals at the finish</h3></div>
       <p class="small muted">Open the scanner on any phone, choose Medals and scan each finisher's ticket. Each entry gets one medal, so nobody collects twice.</p>
       <p><strong>${r.medals}</strong> of <strong>${r.entries}</strong> ${r.entries === 1 ? "entry has" : "entries have"} a medal.</p>
       <a class="btn btn-ghost btn-sm" href="/scan">Open the scanner</a></section>
     <section class="card"><div class="card-title"><h3>Participant list</h3></div>
-      <p class="small muted">Race numbers, names, email and phone, ticket type, check-in and medal times, as a spreadsheet for results and timing.</p>
+      <p class="small muted">Race numbers, names, email and phone, ticket type, check-in and medal times, ASA licences and emergency contacts when you ask for them, as a spreadsheet for results, timing and medics.</p>
       <a class="btn btn-ghost btn-sm" href="${base()}/events/${d.event.id}/reports/participants.csv" download>Download participants</a></section>
   </div>`);
   const save = async (body, msg) => { try { await put(`${base()}/events/${d.event.id}/race-numbers`, body); toast(msg, "good"); raceDayTab(el, d); } catch (err) { toast(err.message, "bad"); } };
   el.querySelector("[data-race]")?.addEventListener("submit", (ev) => { ev.preventDefault(); save({ on: true, start: Number(ev.target.start.value) || 1 }, "Race numbers are on."); });
   el.querySelector("[data-race-off]")?.addEventListener("click", () => save({ on: false }, "Race numbers are off. Numbers already given are kept."));
+  el.querySelector("[data-race-ask]")?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try { await put(`${base()}/events/${d.event.id}/race-entry`, { askEmergency: f.askEmergency.checked, askAsa: f.askAsa.checked }); toast("Entry details saved. New bookings are asked for them.", "good"); raceDayTab(el, d); } catch (err) { toast(err.message, "bad"); }
+  });
 }
 async function reportsTab(el, d) {
   const { organiser: o } = await get(`${base()}`);
