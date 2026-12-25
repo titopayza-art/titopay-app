@@ -27,6 +27,8 @@ const OUT = bezier(0.2, 0.8, 0.2, 1), DRAW = bezier(0.3, 0.7, 0.2, 1), DOORS = b
 const at = (t, start, dur, e = OUT) => e((t - start) / dur);
 const mix = (a, b, p) => a + (b - a) * p;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+// Run clubs and sport events are listed on MOVE by TicketRoom.
+const isMove = (d) => !!d && (d.kind === "run_club" || d.category === "sport");
 
 export function storyKit({ loadFonts, font, track, fit, whole }) {
   // ------------------------------------------------------------ shapes
@@ -89,7 +91,7 @@ export function storyKit({ loadFonts, font, track, fit, whole }) {
   }
   let SC = 1;
   const WORD = "TICKETROOM";
-  function doorScene(g, t) {
+  function doorScene(g, t, move = false) {
     glowFill(g, W / 2, H * 0.4, W * 0.95, H * 0.6, [[0, "#13306A"], [0.45, NAVY], [1, "#050E24"]], 0, 0, W, H);
     const glow = at(t, 1.2, 1.2, EASE_OUT);
     if (glow > 0) {
@@ -151,6 +153,13 @@ export function storyKit({ loadFonts, font, track, fit, whole }) {
         if (p > 0) { g.globalAlpha = p * (1 - down); g.fillStyle = i < 6 ? "#FFFFFF" : AMBER; g.fillText(c, x, WORD_Y + (1 - p) * 31.5 + down * 35); }
         x += ws[i] + gap;
       });
+      // Run clubs and sport events: MOVE rises in big type under the name.
+      const mv = move ? at(t, 2.5, 0.65, POP) : 0;
+      if (mv > 0) {
+        g.textAlign = "center"; g.font = font(900, 168); track(g, -0.02 * 168);
+        g.globalAlpha = clamp01(mv) * (1 - down); g.fillStyle = AMBER; g.fillText("MOVE", W / 2, WORD_Y + 196 + (1 - mv) * 40 + down * 35);
+        track(g, 0); g.textAlign = "left";
+      }
       g.globalAlpha = 1;
     }
   }
@@ -294,13 +303,16 @@ export function storyKit({ loadFonts, font, track, fit, whole }) {
     const bp = at(t, 5.9, 0.8, EASE_OUT);
     if (bp > 0) {
       alpha(bp);
-      const s = 32, A = "Tickets available on ", B = "TicketRoom.co.za";
+      // MOVE events (run clubs and sport) say where they are listed.
+      const move = isMove(d), s = 32, M = move ? "MOVE " : "", A = move ? "by TicketRoom  \u00b7  " : "Tickets available on ", B = move ? "TicketRoom.co.za/move" : "TicketRoom.co.za";
+      g.font = font(900, s); const wm = M ? g.measureText(M).width : 0;
       g.font = font(500, s); const wa = g.measureText(A).width; g.font = font(800, s); const wb = g.measureText(B).width;
-      const iw = s * 1.6, total = iw + s * 0.5 + wa + wb, x0 = (W - total) / 2, base = y + s * 0.9;
+      const iw = s * 1.6, total = iw + s * 0.5 + wm + wa + wb, x0 = (W - total) / 2, base = y + s * 0.9;
       g.save(); g.translate(x0 + iw / 2, base - s * 0.36); mark(g, iw); g.restore();
       g.textAlign = "left";
-      g.font = font(500, s); g.fillStyle = "#4F5869"; g.fillText(A, x0 + iw + s * 0.5, base);
-      g.font = font(800, s); g.fillStyle = NAVY; g.fillText(B, x0 + iw + s * 0.5 + wa, base);
+      if (M) { g.font = font(900, s); g.fillStyle = RUST; g.fillText(M, x0 + iw + s * 0.5, base); }
+      g.font = font(500, s); g.fillStyle = "#4F5869"; g.fillText(A, x0 + iw + s * 0.5 + wm, base);
+      g.font = font(800, s); g.fillStyle = NAVY; g.fillText(B, x0 + iw + s * 0.5 + wm + wa, base);
     }
     g.restore();
   }
@@ -314,7 +326,7 @@ export function storyKit({ loadFonts, font, track, fit, whole }) {
       SC = scale;
       g.setTransform(scale, 0, 0, scale, 0, 0);
       g.globalAlpha = 1; g.textBaseline = "alphabetic"; g.textAlign = "left"; g.shadowColor = "transparent";
-      if (t < 4.5) doorScene(g, t);
+      if (t < 4.5) doorScene(g, t, isMove(d));
       inside(g, t, d, L);
       g.setTransform(1, 0, 0, 1, 0, 0);
     };
