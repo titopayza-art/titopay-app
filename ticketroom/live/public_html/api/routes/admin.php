@@ -249,6 +249,7 @@ route('GET', '/api/admin/dashboard', function () {
         'webhook_problems' => (int) val("SELECT count(*) FROM webhook_events WHERE status IN ('failed','rejected') AND received_at > ?", [iso_in(-7 * 86400)]),
         'recon_exceptions' => (int) val('SELECT count(*) FROM recon_items WHERE resolved = 0'),
         'support_open' => (int) val("SELECT count(*) FROM support_cases WHERE status IN ('open','in_progress')"),
+        'feedback_new' => (int) val("SELECT count(*) FROM feedback WHERE status = 'new'"),
         'poster_changes' => (int) val("SELECT count(*) FROM event_poster_changes WHERE status = 'new'"),
         'organiser_changes' => (int) val("SELECT count(*) FROM organiser_change_requests WHERE status = 'pending'"),
         'unfulfilled' => (int) val("SELECT count(*) FROM orders WHERE status = 'paid_unfulfilled'"),

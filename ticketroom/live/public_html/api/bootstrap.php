@@ -56,7 +56,7 @@ require TR_APP . '/lib/calendar.php';
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'move', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'feedback', 'finance', 'google', 'maps', 'move', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -252,7 +252,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 85;
+const SCHEMA_VERSION = 86;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -695,6 +695,15 @@ const UPGRADES = [
     // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
     // indexed (it holds a 24-character time; nothing is cut).
     // MOVE by TicketRoom: run club alerts (routes/move.php).
+    // Feedback and problem reports from the footer link (routes/feedback.php).
+    86 => [
+        "CREATE TABLE IF NOT EXISTS feedback ( id TEXT PRIMARY KEY, reference TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('problem','idea','other')), message TEXT NOT NULL, email TEXT, user_id TEXT REFERENCES users(id), page TEXT, device TEXT, screenshot TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','done')), created_at TEXT NOT NULL, done_at TEXT, done_by TEXT )",
+        'CREATE INDEX IF NOT EXISTS feedback_status_idx ON feedback (status, created_at)',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS feedback (id VARCHAR(36) NOT NULL PRIMARY KEY, reference VARCHAR(20) NOT NULL, kind VARCHAR(10) NOT NULL, message MEDIUMTEXT NOT NULL, email VARCHAR(254) NULL, user_id VARCHAR(36) NULL, page VARCHAR(320) NULL, device VARCHAR(220) NULL, screenshot VARCHAR(40) NULL, status VARCHAR(10) NOT NULL DEFAULT \'new\', created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40) NULL, done_by VARCHAR(36) NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
+            'CREATE INDEX feedback_status_idx ON feedback (status, created_at)',
+        ],
+    ],
     // Table and combo packages, and an event video (columns only, no data changes).
     85 => [
         'ALTER TABLE ticket_types ADD COLUMN includes TEXT',

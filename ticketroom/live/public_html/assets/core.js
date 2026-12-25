@@ -889,7 +889,7 @@ export function footer(el) {
           <a class="footer-social" href="${FACEBOOK_SOCIAL}" target="_blank" rel="noopener" aria-label="Facebook: @ticketroom.za" title="Facebook">${svgIcon("facebook", 20)}</a>
         </nav>
       </div>
-      <details class="footer-links footer-sec" open><summary><h4>Customers</h4></summary><ul><li><a href="/">Find events</a></li><li><a href="/retail#nearby">Shop at a retailer near you</a></li><li><a href="/account">Customer portal</a></li><li><a href="/account#/transfers">Transfer a ticket</a></li><li><a href="/help">Help centre</a></li><li><a href="/safety">Event Safety</a></li></ul></details>
+      <details class="footer-links footer-sec" open><summary><h4>Customers</h4></summary><ul><li><a href="/">Find events</a></li><li><a href="/retail#nearby">Shop at a retailer near you</a></li><li><a href="/account">Customer portal</a></li><li><a href="/account#/transfers">Transfer a ticket</a></li><li><a href="/help">Help centre</a></li><li><a href="/help#feedback" data-feedback>Feedback or report a problem</a></li><li><a href="/safety">Event Safety</a></li></ul></details>
       <details class="footer-links footer-sec" open><summary><h4>Organisers & vendors</h4></summary><ul><li><a href="/sell">Sell tickets</a></li><li><a href="/advertise">Advertise your business</a></li><li><a href="/organisers">Organiser portal</a></li><li data-feature="pos"><a href="/pos">Vendor POS</a></li></ul></details>
       <details class="footer-company footer-sec" open><summary><h4>Company</h4></summary><ul><li><a href="/about">About TicketRoom</a></li><li><a href="/partners">Retail &amp; Partners</a></li><li><a href="/careers">Careers</a></li></ul></details>
     </div><div class="footer-legal-row"><span class="footer-legal-title">Legal</span><ul class="footer-legal-links"><li><a href="/legal/terms-of-use">Terms of Use</a></li><li><a href="/legal/terms">Terms and Conditions</a></li><li><a href="/legal/privacy">Privacy Policy</a></li><li><a href="/legal/cookies">Cookie Policy</a></li><li><a href="/legal/paia">PAIA manual</a></li><li><a href="/unsubscribe">Unsubscribe</a></li><li><button type="button" class="btn-link footer-link" data-cookie-settings>Cookie settings</button></li></ul></div>
@@ -900,10 +900,66 @@ export function footer(el) {
   const fold = () => $$(".footer-sec", el).forEach((d) => { d.open = wide.matches; });
   fold(); wide.addEventListener?.("change", fold);
   $("[data-cookie-settings]", el).addEventListener("click", () => cookiePreferences());
+  $("[data-feedback]", el)?.addEventListener("click", (ev) => { ev.preventDefault(); feedbackDialog(); });
   $("[data-country]", el).addEventListener("click", () => countryDialog());
   $("[data-legal-actions]", el).append(themeButton("country-btn footer-link theme-btn"));
   cookieBanner();
   siteExtras().catch(() => {});
+}
+
+// ---------- feedback and problem reports ----------
+// What it is about, what happened, an optional screenshot (made smaller on the device
+// first) and, when signed out, an email for a reply. The page and device type are added.
+async function shrinkImage(file, max = 1600) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+    return b && (k < 1 || b.size < file.size) ? b : file;
+  } catch { return file; }
+}
+export async function feedbackDialog() {
+  const u = await me().catch(() => null);
+  const dlg = dialog("Feedback or a problem", html`<form class="stack fb-form" novalidate>
+    <fieldset class="fb-kinds"><legend class="label">What is it about?</legend>
+      ${[["problem", "A problem"], ["idea", "An idea"], ["other", "Something else"]].map(([v, l], i) => html`<label class="fb-kind"><input type="radio" name="kind" value="${v}" ${raw(i === 0 ? "checked" : "")}><span>${l}</span></label>`)}</fieldset>
+    <div class="field"><label for="fb-msg">Tell us more</label><textarea id="fb-msg" name="message" rows="5" minlength="5" maxlength="3000" required placeholder="What happened, and what did you expect to happen?"></textarea></div>
+    <div class="field"><span class="label">Screenshot <span class="muted">(optional)</span></span><div class="fb-shot" data-fb-shot></div>
+      <input type="file" accept="image/png,image/jpeg,image/webp" data-fb-file hidden><span class="hint">Take one with your phone or computer, then add it here.</span></div>
+    ${u ? "" : html`<div class="field"><label for="fb-email">Email <span class="muted">(optional, for a reply)</span></label><input id="fb-email" name="email" type="email" maxlength="254" autocomplete="email"></div>`}
+    ${humanFields()}
+    <p class="small muted mb-0">We add the page you were on and your device type, to help us fix it.</p>
+    <button class="btn btn-primary">Send</button></form>`);
+  const form = $("form", dlg), box = $("[data-fb-shot]", dlg), file = $("[data-fb-file]", dlg);
+  let shot = null, url = "";
+  const drawShot = () => {
+    if (url) URL.revokeObjectURL(url);
+    url = shot ? URL.createObjectURL(shot) : "";
+    render(box, shot ? html`<img class="fb-thumb" src="${url}" alt="Your screenshot"><button type="button" class="btn-link" data-fb-clear>Remove</button>`
+      : html`<button type="button" class="btn btn-ghost btn-sm" data-fb-pick>${svgIcon("image", 18)}<span>Add a screenshot</span></button>`);
+    $("[data-fb-pick]", box)?.addEventListener("click", () => file.click());
+    $("[data-fb-clear]", box)?.addEventListener("click", () => { shot = null; file.value = ""; drawShot(); });
+  };
+  drawShot();
+  file.addEventListener("change", async () => {
+    const f = file.files[0];
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { toast("Add a PNG, JPEG or WebP picture.", "bad"); file.value = ""; return; }
+    const small = await shrinkImage(f);
+    if (small.size > 2097152) { toast("That picture is too big. Try a smaller one.", "bad"); file.value = ""; return; }
+    shot = small; drawShot();
+  });
+  mountHuman(form);
+  onSubmit(form, async (v) => {
+    const screenshotId = shot ? (await api("POST", "/api/site/feedback/uploads", undefined, { raw: shot, headers: { "content-type": shot.type || "image/jpeg" } })).screenshotId : undefined;
+    const r = await post("/api/site/feedback", { kind: v.kind || "problem", message: v.message, ...(v.email ? { email: v.email } : {}), page: location.pathname + location.hash,
+      device: `${navigator.userAgent.slice(0, 400)} | ${innerWidth}x${innerHeight}`, ...(screenshotId ? { screenshotId } : {}), ...humanValues(v) });
+    if (url) URL.revokeObjectURL(url);
+    render(form, html`<div class="callout good" role="status"><strong>Thank you, we've got it.</strong> Your reference is <span class="mono">${r.reference}</span>. ${v.email || u ? "If we need more detail, we'll email you." : ""}</div>`);
+  });
 }
 
 // ---------- appearance ----------

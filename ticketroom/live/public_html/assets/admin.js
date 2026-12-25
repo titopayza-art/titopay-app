@@ -446,7 +446,7 @@ function nav(counts = {}) {
     <a href="#/">Overview</a><a href="#/calendar">Calendar</a><a href="#/autopilot">Autopilot</a><a href="#/copilot">AI Copilot</a><a href="#/proposals" data-role-need="admin support">Proposals</a>
     <div class="sect">Needs a decision</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/organiser-changes" data-role-need="admin support">Organiser detail changes${c(counts.orgChanges)}</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a>
     <div class="sect">Events & sales</div><a href="#/events">All events${c(counts.events)}</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a><a href="#/test-event" data-role-need="admin">Test event</a>
-    <div class="sect">Customers & support</div><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a>
+    <div class="sect">Customers & support</div><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/feedback">Feedback${c(counts.feedback)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a>
     <div class="sect">At the event</div><a href="#/tags" data-feature="tags">Tags</a><a href="#/terminals" data-feature="pos">Terminals</a><a href="#/wallets" data-feature="cashDesk">Wristbands & wallets</a>
     <div class="sect" data-feature="finance" data-role-need="admin finance">Finance</div><a href="#/refunds" data-feature="finance" data-role-need="admin finance">Refunds${c(counts.refunds)}</a><a href="#/payouts" data-feature="finance" data-role-need="admin finance">Payouts${c(counts.payouts)}</a><a href="#/payments" data-feature="finance" data-role-need="admin finance">Payments & webhooks</a><a href="#/reconciliation" data-feature="finance" data-role-need="admin finance">Reconciliation${c(counts.recon)}</a><a href="#/ledger" data-feature="finance" data-role-need="admin finance">Ledger</a>
     <div class="sect">Marketing</div><a href="#/social">Social posts</a><a href="#/wrapped" data-role-need="admin support">Year in review</a><a href="#/posters">Advertising posters</a><a href="#/subscribers" data-role-need="admin support">Subscribers</a><a href="#/qr">QR codes</a><a href="#/visitors">Website visitors</a>
@@ -608,7 +608,7 @@ function wireTips(root) {
 }
 async function overview(params, days = Number(sessionStorage.getItem("adm_ovdays")) || 30) {
   const [d, o] = await Promise.all([get("/api/admin/dashboard"), get(`/api/admin/overview?days=${days}`)]);
-  nav({ orgs: d.organisers.pending, orgChanges: d.ops.organiser_changes, verif: d.ops.verification_pending, events: d.events.pending + d.events.cancel_requests, eventChanges: d.events.change_requests, refunds: d.ops.refunds_pending, payouts: d.ops.payouts_open, recon: d.ops.recon_exceptions, support: d.ops.support_open, promotions: d.ops.promotions_social });
+  nav({ orgs: d.organisers.pending, orgChanges: d.ops.organiser_changes, verif: d.ops.verification_pending, events: d.events.pending + d.events.cancel_requests, eventChanges: d.events.change_requests, refunds: d.ops.refunds_pending, payouts: d.ops.payouts_open, recon: d.ops.recon_exceptions, support: d.ops.support_open, feedback: d.ops.feedback_new, promotions: d.ops.promotions_social });
   // text is [one, many]: "1 refund awaiting…", "3 refunds awaiting…".
   const alert = (n, text, href, kind = "warn") => n ? html`<a class="attn ${kind}" href="${href}"><span class="n">${n}</span><span class="t">${n === 1 ? text[0] : text[1]}</span><span class="go" aria-hidden="true">›</span></a>` : "";
   // Which build is running, so an upload can be checked at a glance.
@@ -1283,6 +1283,24 @@ async function terminals() {
 // Support: every question is a conversation. Customer care replies (by
 // email), or passes it to the organiser it belongs to, who replies from their
 // portal. "With organiser" shows who has it.
+// Feedback and problem reports sent from the footer link, newest first, with any screenshot.
+async function feedbackPage() {
+  const { feedback } = await get("/api/admin/feedback");
+  const fresh = feedback.filter((f) => f.status === "new");
+  render(main, html`${head("Feedback", `${plural(fresh.length, "new report", "new reports")} · problems and ideas sent from the Feedback link on every page`)}
+    ${tbl(["When", "Kind", "Message", "From", "Page", ""], feedback.map((f) => html`<tr class="${f.status === "done" ? "fb-done" : ""}"><td class="small">${fmtDateTime(f.created_at)}<div class="tiny muted mono">${f.reference}</div></td>
+      <td>${f.kind === "problem" ? html`<span class="badge bad">Problem</span>` : f.kind === "idea" ? html`<span class="badge good">Idea</span>` : html`<span class="badge">Other</span>`}</td>
+      <td><div class="fb-msg">${f.message}</div>${Number(f.has_screenshot) ? html`<button class="btn btn-ghost btn-sm mt" data-shot="${f.id}">View screenshot</button>` : ""}</td>
+      <td class="small">${f.user_name ? html`<strong>${f.user_name}</strong><br>` : ""}${f.email ? html`<a href="mailto:${f.email}?subject=${encodeURIComponent(`Your TicketRoom feedback ${f.reference}`)}">${f.email}</a>` : html`<span class="muted">No email</span>`}</td>
+      <td class="small"><span class="mono">${f.page || "–"}</span><div class="tiny muted fb-device">${f.device || ""}</div></td>
+      <td>${f.status === "new" ? html`<button class="btn btn-ghost btn-sm" data-fb-status="done" data-id="${f.id}">Mark done</button>` : html`<span class="badge plain">Done</span><div><button class="btn-link small" data-fb-status="new" data-id="${f.id}">Reopen</button></div>`}</td></tr>`), "No feedback yet.")}`);
+  $$("[data-shot]").forEach((b) => b.addEventListener("click", async () => {
+    const r = await get(`/api/admin/feedback/${b.dataset.shot}/screenshot`);
+    dialog("Screenshot", html`<img class="fb-full" src="${r.dataUrl}" alt="Screenshot sent with the report">`, { wide: true });
+  }));
+  $$("[data-fb-status]").forEach((b) => b.addEventListener("click", async () => { await patch(`/api/admin/feedback/${b.dataset.id}`, { status: b.dataset.fbStatus }); feedbackPage(); }));
+}
+
 async function support() {
   const { cases } = await get("/api/admin/support");
   const open = cases.filter((c) => ["open", "in_progress"].includes(c.status));
@@ -2239,7 +2257,7 @@ function practiceTickets(e, tickets) {
     return twoStepCard($("#two-step"), { forced: true });
   }
   nav();
-  refreshButtons(router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/promotions", promotions],
+  refreshButtons(router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/feedback", feedbackPage], ["/promotions", promotions],
     ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/organiser-changes", () => organiserChanges()], ["/wrapped", wrappedAdmin], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/autopilot", autopilotPage], ["/calendar", () => calendarPage(main, { head, canEdit: isA() })], ["/copilot", () => copilotPage(main, { head })], ["/ai-providers", () => aiProvidersPage(main, { head })], ["/maps", () => mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, confirmDialog }).adminPage(main, { head })], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; }));
 })();
 

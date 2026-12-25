@@ -2712,6 +2712,28 @@ CREATE TABLE staff_profiles (
   FOREIGN KEY (user_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
+CREATE TABLE feedback (
+  id VARCHAR(191) NOT NULL,
+  reference MEDIUMTEXT NOT NULL,
+  kind MEDIUMTEXT NOT NULL,
+  message MEDIUMTEXT NOT NULL,
+  email MEDIUMTEXT,
+  user_id VARCHAR(191),
+  page MEDIUMTEXT,
+  device MEDIUMTEXT,
+  screenshot MEDIUMTEXT,
+  status VARCHAR(191) NOT NULL DEFAULT 'new',
+  created_at VARCHAR(40) NOT NULL,
+  done_at MEDIUMTEXT,
+  done_by MEDIUMTEXT,
+  PRIMARY KEY (id),
+  FOREIGN KEY (user_id) REFERENCES users (id),
+  CHECK (kind IN ('problem','idea','other')),
+  CHECK (status IN ('new','done'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX feedback_status_idx ON feedback (status, created_at)
+;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END

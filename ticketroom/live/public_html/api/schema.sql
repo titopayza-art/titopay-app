@@ -1950,3 +1950,6 @@ CREATE INDEX event_prereg_notify_idx ON event_preregistrations (event_id, notifi
 CREATE TABLE event_slots ( event_id TEXT NOT NULL REFERENCES events(id), slot TEXT NOT NULL, sold INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (event_id, slot) );
 -- Upgrade 79: a short staff file for each person on the admin team (admin Staff & roles).
 CREATE TABLE IF NOT EXISTS staff_profiles ( user_id TEXT PRIMARY KEY REFERENCES users(id), job_title TEXT, started_on TEXT, phone TEXT, emergency_contact TEXT, notes TEXT, updated_by TEXT REFERENCES users(id), updated_at TEXT NOT NULL );
+-- Upgrade 86: feedback and problem reports sent from the footer link (Admin portal, Feedback).
+CREATE TABLE IF NOT EXISTS feedback ( id TEXT PRIMARY KEY, reference TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('problem','idea','other')), message TEXT NOT NULL, email TEXT, user_id TEXT REFERENCES users(id), page TEXT, device TEXT, screenshot TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','done')), created_at TEXT NOT NULL, done_at TEXT, done_by TEXT );
+CREATE INDEX IF NOT EXISTS feedback_status_idx ON feedback (status, created_at);
