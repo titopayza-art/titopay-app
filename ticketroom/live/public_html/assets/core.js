@@ -705,7 +705,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
     <a href="/careers" ${raw(active === "/careers" ? 'aria-current="page"' : "")}>Careers</a>
   </div></details>` : "";
   render(el, html`<a class="skip" href="#main">Skip to content</a><div class="wrap">${brand(false)}
-    ${!u && !here && !["admin", "scanner"].includes(signInBox || portal) ? html`<div class="head-auth"><button type="button" class="btn btn-sm head-in" data-head-signin>Sign in</button><button type="button" class="btn btn-sm btn-primary head-up" data-head-signup>Sign up</button></div>` : ""}
+    ${!u && !here && !["admin", "scanner"].includes(signInBox || portal) ? html`<div class="head-auth"><button type="button" class="btn btn-sm head-in" data-head-signin aria-label="Sign in">${svgIcon("user", 18)}<span>Sign in</span></button><button type="button" class="btn btn-sm btn-primary head-up" data-head-signup>Sign up</button></div>` : ""}
     ${["admin", "scanner", "organiser"].includes(signInBox || portal) ? "" : html`<span class="head-basket-slot">${basketLink()}</span>`}
     <button class="menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav"><span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span></button>
     <nav class="nav" id="nav" aria-label="Main">

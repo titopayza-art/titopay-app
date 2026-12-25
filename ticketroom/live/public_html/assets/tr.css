@@ -2111,9 +2111,20 @@ fieldset.pp-fields { border: 0; padding: 0; margin: 0; min-width: 0; border-radi
 @media (max-width: 820px) { .head-auth { display: inline-flex; } .head-auth + .menu-toggle { margin-left: 0; flex: none; } .site-header .wrap:has(.head-auth) { gap: 8px; } }
 @media (max-width: 420px) { .site-header .wrap:has(.head-auth) .brand img { width: 32px; height: 24px; } .site-header .wrap:has(.head-auth) .wordmark { font-size: 1rem; } .head-auth .btn { padding: 6px 10px; } }
 @media (max-width: 379px) { .site-header .wrap:has(.head-auth) .wordmark { font-size: .86rem; } }
-@media (max-width: 339px) { .site-header .wrap:has(.head-auth) .wordmark { display: none; } }
-/* With a basket in the header as well, small phones show the logo without the word. */
-@media (max-width: 440px) { .site-header .wrap:has(.head-basket):has(.head-auth) .wordmark { display: none; } }
+@media (max-width: 339px) { .site-header .wrap:has(.head-auth) .wordmark { font-size: .8rem; } }
+@media (max-width: 820px) { .site-header .wrap:has(.head-auth) .menu-toggle { margin-left: 0; } }
+/* Phones: the TicketRoom name stays, with one compact Sign in (Sign up is one tap away in its window
+   and in the menu), the basket and the menu as matching 42px touch targets. */
+.head-auth .head-in .ico { display: none; }
+@media (max-width: 560px) {
+  .head-auth .head-up { display: none; }
+  .head-auth .btn.head-in { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px 6px 11px; border-radius: 999px; }
+  .head-auth .head-in .ico { display: block; flex: none; }
+  .site-header .wrap:has(.head-auth) { gap: 4px; }
+  .site-header .wrap:has(.head-auth) .head-auth { margin-right: 4px; }
+  .site-header .wrap:has(.head-auth) .menu-toggle { width: 42px; margin-right: -8px; }
+}
+@media (max-width: 359px) { .head-auth .btn.head-in { padding: 6px 11px; } .head-auth .head-in span { display: none; } }
 
 /* Motion: short, calm and only for people who have not asked their device for less. */
 @media (prefers-reduced-motion: no-preference) {

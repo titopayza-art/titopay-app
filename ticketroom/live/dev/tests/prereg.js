@@ -224,22 +224,26 @@ async function main() {
       if (SHOTS) await o.locator(".prereg-card").screenshot({ path: path.join(SHOTS, "prereg-organiser.png") });
       assert(o.errors.length === 0, "organiser errors: " + o.errors.join(" | "));
 
-      // Phones: Sign in and Sign up beside the menu button when signed out; not on a wide screen or when signed in.
+      // Phones: the TicketRoom name, one compact Sign in beside the menu button when signed out
+      // (Sign up is one tap away in its window); not on a wide screen or when signed in.
       for (const w of [320, 390]) {
         const p = await open(null, "/", { viewport: { width: w, height: 760 } });
-        await p.waitForSelector(".head-auth [data-head-signup]", { state: "visible", timeout: 15000 });
+        await p.waitForSelector(".head-auth [data-head-signin]", { state: "visible", timeout: 15000 });
         // Shown at full strength straight away: no fade on the header buttons.
-        const op = await p.evaluate(() => [".head-auth", "[data-head-signin]", "[data-head-signup]"].map((s) => getComputedStyle(document.querySelector(s)).opacity));
-        assert(op.every((x) => x === "1"), `${w}px: the buttons are not fully visible at once ` + js(op));
+        const op = await p.evaluate(() => [".head-auth", "[data-head-signin]"].map((s) => getComputedStyle(document.querySelector(s)).opacity));
+        assert(op.every((x) => x === "1"), `${w}px: the button is not fully visible at once ` + js(op));
+        assert(!(await p.locator("[data-head-signup]").isVisible()), `${w}px: two sign-in buttons crowd the header`);
+        assert(await p.locator(".site-header .wordmark").isVisible(), `${w}px: the TicketRoom name is hidden`);
+        assert((await p.locator("[data-head-signin]").getAttribute("aria-label")) === "Sign in", `${w}px: the Sign in button has no name`);
         const box = (s) => p.locator(s).boundingBox();
-        const [si, su, mt] = [await box("[data-head-signin]"), await box("[data-head-signup]"), await box(".menu-toggle")];
-        assert(si && su && mt && si.x < su.x && su.x + su.width <= mt.x + 1 && Math.abs((su.y + su.height / 2) - (mt.y + mt.height / 2)) < 8, `${w}px: not beside the menu button ` + js({ si, su, mt }));
+        const [si, mt] = [await box("[data-head-signin]"), await box(".menu-toggle")];
+        assert(si && mt && si.x + si.width <= mt.x + 1 && Math.abs((si.y + si.height / 2) - (mt.y + mt.height / 2)) < 8, `${w}px: not beside the menu button ` + js({ si, mt }));
         assert(await noSideways(p), `${w}px: the header scrolls sideways`);
         if (SHOTS && w === 390) await p.screenshot({ path: path.join(SHOTS, "header-phone.png"), clip: { x: 0, y: 0, width: 390, height: 120 } });
-        await p.click("[data-head-signup]");
-        await p.waitForSelector("dialog[open]", { timeout: 5000 });
-        const t = await p.locator("dialog[open]").innerText();
-        assert(/create|sign up|account/i.test(t), "Sign up did not open the sign-up form: " + t.slice(0, 120));
+        await p.click("[data-head-signin]");
+        await p.waitForSelector("dialog[open] [data-switch]", { timeout: 5000 });
+        await p.click("dialog[open] [data-switch]");
+        await p.waitForFunction(() => /create|sign up/i.test(document.querySelector("dialog[open]")?.innerText || ""), null, { timeout: 5000 });
         assert(p.errors.length === 0, `${w}px errors: ` + p.errors.join(" | "));
       }
       const wide = await open(null, "/");
