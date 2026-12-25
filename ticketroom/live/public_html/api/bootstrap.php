@@ -252,7 +252,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 84;
+const SCHEMA_VERSION = 85;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -695,6 +695,17 @@ const UPGRADES = [
     // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
     // indexed (it holds a 24-character time; nothing is cut).
     // MOVE by TicketRoom: run club alerts (routes/move.php).
+    // Table and combo packages, and an event video (columns only, no data changes).
+    85 => [
+        'ALTER TABLE ticket_types ADD COLUMN includes TEXT',
+        'ALTER TABLE ticket_types ADD COLUMN min_spend_cents INTEGER',
+        'ALTER TABLE ticket_types ADD COLUMN own_tickets INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE events ADD COLUMN video_url TEXT',
+        'mysql' => [
+            'ALTER TABLE ticket_types ADD COLUMN includes MEDIUMTEXT NULL, ADD COLUMN min_spend_cents BIGINT NULL, ADD COLUMN own_tickets BIGINT NOT NULL DEFAULT 0',
+            'ALTER TABLE events ADD COLUMN video_url MEDIUMTEXT NULL',
+        ],
+    ],
     84 => [
         'ALTER TABLE events ADD COLUMN ask_emergency INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE events ADD COLUMN ask_asa INTEGER NOT NULL DEFAULT 0',

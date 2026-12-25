@@ -301,6 +301,8 @@ CREATE TABLE events (
   -- Upgrade 84: ask buyers for an emergency contact and an ASA licence number.
   ask_emergency  INTEGER NOT NULL DEFAULT 0,
   ask_asa        INTEGER NOT NULL DEFAULT 0,
+  -- Upgrade 85: an event video (a YouTube or Vimeo link, stored in one form).
+  video_url      TEXT,
   CHECK (ends_at > starts_at)
 );
 CREATE INDEX events_test_idx ON events (is_test, ends_at);
@@ -407,6 +409,14 @@ CREATE TABLE ticket_types (
   regular_price_cents INTEGER,
   sale_label      TEXT,
   sale_ends_at    TEXT,
+  -- Upgrade 85: table and combo packages. includes: what the ticket includes,
+  -- one item per line. min_spend_cents: a spend paid at the event, not part of
+  -- the price. own_tickets = 1: each of the admits people gets their own
+  -- ticket and QR code (a combo such as buy 2 get 1 free, or a table with a
+  -- ticket per guest); the price and fee are shared between those tickets.
+  includes        TEXT,
+  min_spend_cents INTEGER,
+  own_tickets     INTEGER NOT NULL DEFAULT 0,
   CHECK (quantity_sold + quantity_held <= quantity_total)
 );
 CREATE INDEX ticket_types_event_idx ON ticket_types (event_id);

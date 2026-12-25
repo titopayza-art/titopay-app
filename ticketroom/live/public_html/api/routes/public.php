@@ -112,7 +112,7 @@ route('GET', '/api/public/events/:slug', function ($a) {
     // waiting for approval exactly as buyers will see it, without sales.
     $pv = qs('preview') ? verify_link(qs('preview')) : null;
     $states = "'published','cancelled','completed'" . ($pv ? ",'draft','pending_approval'" : '');
-    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.transfers_enabled, e.attendee_names_required, e.ask_emergency, e.ask_asa, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, e.is_private, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo,
+    $ev = row('SELECT ' . PUBLIC_EVENT . ", e.description, e.refund_policy, e.accessibility_info, e.park_ride_info, e.park_ride_url, e.video_url, e.transfers_enabled, e.attendee_names_required, e.ask_emergency, e.ask_asa, e.cashless_enabled, e.capacity, e.lineup, e.organiser_id, e.resale_enabled, e.prohibited_items, e.ticket_groups, e.is_test, e.is_private, o.slug AS organiser_slug, o.description AS organiser_about, o.logo_upload_id AS organiser_logo,
                        e.location_mode, e.lat, e.lng, e.place_id, e.location_info, e.reveal_at
                 FROM events e JOIN organisers o ON o.id = e.organiser_id WHERE e.slug = ? AND e.status IN ($states)", [$a['slug']]);
     if (!$ev || ($pv && ($pv['pv'] ?? '') !== $ev['id'] && $ev['status'] !== 'published')) throw not_found('Event not found.');
@@ -134,7 +134,7 @@ route('GET', '/api/public/events/:slug', function ($a) {
     // Waitlist offers that ran out pass to the next person before anyone looks.
     if (val("SELECT 1 FROM waitlist_entries WHERE event_id = ? AND status = 'offered' AND offer_expires_at < ? LIMIT 1", [$ev['id'], now_iso()])) waitlist_expire_offers($ev['id']);
     tt_end_sales($ev['id']); // a sale that has just ended shows the usual price again
-    $types = rows("SELECT id, event_id, name, description, kind, admits, group_name, release_after, price_cents, regular_price_cents, sale_label, sale_ends_at, per_order_limit, sales_start_at, sales_end_at, MAX(quantity_total - quantity_sold - quantity_held, 0) AS remaining
+    $types = rows("SELECT id, event_id, name, description, kind, admits, includes, min_spend_cents, own_tickets, group_name, release_after, price_cents, regular_price_cents, sale_label, sale_ends_at, per_order_limit, sales_start_at, sales_end_at, MAX(quantity_total - quantity_sold - quantity_held, 0) AS remaining
                      FROM ticket_types WHERE event_id = ? AND status = 'on_sale' ORDER BY sort_order, price_cents", [$ev['id']]);
     $cust = user() && account_type(user()) === 'customer' ? user() : null;
     $mine = $cust ? array_column(rows("SELECT ticket_type_id, status FROM waitlist_entries WHERE event_id = ? AND user_id = ? AND status IN ('waiting','offered')", [$ev['id'], $cust['id']]), 'status', 'ticket_type_id') : [];
@@ -336,7 +336,7 @@ route('POST', '/api/public/events/:slug/unlock', function ($a) {
     $p = promo_find($ev, trim($b['code']));
     if (!$p) throw conflict('That code is not valid for this event, or it has been used.', 'promo_invalid');
     if (!$p['ticket_type_id']) throw conflict('This is a discount code. Choose your tickets and add it at checkout.', 'promo_not_guest');
-    $t = row("SELECT id, name, description, kind, admits, group_name, price_cents, per_order_limit, MAX(quantity_total - quantity_sold - quantity_held, 0) AS remaining
+    $t = row("SELECT id, name, description, kind, admits, includes, min_spend_cents, own_tickets, group_name, price_cents, per_order_limit, MAX(quantity_total - quantity_sold - quantity_held, 0) AS remaining
                 FROM ticket_types WHERE id = ? AND event_id = ? AND status IN ('on_sale','hidden')", [$p['ticket_type_id'], $ev['id']]);
     if (!$t) throw conflict('The tickets for this code are not available any more.', 'ticket_type_unavailable');
     $t['per_order_limit'] = min((int) $t['per_order_limit'], (int) ($p['tickets_per_use'] ?: $t['per_order_limit']));
@@ -425,7 +425,7 @@ route('GET', '/api/public/orders/:ref', function ($a) {
     }
     $items = rows('SELECT oi.quantity, oi.unit_price_cents, oi.unit_fee_cents, tt.name FROM order_items oi JOIN ticket_types tt ON tt.id = oi.ticket_type_id WHERE oi.order_id = ?', [$o['id']]);
     $owner = row('SELECT email, guest FROM users WHERE id = ?', [$o['user_id']]);
-    $tickets = rows("SELECT t.id, t.code, t.status, t.holder_name, t.admitted_at, t.test, t.seat_label, tt.name AS ticket_type, tt.admits FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id
+    $tickets = rows("SELECT t.id, t.code, t.status, t.holder_name, t.admitted_at, t.test, t.seat_label, tt.name AS ticket_type, CASE WHEN tt.own_tickets = 1 THEN 1 ELSE tt.admits END AS admits FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id
                       WHERE t.order_id = ? AND t.owner_user_id = ? ORDER BY t.created_at", [$o['id'], $o['user_id']]);
     // Booked into an account this visitor has not shown to be theirs: the
     // order's status only. The tickets went to that account's email.

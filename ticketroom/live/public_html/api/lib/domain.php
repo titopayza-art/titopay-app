@@ -556,10 +556,15 @@ function create_order(array $user, array $in): array
 // The attendee list for an order: at most one entry per ticket, for ticket
 // types in the order. With "names required" every ticket but the buyer's own
 // (the first) needs a name.
+// Tickets given for one bought: several when each person gets their own ticket.
+function tt_per_unit(array $tt): int { return !empty($tt['own_tickets']) ? max(1, (int) ($tt['admits'] ?? 1)) : 1; }
+// One ticket's share of a price split between the tickets of one purchase; the first takes the odd cents.
+function tt_share(int $cents, int $per, bool $lead): int { $each = intdiv($cents, max(1, $per)); return $lead ? $cents - $each * ($per - 1) : $each; }
+
 function order_attendees(array $event, array $lines, array $list, string $buyerEmail): array
 {
     $count = [];
-    foreach ($lines as $l) $count[$l['ticketType']['id']] = ($count[$l['ticketType']['id']] ?? 0) + (int) $l['quantity'];
+    foreach ($lines as $l) $count[$l['ticketType']['id']] = ($count[$l['ticketType']['id']] ?? 0) + (int) $l['quantity'] * tt_per_unit($l['ticketType']);
     $out = []; $used = []; $emails = [];
     foreach ($list as $a) {
         $tt = $a['ticketTypeId'];
@@ -617,21 +622,28 @@ function fulfil_order(string $orderId): array
     // Race numbers (run clubs, races): one block of numbers per order, taken
     // from the event's counter in this transaction, so no two entries share one.
     $race = null;
-    $count = array_sum(array_map(fn($it) => (int) $it['quantity'], $items));
+    // Each person their own ticket (a combo, or a table with a ticket per guest): several
+    // tickets per one bought, sharing its price and fee.
+    $perOf = [];
+    foreach ($items as $it) $perOf[$it['id']] = tt_per_unit(row('SELECT admits, own_tickets FROM ticket_types WHERE id = ?', [$it['ticket_type_id']]) ?: []);
+    $count = array_sum(array_map(fn($it) => (int) $it['quantity'] * $perOf[$it['id']], $items));
     if ($count > 0 && !(int) ($order['test'] ?? 0) && affected('UPDATE events SET race_next = race_next + ? WHERE id = ? AND race_next IS NOT NULL', [$count, $order['event_id']]) > 0) {
         $race = (int) val('SELECT race_next FROM events WHERE id = ?', [$order['event_id']]) - $count;
     }
     foreach ($items as $it) {
-        for ($i = 0; $i < $it['quantity']; $i++) {
+        $per = $perOf[$it['id']];
+        $many = (int) $it['quantity'] * $per;
+        for ($i = 0; $i < $many; $i++) {
+            $lead = $i % $per === 0;
             // A seated ticket takes the seat held for it (or the best one still open).
-            $seat = isset($seated[$it['ticket_type_id']]) ? seat_for_ticket($orderId, $it['ticket_type_id']) : null;
+            $seat = $lead && isset($seated[$it['ticket_type_id']]) ? seat_for_ticket($orderId, $it['ticket_type_id']) : null;
             $tid = uuid();
             // Named guests take the last tickets of their type; the buyer keeps the rest (at least one).
-            $guest = $i >= (int) $it['quantity'] - count($guests[$it['ticket_type_id']] ?? []) && !empty($guests[$it['ticket_type_id']]) ? array_shift($guests[$it['ticket_type_id']]) : null;
+            $guest = $i >= $many - count($guests[$it['ticket_type_id']] ?? []) && !empty($guests[$it['ticket_type_id']]) ? array_shift($guests[$it['ticket_type_id']]) : null;
             if ($guest && $guest['email'] !== '') $sendOn[] = [$tid, $guest['email']];
             insert('tickets', ['id' => $tid, 'code' => new_pass_code(), 'qr_version' => 1, 'order_id' => $orderId, 'order_item_id' => $it['id'], 'event_id' => $order['event_id'],
-                'ticket_type_id' => $it['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $guest['fullName'] ?? $order['buyer_name'], 'price_cents' => $it['unit_price_cents'],
-                'fee_cents' => $it['unit_fee_cents'], 'status' => 'valid', 'test' => (int) ($order['test'] ?? 0), 'created_at' => $now, 'updated_at' => $now,
+                'ticket_type_id' => $it['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $guest['fullName'] ?? $order['buyer_name'], 'price_cents' => tt_share((int) $it['unit_price_cents'], $per, $lead),
+                'fee_cents' => tt_share((int) $it['unit_fee_cents'], $per, $lead), 'status' => 'valid', 'test' => (int) ($order['test'] ?? 0), 'created_at' => $now, 'updated_at' => $now,
                 'seat_id' => $seat['id'] ?? null, 'seat_label' => $seat ? seat_label($seat) : null, 'race_no' => $race !== null ? $race++ : null] + $visitCols);
             if ($seat) { seat_sold($seat, $orderId, $tid); $seatLabels[] = seat_label($seat); }
             $n++;
@@ -876,7 +888,7 @@ const PASS_AFTER_H = 24;
 function tickets_for_user(string $userId): array
 {
     $list = rows("SELECT t.id, t.code, t.status, t.revoked_reason, t.holder_name, t.admitted_at, t.qr_version, t.price_cents, t.test, t.order_id, t.ticket_type_id, t.seat_label, CASE WHEN e.race_next IS NOT NULL THEN t.race_no END AS race_no, e.resale_enabled, e.doors_open_at, t.visit_at,
-                         tt.name AS ticket_type, tt.kind AS ticket_kind, tt.admits, e.id AS event_id, e.ref AS event_ref, e.title, e.slug, e.venue_name, e.city,
+                         tt.name AS ticket_type, tt.kind AS ticket_kind, CASE WHEN tt.own_tickets = 1 THEN 1 ELSE tt.admits END AS admits, e.id AS event_id, e.ref AS event_ref, e.title, e.slug, e.venue_name, e.city,
                          COALESCE(t.visit_starts_at, e.starts_at) AS starts_at, COALESCE(t.visit_ends_at, e.ends_at) AS ends_at,
                          e.status AS event_status, e.transfers_enabled, e.image_upload_id, e.category, e.is_test AS test_event, o.reference AS order_reference,
                          e.refund_policy, CASE WHEN o.user_id = t.owner_user_id THEN 1 ELSE 0 END AS bought_it
@@ -1070,7 +1082,7 @@ function admit_decide(array $staff, array $b, ?array &$logged): array
             $log('invalid', $t['id']);
             return ['outcome' => 'listed', 'message' => 'This ticket is up for resale. The holder must take it off TicketRoom Exchange first.', 'holderName' => $t['holder_name']];
         }
-        $tt = row('SELECT name, kind, admits FROM ticket_types WHERE id = ?', [$t['ticket_type_id']]);
+        $tt = row('SELECT name, kind, CASE WHEN own_tickets = 1 THEN 1 ELSE admits END AS admits FROM ticket_types WHERE id = ?', [$t['ticket_type_id']]);
         $type = gate_label($tt);
         // Offline scans synced later keep the time the fan actually walked in.
         $at = $b['at'] ?? now_iso();

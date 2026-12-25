@@ -1324,6 +1324,7 @@ button.side-profile:hover { background: rgba(255,255,255,.13); }
 .tt.tt-ticket .tt-price { font-size: 1rem; }
 .tt.tt-ticket { align-items: flex-start; }
 .tt.tt-ticket .tt-fee { display: block; }
+.tt.tt-ticket .tt-left { display: block; margin-top: 2px; font-size: .86rem; font-weight: 700; color: var(--amber-700); }
 .head-basket { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; color: #fff; text-decoration: none; }
 .head-basket:hover { background: rgba(255,255,255,.08); }
 .head-basket .hb-count { position: absolute; top: 2px; right: 0; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--amber-500); color: var(--navy-950); font-size: .72rem; font-weight: 800; line-height: 19px; text-align: center; }
@@ -1331,6 +1332,18 @@ button.side-profile:hover { background: rgba(255,255,255,.13); }
 @media (min-width: 821px) { .head-basket-slot { order: 5; margin-left: 10px; } }
 .tix-bar-basket { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 6px 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .tix-bar-basket > .ico { flex: none; width: 22px; height: 22px; color: var(--amber-700); }
+.tt-incl { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; font-size: .92rem; color: var(--ink-2); }
+.tt-incl li { display: flex; gap: 8px; align-items: flex-start; }
+.tt-incl .ico { flex: none; margin-top: 3px; color: var(--amber-700); }
+.tt-min { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px dashed var(--line); font-size: .88rem; color: var(--ink-2); }
+.ev-video { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #0b1d3f; }
+.ev-video iframe, .ev-video-play { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.ev-video-play { display: grid; place-items: center; padding: 0; background: #0b1d3f; color: #fff; cursor: pointer; }
+.ev-video-play img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; }
+.ev-video-btn { position: relative; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--amber-500); color: var(--navy-950); box-shadow: 0 8px 24px rgba(0,0,0,.35); transition: transform .15s ease; }
+.ev-video-btn .ico { margin-left: 4px; }
+.ev-video-play:hover .ev-video-btn, .ev-video-play:focus-visible .ev-video-btn { transform: scale(1.06); }
+.ev-video-src { position: absolute; left: 14px; bottom: 12px; font-size: .8rem; font-weight: 700; opacity: .85; }
 .tix-promo { display: grid; gap: 10px; padding: 16px 18px; }
 .tix-promo-h { display: flex; align-items: center; gap: 8px; font-weight: 800; margin: 0; }
 .tix-promo-h .ico { color: var(--amber-700); }

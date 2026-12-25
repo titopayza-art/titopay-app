@@ -223,6 +223,7 @@ function org_event_shape(bool $partial = false, bool $daily = false): array
         'presaleQueueEnabled' => org_bool(), 'waitlistEnabled' => org_bool(), 'preregEnabled' => org_bool(),
         'parkRideInfo' => R::text(['optional' => true, 'max' => 1200]),
         'parkRideUrl' => R::str(['optional' => true, 'max' => 500, 'pattern' => '#^https://[^\\s]+$#i', 'message' => 'Use a secure https:// link.']),
+        'videoUrl' => R::text(['optional' => true, 'max' => 500]),
         'refundPolicy' => R::text(['optional' => true, 'max' => 2000]), 'accessibilityInfo' => R::text(['optional' => true, 'max' => 2000]), 'ageRestriction' => R::str(['optional' => true, 'max' => 60]),
         'transfersEnabled' => org_bool(), 'attendeeNamesRequired' => org_bool(), 'resaleEnabled' => org_bool(), 'cashlessEnabled' => org_bool(), 'imageUploadId' => R::uuid(['optional' => true]),
         'serviceFeePayer' => R::oneOf(['customer', 'organiser'], $partial ? $o : ['optional' => true, 'fallback' => 'customer']),
@@ -297,7 +298,7 @@ function org_age_groups(array $b, ?string $restriction): array
 }
 const ORG_EVENT_COLS = ['title' => 'title', 'summary' => 'summary', 'description' => 'description', 'category' => 'category', 'venueName' => 'venue_name', 'address' => 'address',
     'city' => 'city', 'province' => 'province', 'startsAt' => 'starts_at', 'endsAt' => 'ends_at', 'doorsOpenAt' => 'doors_open_at', 'capacity' => 'capacity',
-    'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'presaleQueueEnabled' => 'presale_queue_enabled', 'waitlistEnabled' => 'waitlist_enabled', 'preregEnabled' => 'prereg_enabled', 'parkRideInfo' => 'park_ride_info', 'parkRideUrl' => 'park_ride_url', 'refundPolicy' => 'refund_policy', 'accessibilityInfo' => 'accessibility_info',
+    'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'presaleQueueEnabled' => 'presale_queue_enabled', 'waitlistEnabled' => 'waitlist_enabled', 'preregEnabled' => 'prereg_enabled', 'parkRideInfo' => 'park_ride_info', 'parkRideUrl' => 'park_ride_url', 'videoUrl' => 'video_url', 'refundPolicy' => 'refund_policy', 'accessibilityInfo' => 'accessibility_info',
     'ageRestriction' => 'age_restriction', 'transfersEnabled' => 'transfers_enabled', 'attendeeNamesRequired' => 'attendee_names_required', 'resaleEnabled' => 'resale_enabled', 'cashlessEnabled' => 'cashless_enabled', 'imageUploadId' => 'image_upload_id', 'isFree' => 'is_free',
     'ageGroups' => 'age_groups', 'lineup' => 'lineup', 'serviceFeePayer' => 'service_fee_payer', 'prohibitedItems' => 'prohibited_items', 'ticketGroups' => 'ticket_groups',
     'locationMode' => 'location_mode', 'lat' => 'lat', 'lng' => 'lng', 'placeId' => 'place_id', 'locationInfo' => 'location_info', 'secretLocation' => 'secret_location', 'revealAt' => 'reveal_at', 'format' => 'format', 'schedule' => 'schedule_json'];
@@ -320,10 +321,58 @@ function org_tt_shape(array $o = []): array
         'group' => R::text(['optional' => true, 'max' => 60]),
         // Phase: the ticket type this one follows (opens when that one sells out); empty for none.
         'releaseAfter' => R::text(['optional' => true, 'max' => 40]),
+        // Packages: what is included (one per line), a minimum spend paid at the event,
+        // and whether each person gets their own ticket.
+        'includes' => R::text(['optional' => true, 'max' => 1200]),
+        'minSpendCents' => R::int(['optional' => true, 'min' => 0, 'max' => 100000000]),
+        'ownTickets' => R::bool(['optional' => true]),
     ];
 }
 const ORG_TT_COLS = ['name' => 'name', 'description' => 'description', 'priceCents' => 'price_cents', 'quantityTotal' => 'quantity_total', 'perOrderLimit' => 'per_order_limit',
-    'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'status' => 'status', 'sortOrder' => 'sort_order', 'kind' => 'kind', 'admits' => 'admits', 'group' => 'group_name', 'releaseAfter' => 'release_after'];
+    'salesStartAt' => 'sales_start_at', 'salesEndAt' => 'sales_end_at', 'status' => 'status', 'sortOrder' => 'sort_order', 'kind' => 'kind', 'admits' => 'admits', 'group' => 'group_name', 'releaseAfter' => 'release_after',
+    'includes' => 'includes', 'minSpendCents' => 'min_spend_cents', 'ownTickets' => 'own_tickets'];
+
+// Package fields in one form: up to 12 short lines, no minimum spend stored as none,
+// and own tickets only where a ticket is for more than one person.
+function org_tt_package(array $b, ?array $cur = null): array
+{
+    if (array_key_exists('includes', $b)) {
+        $lines = array_values(array_filter(array_map(fn($l) => trim(preg_replace('/^[\s\-\*\x{2022}]+/u', '', $l)), preg_split('/\R/u', (string) $b['includes'])), fn($l) => $l !== ''));
+        if (count($lines) > 12) throw bad('List up to 12 things that are included.', ['includes' => 'Up to 12 lines.']);
+        foreach ($lines as $l) if (mb_strlen($l) > 90) throw bad('Keep each included item short.', ['includes' => 'Each line up to 90 characters.']);
+        $b['includes'] = $lines ? implode("\n", $lines) : null;
+    }
+    if (array_key_exists('minSpendCents', $b) && !$b['minSpendCents']) $b['minSpendCents'] = null;
+    $admits = (int) ($b['admits'] ?? $cur['admits'] ?? 1);
+    if (array_key_exists('ownTickets', $b)) $b['ownTickets'] = !empty($b['ownTickets']) && $admits > 1 ? 1 : 0;
+    elseif ($cur && isset($b['admits']) && $admits < 2 && (int) $cur['own_tickets'] === 1) $b['ownTickets'] = 0;
+    return $b;
+}
+
+// An event video: a YouTube or Vimeo link, stored in one form so the page can play it.
+function org_video_url(string $raw): ?string
+{
+    $u = trim($raw);
+    if ($u === '') return null;
+    if (!preg_match('#^https?://#i', $u)) $u = 'https://' . $u;
+    $p = parse_url($u) ?: [];
+    $host = strtolower(preg_replace('/^(www\.|m\.)/i', '', (string) ($p['host'] ?? '')));
+    $path = (string) ($p['path'] ?? '');
+    parse_str((string) ($p['query'] ?? ''), $qs);
+    $id = null;
+    if ($host === 'youtu.be') $id = trim($path, '/');
+    elseif (in_array($host, ['youtube.com', 'music.youtube.com', 'youtube-nocookie.com'], true)) {
+        if (preg_match('#^/(?:embed|shorts|live|v)/([^/]+)#', $path, $m)) $id = $m[1];
+        elseif ($path === '/watch') $id = is_string($qs['v'] ?? null) ? $qs['v'] : null;
+    }
+    if ($id !== null && preg_match('/^[A-Za-z0-9_-]{11}$/', $id)) return "https://www.youtube.com/watch?v=$id";
+    if (in_array($host, ['vimeo.com', 'player.vimeo.com'], true) && preg_match('#^/(?:video/)?(\d{4,12})(?:/([0-9a-f]{6,20}))?/?$#', $path, $m)) {
+        $h = $m[2] ?? (is_string($qs['h'] ?? null) ? $qs['h'] : '');
+        return "https://vimeo.com/{$m[1]}" . (preg_match('/^[0-9a-f]{6,20}$/', $h) ? "/$h" : '');
+    }
+    throw bad('Use a YouTube or Vimeo link for the video.', ['videoUrl' => 'Paste a YouTube or Vimeo link.']);
+}
+function org_video(array $b): array { if (array_key_exists('videoUrl', $b)) $b['videoUrl'] = org_video_url((string) $b['videoUrl']); return $b; }
 
 // A phase must follow another ticket type of the same event, and phases cannot go round in a circle.
 function org_release_after(string $eventId, ?string $ttId, array $b): array
@@ -349,7 +398,7 @@ function org_event_change_input(array $raw, array $event): array
     $raw = sched_event_input($raw, $event);
     $input = $raw;
     $cleared = [];
-    foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl', 'lat', 'lng', 'placeId', 'revealAt'] as $key) {
+    foreach (['summary', 'address', 'province', 'ageRestriction', 'parkRideUrl', 'lat', 'lng', 'placeId', 'revealAt', 'videoUrl'] as $key) {
         if (array_key_exists($key, $raw) && is_string($raw[$key]) && trim($raw[$key]) === '') { $input[$key] = null; $cleared[] = $key; }
     }
     $b = check($input, $shape);
@@ -358,7 +407,7 @@ function org_event_change_input(array $raw, array $event): array
     foreach ($cleared as $key) $b[$key] = null;
     if (array_key_exists('ageGroups', $raw) && !isset($b['ageGroups'])) $b['ageGroups'] = [];
     $b = org_ticket_groups(org_lineup(org_age_groups($b, array_key_exists('ageRestriction', $b) ? $b['ageRestriction'] : $event['age_restriction'])), $event['organiser_id']);
-    $b = org_location($b, $event);
+    $b = org_video(org_location($b, $event));
     $cleared = array_values(array_filter($cleared, fn($k) => array_key_exists($k, $b)));
     // Online events and secret venues keep no public pin.
     if (($b['locationMode'] ?? ($event['location_mode'] ?? 'venue')) !== 'venue') {
@@ -420,7 +469,7 @@ function org_ticket_change_fields(array $raw, ?string $id): array
     if ($unknown = array_diff(array_keys($raw), array_keys($shape))) throw invalid(['ticketType' => 'One or more ticket fields are not editable.']);
     $input = $raw;
     $cleared = [];
-    foreach (['description', 'salesStartAt', 'salesEndAt', 'releaseAfter'] as $key) {
+    foreach (['description', 'salesStartAt', 'salesEndAt', 'releaseAfter', 'includes'] as $key) {
         if (array_key_exists($key, $raw) && ($raw[$key] === null || (is_string($raw[$key]) && trim($raw[$key]) === ''))) { $input[$key] = null; $cleared[] = $key; }
     }
     $b = check($input, $shape);
@@ -437,6 +486,7 @@ function org_ticket_change_input(array $raw, array $event): array
     $changes = org_ticket_change_fields($raw['changes'], $id);
     $current = $id ? row('SELECT * FROM ticket_types WHERE id = ? AND event_id = ?', [$id, $event['id']]) : null;
     if ($id && !$current) throw not_found('Ticket type not found.');
+    $changes = org_tt_package($changes, $current);
     if ($current) $changes = array_filter($changes, fn($v, $k) => (string) ($v ?? '') !== (string) ($current[ORG_TT_COLS[$k]] ?? ''), ARRAY_FILTER_USE_BOTH);
     if (!$changes) throw invalid(['ticketType' => 'The proposed ticket changes are the same as the current ticket.']);
     org_ticket_change_assert($event, $changes, $current);
@@ -455,6 +505,7 @@ function org_ticket_change_assert(array $event, array $b, ?array $current): void
     if (isset($b['priceCents']) && $b['priceCents'] !== (int) $current['price_cents'] && $taken > 0) throw conflict('Price cannot change after tickets of this type are sold. Create a new ticket type (e.g. a new release) instead.', 'price_locked');
     if (isset($b['quantityTotal']) && $b['quantityTotal'] < $taken) throw conflict("Quantity cannot go below $taken (sold + reserved).", 'quantity_below_sold');
     if (isset($b['admits']) && $b['admits'] !== (int) $current['admits'] && $taken > 0) throw conflict('People per ticket cannot change after tickets of this type are sold. Create a new ticket type instead.', 'admits_locked');
+    if (isset($b['ownTickets']) && (int) $b['ownTickets'] !== (int) $current['own_tickets'] && $taken > 0) throw conflict('Whether each person gets their own ticket cannot change after tickets of this type are sold. Create a new ticket type instead.', 'own_locked');
 }
 
 function org_event_db_value(string $key, $value)
@@ -887,9 +938,10 @@ route('POST', '/api/organiser/:orgId/events', function ($a) {
     if (($b['format'] ?? 'event') === 'event') unset($b['schedule']);
     if (array_key_exists('parkRideInfo', body()) && trim((string) body()['parkRideInfo']) === '') $b['parkRideInfo'] = '';
     if (array_key_exists('parkRideUrl', body()) && trim((string) body()['parkRideUrl']) === '') $b['parkRideUrl'] = '';
+    if (array_key_exists('videoUrl', body()) && trim((string) body()['videoUrl']) === '') $b['videoUrl'] = '';
     cashless_guard_switch(null, $b);
     $b = org_ticket_groups(org_lineup(org_age_groups($b, $b['ageRestriction'] ?? null)), $org['id']);
-    $b = org_location($b);
+    $b = org_video(org_location($b));
     if (($b['locationMode'] ?? 'venue') !== 'venue') unset($b['lat'], $b['lng'], $b['placeId']);
     if ($b['endsAt'] <= $b['startsAt']) throw bad('The event must end after it starts.', ['endsAt' => 'Must be after the start.']);
     if (!empty($b['presaleQueueEnabled']) && empty($b['salesStartAt'])) throw bad('Set a sales opening time before enabling the presale queue.', ['salesStartAt' => 'Required for the presale queue.']);
@@ -967,7 +1019,7 @@ route('POST', '/api/organiser/:orgId/events/:eventId/duplicate', function ($a) {
             'city' => $source['city'], 'province' => $source['province'], 'starts_at' => $b['startsAt'], 'ends_at' => $b['endsAt'],
             'doors_open_at' => null, 'image_upload_id' => $source['image_upload_id'], 'capacity' => $b['capacity'],
             'status' => 'draft', 'sales_start_at' => null, 'sales_end_at' => null, 'presale_queue_enabled' => 0,
-            'park_ride_info' => $source['park_ride_info'], 'park_ride_url' => $source['park_ride_url'],
+            'park_ride_info' => $source['park_ride_info'], 'park_ride_url' => $source['park_ride_url'], 'video_url' => $source['video_url'] ?? null,
             'refund_policy' => $source['refund_policy'], 'accessibility_info' => $source['accessibility_info'],
             'age_restriction' => $source['age_restriction'], 'transfers_enabled' => $source['transfers_enabled'], 'attendee_names_required' => $source['attendee_names_required'] ?? 0,
             // Cashless uses real balances and devices, so it must be explicitly enabled per new event.
@@ -992,6 +1044,7 @@ route('POST', '/api/organiser/:orgId/events/:eventId/duplicate', function ($a) {
                 'quantity_sold' => 0, 'quantity_held' => 0, 'per_order_limit' => (int) $ticket['per_order_limit'],
                 'sales_start_at' => null, 'sales_end_at' => null, 'status' => $ticket['status'], 'sort_order' => (int) $ticket['sort_order'],
                 'created_at' => $now, 'kind' => $ticket['kind'], 'admits' => (int) $ticket['admits'], 'group_name' => $ticket['group_name'] ?? null,
+                'includes' => $ticket['includes'] ?? null, 'min_spend_cents' => $ticket['min_spend_cents'] ?? null, 'own_tickets' => (int) ($ticket['own_tickets'] ?? 0),
             ]);
         }
         foreach ($links as $newId => $oldAfter) if (isset($newIds[$oldAfter])) q('UPDATE ticket_types SET release_after = ? WHERE id = ?', [$newIds[$oldAfter], $newId]);
@@ -1181,6 +1234,7 @@ route('POST', '/api/organiser/:orgId/events/:eventId/ticket-types', function ($a
     if ($b['priceCents'] > 0 && $b['priceCents'] < 1000) throw bad('Paid tickets must cost at least R10.', ['priceCents' => 'Minimum R10, or R0 for free.']);
     $b['kind'] ??= 'general';
     $b['admits'] ??= TICKET_KINDS[$b['kind']]['admits'] ?? 1;
+    $b = org_tt_package($b);
     $row = ['id' => uuid(), 'event_id' => $event['id'], 'created_at' => now_iso()];
     foreach ($b as $k => $v) $row[ORG_TT_COLS[$k]] = $v;
     insert('ticket_types', $row);
@@ -1198,9 +1252,12 @@ route('PATCH', '/api/organiser/:orgId/events/:eventId/ticket-types/:ttId', funct
     $b = check($raw, org_tt_shape(['optional' => true]));
     // Clearing the sales window or the phase: empty values switch them off.
     foreach (['salesStartAt', 'salesEndAt', 'releaseAfter'] as $key) if (array_key_exists($key, $raw) && ($raw[$key] === null || $raw[$key] === '')) $b[$key] = $key === 'releaseAfter' ? '' : null;
+    if (array_key_exists('includes', $raw) && trim((string) $raw['includes']) === '') $b['includes'] = '';
     $b = org_release_after($event['id'], $a['ttId'], $b);
     $cur = row('SELECT * FROM ticket_types WHERE id = ? AND event_id = ?', [$a['ttId'], $event['id']]);
     if (!$cur) throw not_found('Ticket type not found.');
+    $b = org_tt_package($b, $cur);
+    if (!empty($b['ownTickets']) && in_array($cur['id'], seated_type_ids($event['id']), true)) throw conflict('Seated tickets give one seat per ticket, so each person cannot get their own ticket here.', 'seated_own');
     // A seated ticket type sells exactly its seats: the seat map sets the quantity.
     if (isset($b['quantityTotal']) && in_array($cur['id'], seated_type_ids($event['id']), true)) unset($b['quantityTotal']);
     $price = $b['priceCents'] ?? null;
@@ -1211,6 +1268,8 @@ route('PATCH', '/api/organiser/:orgId/events/:eventId/ticket-types/:ttId', funct
     if ($price !== null && $price !== (int) $cur['price_cents'] && $taken > 0) throw conflict('Price cannot change after tickets of this type are sold. Create a new ticket type (e.g. a new release) instead.', 'price_locked');
     if (isset($b['quantityTotal']) && $b['quantityTotal'] < $taken) throw conflict("Quantity cannot go below $taken (sold + reserved).", 'quantity_below_sold');
     if (isset($b['admits']) && $b['admits'] !== (int) $cur['admits'] && $taken > 0) throw conflict('People per ticket cannot change after tickets of this type are sold. Create a new ticket type instead.', 'admits_locked');
+    $ownChange = isset($b['ownTickets']) && $b['ownTickets'] !== (int) $cur['own_tickets'];
+    if ($ownChange && $taken > 0) throw conflict('Whether each person gets their own ticket cannot change after tickets of this type are sold. Create a new ticket type instead.', 'own_locked');
     if (!$b) return ['ticketType' => $cur];
     $sets = [];
     $p = [];
@@ -1220,7 +1279,7 @@ route('PATCH', '/api/organiser/:orgId/events/:eventId/ticket-types/:ttId', funct
     // above and this write, and must never be left above the new total.
     $guard = '';
     if (isset($b['quantityTotal'])) { $guard .= ' AND quantity_sold + quantity_held <= ?'; $p[] = $b['quantityTotal']; }
-    if (($price !== null && $price !== (int) $cur['price_cents']) || (isset($b['admits']) && $b['admits'] !== (int) $cur['admits'])) $guard .= ' AND quantity_sold + quantity_held = 0';
+    if (($price !== null && $price !== (int) $cur['price_cents']) || (isset($b['admits']) && $b['admits'] !== (int) $cur['admits']) || $ownChange) $guard .= ' AND quantity_sold + quantity_held = 0';
     if ($price !== null && $price !== (int) $cur['price_cents']) $guard .= ' AND regular_price_cents IS NULL';
     if (affected('UPDATE ticket_types SET ' . implode(', ', $sets) . ' WHERE id = ?' . $guard, $p) === 0) {
         $taken = (int) val('SELECT quantity_sold + quantity_held FROM ticket_types WHERE id = ?', [$cur['id']]);

@@ -49,6 +49,8 @@ const ICONS = {
   topup: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
   refund: '<path d="M4 11a8 8 0 1 1 2.3 5.7"/><path d="M4 4v7h7"/>',
   scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M7 12h10"/>',
+  tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>',
   tag: '<path d="M12 3H4a1 1 0 0 0-1 1v8l9 9 9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
 };
@@ -456,6 +458,16 @@ async function home() {
 }
 
 // ---------------- event page + checkout ----------------
+// An event video, stored by the server as a plain YouTube or Vimeo address. The privacy-friendly
+// players are used, and nothing loads from them until the video is played.
+function videoOf(u) {
+  let m = /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(u || "");
+  if (m) return { embed: `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&rel=0&playsinline=1`, label: "YouTube" };
+  m = /^https:\/\/vimeo\.com\/(\d{4,12})(?:\/([0-9a-f]{6,20}))?$/.exec(u || "");
+  if (m) return { embed: `https://player.vimeo.com/video/${m[1]}?autoplay=1&dnt=1${m[2] ? `&h=${m[2]}` : ""}`, label: "Vimeo" };
+  return null;
+}
+
 async function eventPage(slug, opts = {}) {
   // Two views of one event: the event page (/events/x) and its ticket page (/events/x/tickets).
   const ticketsMode = !!opts.tickets;
@@ -547,6 +559,7 @@ async function eventPage(slug, opts = {}) {
       e.cashless_enabled ? ["Cashless", "This is a cashless event. Link a wristband and top up in your account."] : null,
       e.is_free ? null : ["Refund policy", html`${e.refund_policy} <a class="ev-more" href="/legal/terms">View policy</a>`],
     ].filter(Boolean);
+    const video = videoOf(e.video_url);
     render(main, html`${previewBar}${testBar}
       <div class="ev2">
         <div class="wrap ev2-top">
@@ -569,6 +582,8 @@ async function eventPage(slug, opts = {}) {
           </section>
         </div>
         <div class="wrap ev2-body">
+          ${video ? html`<section class="ev2-sec card"><h2>Video</h2><div class="ev2-main"><div class="ev-video">
+            <button type="button" class="ev-video-play" data-video-play aria-label="Play the event video">${e.image_upload_id ? html`<img src="/media/${e.image_upload_id}" alt="" loading="lazy">` : ""}<span class="ev-video-btn">${icon("play", 30)}</span><span class="ev-video-src">${video.label}</span></button></div></div></section>` : ""}
           ${e.description ? html`<section class="ev2-sec card"><h2>Details</h2><div class="ev2-main prose">${e.description}</div></section>` : ""}
           ${lineup.length ? html`<section class="ev2-sec card"><h2>Lineup</h2><div class="ev2-main"><ul class="ev2-lineup">${lineup.map((a, i) => html`<li class="${i === 0 ? "headliner" : ""}"><span class="ev2-avatar" aria-hidden="true">${initials(a.name)}</span><span><a href="/?q=${encodeURIComponent(a.name)}">${a.name}</a>${a.time ? html`<span class="ev2-time">${a.time}</span>` : ""}</span></li>`)}</ul></div></section>` : ""}
           <section class="ev2-sec card"><h2>Information</h2><dl class="ev2-main ev2-info">${info.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl></section>
@@ -596,6 +611,12 @@ async function eventPage(slug, opts = {}) {
         if (!copied) { toast("Copy is unavailable. Select the venue address and copy it manually.", "bad"); return; }
       }
       toast("Venue address copied.", "good");
+    });
+    $("[data-video-play]")?.addEventListener("click", (ev) => {
+      const f = document.createElement("iframe");
+      f.src = video.embed; f.title = `${e.title} video`; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin";
+      ev.currentTarget.replaceWith(f);
     });
     $("[data-cashless]")?.addEventListener("click", () => {
       dialog(`Cashless at ${e.title}`, html`<div class="stack"><p>No cash or cards at the bars and food stalls. You pay with your wristband instead.</p>
@@ -687,6 +708,8 @@ async function eventPage(slug, opts = {}) {
   }
   const selection = () => ticketTypes.filter((t) => qty[t.id] > 0).map((t) => ({ ticketTypeId: t.id, quantity: qty[t.id] }));
   const addonSel = () => extras.filter((x) => xqty[x.id] > 0).map((x) => ({ addonId: x.id, quantity: xqty[x.id] }));
+  // Each person their own ticket (a combo, or a table with a ticket per guest): several tickets per one bought.
+  const perUnit = (t) => (t && Number(t.own_tickets) === 1 ? Math.max(1, Number(t.admits) || 1) : 1);
   const promoKey = () => JSON.stringify([selection(), addonSel()]);
   const checkPromo = async (code) => {
     const key = promoKey();
@@ -780,7 +803,7 @@ async function eventPage(slug, opts = {}) {
   if (savedBasket?.visit) { visit = savedBasket.visit; visitDay = savedBasket.visitDay || ""; }
   // Keeps the basket on this device. An empty pick never wipes another event's basket.
   const saveBasket = (step) => {
-    const count = Object.values(qty).reduce((a, b) => a + b, 0), cur = basketGet();
+    const count = ticketTypes.reduce((a, t) => a + (qty[t.id] || 0) * perUnit(t), 0), cur = basketGet();
     if (!count && cur && cur.slug !== slug) return;
     const nz = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v > 0));
     const total = ticketTypes.reduce((a, t) => a + (t.price_cents + t.fee_cents) * qty[t.id], 0) + extras.reduce((a, x) => a + x.priceCents * xqty[x.id], 0);
@@ -848,7 +871,7 @@ async function eventPage(slug, opts = {}) {
   const drawSelect = () => {
     if (queueInWindow && (!queueState || queueState.status !== "admitted")) { drawQueue(); return; }
     if (!closed) saveBasket(0);
-    const count = Object.values(qty).reduce((a, b) => a + b, 0);
+    const count = ticketTypes.reduce((a, t) => a + (qty[t.id] || 0) * perUnit(t), 0);
     const sub = ticketTypes.reduce((s, t) => s + t.price_cents * qty[t.id], 0);
     const fee = ticketTypes.reduce((s, t) => s + t.fee_cents * qty[t.id], 0);
     if (!count) for (const x of extras) xqty[x.id] = 0;
@@ -874,11 +897,13 @@ async function eventPage(slug, opts = {}) {
       : t.release_state === "scheduled" ? html`<span class="tt-next">Coming soon</span> · opens ${fmtDate(t.sales_start_at, { day: "numeric", month: "short" })} at ${fmtTime(t.sales_start_at)}`
       : t.release_state === "ended" ? html`<span class="tt-out">Sales ended</span>` : "";
     const row = (t) => html`<div class="tt tt-ticket ${buyable(t) ? "" : "tt-locked"}"><div class="info"><div class="name">${t.name}</div>
-          <div class="meta">${t.price_cents === 0 ? "Free" : html`${saleNote(t)}<strong class="tt-price">${moneyExact(t.price_cents)}</strong>${t.fee_cents ? html` <span class="tt-fee">+ ${moneyExact(t.fee_cents)} service fee</span>` : ""}`}${!buyable(t) || t.remaining === 0 ? "" : t.remaining < 25 ? ` · Only ${t.remaining} left` : ""}</div>
+          <div class="meta">${t.price_cents === 0 ? "Free" : html`${saleNote(t)}<strong class="tt-price">${moneyExact(t.price_cents)}</strong>${t.fee_cents ? html` <span class="tt-fee">+ ${moneyExact(t.fee_cents)} service fee</span>` : ""}`}${!buyable(t) || t.remaining === 0 ? "" : t.remaining < 25 ? html`<span class="tt-left">Only ${t.remaining} left</span>` : ""}</div>
           ${!buyable(t) ? html`<div class="meta">${phaseNote(t)}</div>` : ""}
           ${onSale(t) && t.sale_ends_at && buyable(t) ? html`<div class="meta tt-sale-ends">Sale price until ${fmtDate(t.sale_ends_at, { day: "numeric", month: "short" })} at ${fmtTime(t.sale_ends_at)}</div>` : ""}
-          ${t.admits > 1 || TICKET_KINDS[t.kind]?.note ? html`<div class="meta">${[t.admits > 1 ? `Admits ${t.admits} people` : "", TICKET_KINDS[t.kind]?.note || ""].filter(Boolean).join(" · ")}</div>` : ""}
+          ${t.admits > 1 || TICKET_KINDS[t.kind]?.note ? html`<div class="meta">${[t.admits > 1 ? (perUnit(t) > 1 ? `${t.admits} tickets, each with its own QR code${t.price_cents ? ` · ${moneyExact(Math.round(t.price_cents / t.admits))} each` : ""}` : `Admits ${t.admits} people`) : "", TICKET_KINDS[t.kind]?.note || ""].filter(Boolean).join(" · ")}</div>` : ""}
           ${t.description ? html`<div class="meta">${t.description}</div>` : ""}
+          ${t.includes ? html`<ul class="tt-incl" aria-label="Included">${String(t.includes).split("\n").filter(Boolean).map((l) => html`<li>${icon("tick", 15)}<span>${l}</span></li>`)}</ul>` : ""}
+          ${Number(t.min_spend_cents) > 0 ? html`<p class="tt-min">Minimum spend ${money(Number(t.min_spend_cents))} ${t.kind === "table" ? "per table" : "per booking"}, paid at the event. Not part of the ticket price.</p>` : ""}
           ${t.unlocked ? html`<div class="meta"><span class="tt-next">Unlocked with your code</span></div>` : ""}
           ${t.seated && buyable(t) && !closed && t.remaining > 0 ? html`<div class="tt-seats">${seatPick[t.id]?.length && qty[t.id] ? html`<span class="small">Seats ${seatPick[t.id].map((st) => st.short).join(", ")}</span>` : qty[t.id] ? html`<span class="small muted">Best available seats</span>` : ""}
             <button type="button" class="btn btn-ghost btn-sm" data-seats="${t.id}">${seatPick[t.id]?.length && qty[t.id] ? "Change seats" : "Choose seats"}</button></div>` : ""}
@@ -1033,7 +1058,7 @@ async function eventPage(slug, opts = {}) {
     // A free event booked at no charge: no payment step, fees or promo codes.
     const freeOrder = !!e.is_free && quote.totalCents === 0;
     // Every ticket after the buyer's own, one row each, to name the person using it.
-    const guestSlots = selection().flatMap((s) => Array.from({ length: s.quantity }, () => ({ id: s.ticketTypeId, name: ticketTypes.find((t) => t.id === s.ticketTypeId)?.name || "Ticket" }))).slice(1);
+    const guestSlots = selection().flatMap((s) => { const tt = ticketTypes.find((t) => t.id === s.ticketTypeId); return Array.from({ length: s.quantity * perUnit(tt) }, () => ({ id: s.ticketTypeId, name: tt?.name || "Ticket" })); }).slice(1);
     const key = sessionStorage.getItem(`tr_idem_${slug}`) || idem();
     sessionStorage.setItem(`tr_idem_${slug}`, key);
     saveBasket(1);

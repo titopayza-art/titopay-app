@@ -192,7 +192,7 @@ function sched_order_released(array $order): void
 function sched_tickets_freed(array $ticketIds): void
 {
     if (!$ticketIds) return;
-    foreach (rows('SELECT t.event_id, t.visit_at, SUM(tt.admits) AS n FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id WHERE t.visit_at IS NOT NULL AND t.id IN (' . placeholders($ticketIds) . ') GROUP BY t.event_id, t.visit_at', $ticketIds) as $r)
+    foreach (rows('SELECT t.event_id, t.visit_at, SUM(CASE WHEN tt.own_tickets = 1 THEN 1 ELSE tt.admits END) AS n FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id WHERE t.visit_at IS NOT NULL AND t.id IN (' . placeholders($ticketIds) . ') GROUP BY t.event_id, t.visit_at', $ticketIds) as $r)
         q('UPDATE event_slots SET sold = MAX(sold - ?, 0) WHERE event_id = ? AND slot = ?', [(int) $r['n'], $r['event_id'], $r['visit_at']]);
 }
 // The visit columns a ticket carries, from its order's session.

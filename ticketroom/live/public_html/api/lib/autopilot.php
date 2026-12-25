@@ -31,7 +31,7 @@ const AP_RISK_RE = '/\b(forex|crypto|bitcoin|investment opportunit\w*|guaranteed
 // Support questions that always go to a person, whatever the category.
 const AP_SENSITIVE_RE = '/\b(refund\w*|charged|money back|debit\w*|fraud\w*|scam\w*|stolen|lawyer|attorney|complain\w*|chargeback|police|hacked|consumer commission|ombud\w*)\b/i';
 // Event changes Autopilot may approve on its own. Anything else waits for a person.
-const AP_EVENT_SAFE = ['summary', 'description', 'category', 'doorsOpenAt', 'salesEndAt', 'presaleQueueEnabled', 'waitlistEnabled', 'preregEnabled', 'parkRideInfo', 'parkRideUrl',
+const AP_EVENT_SAFE = ['summary', 'description', 'category', 'doorsOpenAt', 'salesEndAt', 'presaleQueueEnabled', 'waitlistEnabled', 'preregEnabled', 'parkRideInfo', 'parkRideUrl', 'videoUrl',
     'accessibilityInfo', 'transfersEnabled', 'attendeeNamesRequired', 'lineup', 'prohibitedItems', 'ticketGroups', 'ageGroups', 'capacity'];
 const AP_TICKET_SAFE = ['name', 'description', 'quantityTotal', 'perOrderLimit', 'salesStartAt', 'salesEndAt', 'status', 'sortOrder', 'group', 'releaseAfter'];
 

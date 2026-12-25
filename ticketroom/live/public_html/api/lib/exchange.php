@@ -323,7 +323,7 @@ function ticket_release(array $u, string $ticketId): array
         cant_go_check($t);
         if ((int) $t['price_cents'] > 0) throw conflict('This ticket was paid for. Sell it on TicketRoom Exchange, pass it to a friend, or ask for a refund.', 'paid_ticket');
         if (affected("UPDATE tickets SET status = 'revoked', revoked_reason = 'released', updated_at = ? WHERE id = ? AND status = 'valid'", [now_iso(), $t['id']]) !== 1) throw conflict('Only unused, valid tickets can be handed back.', 'ticket_not_valid');
-        q('UPDATE ticket_types SET quantity_sold = MAX(quantity_sold - 1, 0) WHERE id = ?', [$t['ticket_type_id']]);
+        q('UPDATE ticket_types SET quantity_sold = MAX(quantity_sold - 1, 0) WHERE id = ? AND own_tickets = 0', [$t['ticket_type_id']]);
         seats_free_tickets([$t['id']]);
         sched_tickets_freed([$t['id']]);
         $ev = row('SELECT * FROM events WHERE id = ?', [$t['event_id']]);
