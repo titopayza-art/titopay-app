@@ -49,6 +49,7 @@ const ICONS = {
   topup: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
   refund: '<path d="M4 11a8 8 0 1 1 2.3 5.7"/><path d="M4 4v7h7"/>',
   scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M7 12h10"/>',
+  tag: '<path d="M12 3H4a1 1 0 0 0-1 1v8l9 9 9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
 };
 const icon = (name, size = 16) => raw(`<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
@@ -488,6 +489,10 @@ async function eventPage(slug, opts = {}) {
   // A basket saved on this device for this event (after signing in, a reload or a visit
   // elsewhere) picks up where it was left, within what is still on sale.
   const savedBasket = (() => { const b = basketGet(); return b && b.slug === slug && !closed ? b : null; })();
+  // A promo code entered on the ticket list: checked with the server for the tickets picked,
+  // checked again when the picks change, and carried into checkout.
+  let promo = savedBasket?.promo ? { code: String(savedBasket.promo).slice(0, 40), key: "", err: "" } : null;
+  let promoTimer = 0;
   if (savedBasket) {
     for (const t of ticketTypes) if (savedBasket.qty?.[t.id] && t.remaining > 0 && !["next", "scheduled", "ended"].includes(t.release_state))
       qty[t.id] = Math.max(0, Math.min(Number(savedBasket.qty[t.id]) || 0, t.per_order_limit || 10, t.remaining));
@@ -682,6 +687,15 @@ async function eventPage(slug, opts = {}) {
   }
   const selection = () => ticketTypes.filter((t) => qty[t.id] > 0).map((t) => ({ ticketTypeId: t.id, quantity: qty[t.id] }));
   const addonSel = () => extras.filter((x) => xqty[x.id] > 0).map((x) => ({ addonId: x.id, quantity: xqty[x.id] }));
+  const promoKey = () => JSON.stringify([selection(), addonSel()]);
+  const checkPromo = async (code) => {
+    const key = promoKey();
+    try {
+      const q = (await post("/api/public/checkout/quote", { eventSlug: slug, items: selection(), addons: addonSel(), promoCode: code })).quote;
+      promo = { code: q.promoCode || code, key, err: "", discountCents: q.discountCents || 0, feeCents: q.feeCents || 0, totalCents: q.totalCents };
+    } catch (err) { promo = { code, key, err: err.message || "That code does not work for these tickets." }; }
+  };
+  const promoFor = () => (promo && !promo.err ? promo.code : "");
   const seatSel = () => Object.entries(seatPick).filter(([id]) => qty[id] > 0).flatMap(([, list]) => list.map((st) => st.id));
   // The venue map: every block placed around the stage. Tap a block (on the
   // map or in the list under it) to zoom in and choose seats there; seats can
@@ -770,7 +784,7 @@ async function eventPage(slug, opts = {}) {
     if (!count && cur && cur.slug !== slug) return;
     const nz = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v > 0));
     const total = ticketTypes.reduce((a, t) => a + (t.price_cents + t.fee_cents) * qty[t.id], 0) + extras.reduce((a, x) => a + x.priceCents * xqty[x.id], 0);
-    basketSet({ slug, title: e.title, count, totalCents: total, qty: nz(qty), xqty: count ? nz(xqty) : {}, visit, visitDay, step });
+    basketSet({ slug, title: e.title, count, totalCents: total, qty: nz(qty), xqty: count ? nz(xqty) : {}, visit, visitDay, step, promo: promo?.code || undefined });
   };
   const loadCal = async (month) => {
     calMonth = month;
@@ -840,6 +854,11 @@ async function eventPage(slug, opts = {}) {
     if (!count) for (const x of extras) xqty[x.id] = 0;
     const xsub = extras.reduce((s, x) => s + x.priceCents * xqty[x.id], 0);
     const xcount = Object.values(xqty).reduce((a, b) => a + b, 0);
+    const promoOk = !!(promo && !promo.err && count && promo.key === promoKey());
+    if (promo && count && promo.key !== promoKey() && !closed) {
+      clearTimeout(promoTimer);
+      promoTimer = setTimeout(async () => { await checkPromo(promo.code); if ($("#promo-pick", box)) drawSelect(); }, 450);
+    }
     setStep(0);
     // Ticket groups (e.g. General, VIP, Tables) as panels that open and close, each with its own banner.
     const cfgGroups = Array.isArray(e.ticket_groups) ? e.ticket_groups : [];
@@ -883,6 +902,10 @@ async function eventPage(slug, opts = {}) {
               <span class="tix-group-side"><span class="tix-group-status">${groupStatus(g)}</span>${icon("chevron")}</span></span></summary>
           <div class="tix-group-body">${g.types.map(row)}</div></details>`)
         : html`<section class="tix-plain">${ticketTypes.map(row)}</section>`}
+      ${closed || e.is_free || guestCode ? "" : html`<section class="card tix-promo" aria-label="Promo code"><label class="tix-promo-h" for="pp">${icon("tag")}Redeem a promo code</label>
+        <form class="tix-promo-form" id="promo-pick" novalidate><input id="pp" name="code" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter a promo code" value="${promo?.code || ""}"><button class="btn btn-ghost">Apply</button></form>
+        ${promo ? html`<div class="tix-promo-msg ${promoOk ? "ok" : promo.err && promo.key === promoKey() ? "bad" : ""}" role="status"><span>${promoOk ? (promo.discountCents ? `Code ${promo.code} applied. You save ${moneyExact(promo.discountCents)}.` : `Code ${promo.code} applied.`) : promo.err && promo.key === promoKey() ? promo.err : count ? "Checking the code…" : `Code ${promo.code} is ready. Choose your tickets and it comes off the total.`}</span>
+          <button type="button" class="btn-link" data-promo-clear>Remove</button></div>` : ""}</section>`}
       ${closed ? "" : guestCode ? html`<p class="callout good mb-0" role="status">Code <span class="mono">${guestCode}</span> is applied. It works once, so finish your booking now.</p>`
         : html`<details class="card guest-code"><summary>Have a VIP or guest code?</summary><form class="row mt" id="gc"><label class="sr-only" for="gc-in">VIP or guest code</label><input id="gc-in" name="code" class="grow mono" minlength="3" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" required><button class="btn btn-ghost btn-sm">Unlock</button></form></details>`}
       ${extras.length && !closed ? html`<section class="card tix-extras" aria-labelledby="ex-h"><h3 id="ex-h">Extras</h3>
@@ -902,14 +925,15 @@ async function eventPage(slug, opts = {}) {
           ${extras.filter((x) => xqty[x.id] > 0).map((x) => html`<div class="line"><span>${xqty[x.id]} × ${x.name}</span><span>${moneyExact(x.priceCents * xqty[x.id])}</span></div>`)}</div>` : html`<p class="muted small">Your basket is empty.</p>`}
         <div class="totals"><div class="line"><span>${count} ticket${count === 1 ? "" : "s"}</span><span>${moneyExact(sub)}</span></div>
           ${xcount ? html`<div class="line"><span>${xcount} extra${xcount === 1 ? "" : "s"}</span><span>${moneyExact(xsub)}</span></div>` : ""}
-          ${e.is_free && !fee ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(fee)}</span></div>`}
-          <div class="line total"><span>Total</span><span>${e.is_free && !sub && !fee && !xsub ? "Free" : moneyExact(sub + fee + xsub)}</span></div></div>
+          ${e.is_free && !fee ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(promoOk ? promo.feeCents : fee)}</span></div>`}
+          ${promoOk && promo.discountCents ? html`<div class="line tix-disc"><span>Code ${promo.code}</span><span>−${moneyExact(promo.discountCents)}</span></div>` : ""}
+          <div class="line total"><span>Total</span><span>${e.is_free && !sub && !fee && !xsub ? "Free" : moneyExact(promoOk ? promo.totalCents : sub + fee + xsub)}</span></div></div>
         ${!cfg.cardPaymentsEnabled && sub + xsub > 0 ? html`<p class="callout warn mt">Paid tickets go on sale soon. Free tickets are available now.</p>` : ""}
         ${daily ? html`<p class="small mt mb-0" data-visit-line>${visit ? html`<strong>${visitText()}</strong>` : html`<span class="muted">Choose a ${calData?.timed ? "date and time" : "date"} first.</span>`}</p>` : ""}
         <button class="btn btn-primary btn-block mt" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button>
-        <p class="trust mt mb-0">${e.is_free ? "This event is free. Choose how many tickets you need and register." : html`${icon("lock")}${e.service_fee_payer === "organiser" ? "The organiser covers the service fee. Got a promo code or voucher? Add it on the next step." : "The service fee is shown beside each ticket before checkout. Got a promo code or voucher? Add it on the next step."}`}</p>
+        <p class="trust mt mb-0">${e.is_free ? "This event is free. Choose how many tickets you need and register." : html`${icon("lock")}${e.service_fee_payer === "organiser" ? "The organiser covers the service fee." : "The service fee is shown beside each ticket before checkout."}`}</p>
       </aside></div>
-      ${count ? html`<div class="tix-bar"><div class="row between"><button type="button" class="tix-bar-basket" data-basket-jump aria-label="See your basket">${icon("cart")}<span><span class="small">Basket: ${count} ticket${count === 1 ? "" : "s"}${xcount ? ` + ${xcount} extra${xcount === 1 ? "" : "s"}` : ""}</span><strong>${moneyExact(sub + fee + xsub)}</strong></span></button><button class="btn btn-primary" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button></div></div>` : ""}`);
+      ${count ? html`<div class="tix-bar"><div class="row between"><button type="button" class="tix-bar-basket" data-basket-jump aria-label="See your basket">${icon("cart")}<span><span class="small">Basket: ${count} ticket${count === 1 ? "" : "s"}${xcount ? ` + ${xcount} extra${xcount === 1 ? "" : "s"}` : ""}</span><strong>${moneyExact(promoOk ? promo.totalCents : sub + fee + xsub)}</strong></span></button><button class="btn btn-primary" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button></div></div>` : ""}`);
     if (daily) wireCal();
     $$("[data-group]", box).forEach((d) => d.addEventListener("toggle", () => { if (d.open) openGroups.add(d.dataset.group); else openGroups.delete(d.dataset.group); }));
     $$("[data-inc]", box).forEach((b) => b.addEventListener("click", () => { qty[b.dataset.inc]++; drawSelect(); $(`[data-inc="${b.dataset.inc}"]`, box)?.focus(); }));
@@ -922,8 +946,18 @@ async function eventPage(slug, opts = {}) {
     $$("[data-xinc]", box).forEach((b) => b.addEventListener("click", () => { xqty[b.dataset.xinc]++; drawSelect(); $(`[data-xinc="${b.dataset.xinc}"]`, box)?.focus(); }));
     $$("[data-xdec]", box).forEach((b) => b.addEventListener("click", () => { xqty[b.dataset.xdec]--; drawSelect(); $(`[data-xdec="${b.dataset.xdec}"]`, box)?.focus(); }));
     // No account needed: signed-in people check out as themselves, anyone else as a guest.
-    $$("[data-continue]", box).forEach((b) => b.addEventListener("click", async () => drawCheckout(await me(), guestCode)));
+    $$("[data-continue]", box).forEach((b) => b.addEventListener("click", async () => drawCheckout(await me(), guestCode || promoFor())));
     $("[data-basket-jump]", box)?.addEventListener("click", () => $("#basket", box)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    $("#promo-pick", box)?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const code = $("#pp", box).value.trim().toUpperCase();
+      if (!code) { $("#pp", box).focus(); return; }
+      clearTimeout(promoTimer);
+      const btn = $("button", ev.target); btn.disabled = true;
+      if (Object.values(qty).some((n) => n > 0)) await checkPromo(code); else promo = { code, key: "", err: "" };
+      drawSelect();
+    });
+    $("[data-promo-clear]", box)?.addEventListener("click", () => { clearTimeout(promoTimer); promo = null; drawSelect(); });
     $("#gc", box)?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const btn = $("button", ev.target); btn.disabled = true;
@@ -1132,7 +1166,7 @@ async function eventPage(slug, opts = {}) {
   }
   if (e.seated && e.salesOpen) await loadVenue().catch(() => { venue = null; });
   if (queueInWindow && (!queueState || queueState.status !== "admitted")) drawQueue();
-  else { drawSelect(); if (ticketsMode && savedBasket?.step === 1 && Object.values(qty).some((n) => n > 0) && (!daily || visit)) drawCheckout(await me(), guestCode).catch(() => {}); }
+  else { drawSelect(); if (ticketsMode && savedBasket?.step === 1 && Object.values(qty).some((n) => n > 0) && (!daily || visit)) drawCheckout(await me(), guestCode || promoFor()).catch(() => {}); }
 }
 
 // ---------------- order status ----------------
