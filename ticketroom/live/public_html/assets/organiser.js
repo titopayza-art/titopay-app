@@ -1029,6 +1029,8 @@ const REPORTS = [
   ["checkins", "Check-ins", "Every ticket with its holder and when it was scanned at the gate."],
   ["marketing", "Promo codes and tracking links", "Clicks, orders and sales per tracking link, and use of every code."],
 ];
+// Shown for cashless events only.
+const CASHLESS_REPORT = ["cashless", "Cashless transactions", "Every item sold at every stall and till, with the time, price and how it was paid, plus declined and reversed sales and top-ups. Each guest is a code unique to this event, never a name, so you can see buying patterns without seeing who bought what."];
 // Race day (run clubs, races and sport): race numbers, medals at the finish, the participant list.
 async function raceDayTab(el, d) {
   const r = await get(`${base()}/events/${d.event.id}/race-numbers`);
@@ -1069,7 +1071,7 @@ async function reportsTab(el, d) {
   const url = (k) => `${base()}/events/${d.event.id}/reports/${k}.csv`;
   render(el, html`<section class="card"><div class="card-title"><h3>Reports</h3></div>
     <p class="small muted">Download your numbers as spreadsheets that open in Excel or Google Sheets. Test orders are left out. Times are South African time.</p>
-    <ul class="report-list">${REPORTS.map(([k, name, note]) => html`<li class="report-item"><div><strong>${name}</strong><p class="small muted mb-0">${note}</p></div><a class="btn btn-ghost btn-sm" href="${url(k)}" download>Download</a></li>`)}
+    <ul class="report-list">${(d.event.cashless_enabled ? [...REPORTS, CASHLESS_REPORT] : REPORTS).map(([k, name, note]) => html`<li class="report-item"><div><strong>${name}</strong><p class="small muted mb-0">${note}</p></div><a class="btn btn-ghost btn-sm" href="${url(k)}" download>Download</a></li>`)}
       ${can("owner", "manager", "viewer") ? html`<li class="report-item"><div><strong>Attendee list</strong><p class="small muted mb-0">Every ticket with the holder's name, for the guest list at the door.</p></div><a class="btn btn-ghost btn-sm" href="${base()}/events/${d.event.id}/attendees?format=csv" download>Download</a></li>` : ""}</ul></section>
     <section class="card mt"><h3>Sales update by email</h3><p class="small mb-0">Every 5 days while this event is selling, we email the owner, managers and marketing team the tickets sold and left, and advice on selling faster. ${o.salesUpdates === false ? html`It is <strong>off</strong> for your organisation.` : html`It is <strong>on</strong>.`} Change it in <a href="#/settings">Settings</a>.</p></section>`);
 }

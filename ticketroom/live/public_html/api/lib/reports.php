@@ -33,6 +33,7 @@ const REPORT_KINDS = [
     'orders' => 'Orders',
     'checkins' => 'Check-ins',
     'marketing' => 'Promo codes and tracking links',
+    'cashless' => 'Cashless transactions',
 ];
 
 // One event report as [filename, csv].
@@ -108,6 +109,49 @@ function org_event_report(array $event, string $kind, array $opt = []): array
             if ($asa) array_push($head, 'ASA licence', 'Club');
             if ($sos) array_push($head, 'Emergency contact', 'Emergency phone', 'Relationship');
             return [$name('participants'), rep_csv($head, $gen)];
+        case 'cashless':
+            // Every cashless transaction at the event: each item sold, declined and
+            // reversed sales, and top-ups. Guests appear as a code unique to this
+            // event (never a name or email), so buying patterns can be studied
+            // without exposing who bought what. Test money is left out.
+            $key = hex2bin(key_hex('data'));
+            $guest = function (?string $userId, ?string $tagId) use ($key, $id): string {
+                if ($userId) return 'G-' . strtoupper(substr(hash_hmac('sha256', "guest|$id|$userId", $key), 0, 8));
+                return $tagId ? 'W-' . strtoupper(substr(hash_hmac('sha256', "band|$id|$tagId", $key), 0, 8)) : '';
+            };
+            $paid = fn($s) => ($s['paid_from'] ?? null) === 'account' ? 'TicketRoom wallet' : ($s['tag_id'] ? 'Wristband' : 'Event balance');
+            $sales = q("SELECT s.id, s.reference, s.created_at, s.status, s.decline_reason, s.total_cents, s.commission_cents, COALESCE(s.user_id, tg.user_id) AS user_id, s.tag_id, s.paid_from, s.reversed_at,
+                               v.name AS vendor, t.label AS till
+                          FROM terminals t JOIN pos_sales s ON s.terminal_id = t.id JOIN vendors v ON v.id = s.vendor_id LEFT JOIN tags tg ON tg.id = s.tag_id
+                         WHERE t.event_id = ? AND s.test = 0 ORDER BY s.created_at, s.reference", [$id]);
+            $topups = q("SELECT reference, COALESCE(confirmed_at, created_at) AS at, amount_cents, user_id, NULL AS tag_id, 'Online' AS place, 'card' AS method FROM wallet_topups
+                          WHERE event_id = ? AND status = 'confirmed' AND test = 0
+                         UNION ALL
+                         SELECT reference, created_at AS at, amount_cents, user_id, tag_id, 'Top-up desk' AS place, method FROM desk_topups
+                          WHERE event_id = ? AND status = 'confirmed' AND test = 0 ORDER BY at, reference", [$id, $id]);
+            $cashouts = q("SELECT reference, created_at, amount_cents, fee_cents, user_id, method FROM wallet_cashouts
+                            WHERE event_id = ? AND status = 'paid' AND test = 0 ORDER BY created_at, reference", [$id]);
+            $gen = (function () use ($sales, $topups, $cashouts, $guest, $paid) {
+                while ($s = $sales->fetch(PDO::FETCH_ASSOC)) {
+                    $type = ['confirmed' => 'Sale', 'declined' => 'Declined', 'reversed' => 'Reversed'][$s['status']] ?? $s['status'];
+                    $why = ['insufficient_funds' => 'Not enough balance', 'tag_lost' => 'Wristband reported lost', 'tag_blocked' => 'Wristband blocked', 'tag_replaced' => 'Wristband replaced',
+                        'tag_unknown' => 'Unknown wristband', 'tag_wrong_event' => 'Wristband for another event', 'pin_required' => 'PIN needed', 'pin_locked' => 'PIN locked', 'pin_not_set' => 'No PIN set',
+                        'paycode_expired' => 'Pay code expired', 'paycode_invalid' => 'Pay code not valid', 'account_inactive' => 'Account not active'];
+                    $note = $s['status'] === 'declined' ? ($why[$s['decline_reason']] ?? ucfirst(str_replace('_', ' ', (string) $s['decline_reason']))) : ($s['status'] === 'reversed' ? 'Reversed ' . rep_time($s['reversed_at']) : '');
+                    $items = $s['status'] === 'declined' ? [] : rows('SELECT name, quantity, unit_price_cents FROM pos_sale_items WHERE sale_id = ? ORDER BY name', [$s['id']]);
+                    $base = [rep_time($s['created_at']), $type, $s['reference'], $s['vendor'], $s['till']];
+                    $tail = [$paid($s), $guest($s['user_id'], $s['tag_id']), $note];
+                    if (!$items) { yield array_merge($base, ['', '', '', rep_rand((int) $s['total_cents']), $s['status'] === 'confirmed' ? rep_rand((int) $s['commission_cents']) : ''], $tail); continue; }
+                    foreach ($items as $n => $i) yield array_merge($base, [$i['name'], (int) $i['quantity'], rep_rand((int) $i['unit_price_cents']), rep_rand((int) $i['quantity'] * (int) $i['unit_price_cents']),
+                        $n === 0 && $s['status'] === 'confirmed' ? rep_rand((int) $s['commission_cents']) : ''], $tail);
+                }
+                while ($t = $topups->fetch(PDO::FETCH_ASSOC))
+                    yield [rep_time($t['at']), 'Top-up', $t['reference'], $t['place'], '', '', '', '', rep_rand((int) $t['amount_cents']), '', ucfirst((string) $t['method']), $guest($t['user_id'], null), ''];
+                while ($c = $cashouts->fetch(PDO::FETCH_ASSOC))
+                    yield [rep_time($c['created_at']), 'Balance refund', $c['reference'], '', '', '', '', '', rep_rand((int) $c['amount_cents']), '', $c['method'] === 'eft' ? 'Bank transfer' : 'Cash',
+                        $guest($c['user_id'], null), (int) $c['fee_cents'] > 0 ? 'Fee ' . rep_rand((int) $c['fee_cents']) : ''];
+            })();
+            return [$name('cashless'), rep_csv(['Time', 'Type', 'Reference', 'Vendor', 'Till', 'Item', 'Quantity', 'Unit price', 'Amount', 'TicketRoom commission', 'Paid with', 'Guest', 'Note'], $gen)];
         case 'marketing':
             $rows = [];
             foreach (rows("SELECT l.label, l.code, l.clicks, (SELECT COUNT(*) FROM orders o WHERE o.tracking_link_id = l.id AND o.status IN " . REPORT_PAID . " AND o.test = 0) AS orders,

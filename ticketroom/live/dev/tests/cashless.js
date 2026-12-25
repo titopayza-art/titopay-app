@@ -10,6 +10,9 @@
 //   C6 a band reported lost is declined at once; the money stays
 //   C7 once the event is over, the money left is refunded on request and the
 //      wallet is then empty
+//   C8 the organiser's cashless transactions report: every item sold, the
+//      declined tap and the top-up, guests as a code (never a name or email),
+//      test money left out
 //
 //   node tests/cashless.js <dir from serve.sh> [port]
 const path = require("path");
@@ -119,6 +122,27 @@ const refused = async (p, status) => { try { await p; } catch (e) { if (new RegE
     const r = await cust.call("POST", `/api/me/wallets/${ev.id}/refund`, {});
     assert(r.refund.amountCents === 7000, js(r));
     assert(balance(await wallet()) === 0, `balance after refund request: ${balance(await wallet())}`);
+  });
+
+  await test("C8 the cashless transactions report lists every sale item, the declined tap and the top-up; guests are codes; test money is left out", async () => {
+    const url = `${O}/reports/cashless.csv`;
+    const rows = (csv) => csv.trim().split(/\r?\n/).map((l) => l.replace(/"/g, "").split(","));
+    // Sandbox money is test money: no sale or top-up paid with it is in the report.
+    // (A declined tap moves no money, so it is listed either way.)
+    const before = rows(await org.call("GET", url));
+    assert(before[0][0] === "Time" && before[0].includes("Guest"), `header: ${js(before[0])}`);
+    assert(before.slice(1).every((x) => x[1] === "Declined"), `test rows leaked: ${js(before.slice(1, 4))}`);
+    // The same transactions as real money.
+    php(`q("UPDATE pos_sales SET test = 0 WHERE event_id = ?", [${js(ev.id)}]); q("UPDATE wallet_topups SET test = 0 WHERE event_id = ?", [${js(ev.id)}]); tm_out(1);`);
+    const csv = await org.call("GET", url), r = rows(csv).slice(1);
+    const sales = r.filter((x) => x[1] === "Sale"), declined = r.filter((x) => x[1] === "Declined"), topups = r.filter((x) => x[1] === "Top-up");
+    assert(sales.length >= 1 && sales.every((x) => x[5] && Number(x[6]) > 0 && x[3] && x[4]), `sale lines: ${js(sales)}`);
+    assert(sales.some((x) => x[2] === sale.reference), `the paid sale ${sale.reference} is missing`);
+    assert(declined.length >= 1 && declined.some((x) => x[12] === "Not enough balance") && declined.some((x) => x[12] === "Wristband reported lost"), `declined: ${js(declined)}`);
+    assert(topups.length === 1 && topups[0][8] === "200.00" && topups[0][3] === "Online", `top-ups: ${js(topups)}`);
+    const guests = new Set(r.map((x) => x[11]).filter(Boolean));
+    assert(guests.size === 1 && /^G-[0-9A-F]{8}$/.test([...guests][0]), `one guest code for one person: ${js([...guests])}`);
+    assert(!csv.includes(SEED.customer.email) && !/@/.test(csv), "the report shows an email address");
   });
 
   php(`q("UPDATE events SET status = 'draft' WHERE id = ?", [${js(ev.id)}]); tm_out(1);`);
