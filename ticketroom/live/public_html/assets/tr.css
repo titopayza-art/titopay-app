@@ -2689,7 +2689,14 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .wrap-any { overflow-wrap: anywhere; }
 
 /* MOVE by TicketRoom (/move, assets/site.js movePage). */
-.move-hero { background: radial-gradient(120% 140% at 100% 0%, rgba(242, 169, 59, .28) 0%, rgba(242, 169, 59, 0) 55%), var(--navy-900); }
+.move-hero { overflow: hidden; background: repeating-linear-gradient(-24deg, rgba(255, 255, 255, .035) 0 2px, transparent 2px 26px), radial-gradient(120% 140% at 100% 0%, rgba(242, 169, 59, .30) 0%, rgba(242, 169, 59, 0) 55%), var(--navy-900); }
+/* The wordmark: a giant slanted MOVE in the amber gradient. The colour stays amber for anything that reads it; the fill shows the gradient. */
+.move-word { margin: 0; line-height: 1; }
+.move-big { display: block; font-weight: 900; font-style: italic; font-size: clamp(5.5rem, 27vw, 16rem); line-height: .84; letter-spacing: -.045em; padding: 0 .1em .04em 0; color: #F2A93B;
+  background: linear-gradient(100deg, #FFD98A 0%, #F2A93B 42%, #EC7A2E 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; transform: skewX(-6deg); transform-origin: left bottom; }
+.move-by { display: block; margin-top: 10px; font-size: clamp(.95rem, 3vw, 1.35rem); font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: #FFFFFF; }
+.move-tag { margin: 18px 0 6px; font-size: clamp(1.45rem, 4.4vw, 2.2rem); font-weight: 800; line-height: 1.15; color: #FFFFFF; }
+.move-tag b { color: #F2A93B; }
 .move-hero .move-sub-note { color: #F6DCA6; margin: 12px 0 0; }
 .move-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .move-head h2 { margin-bottom: 0; }

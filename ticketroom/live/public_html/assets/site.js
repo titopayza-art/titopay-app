@@ -1490,8 +1490,9 @@ async function movePage() {
   const svg = (d) => raw(`<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
   const tip = (icon, t, s) => html`<div class="card flat move-tip"><span class="move-ico">${svg(icon)}</span><h3>${t}</h3><p class="muted mb-0">${s}</p></div>`;
   render(main, html`
-    <section class="hero move-hero"><div class="wrap"><span class="cat-label">MOVE by TicketRoom</span>
-      <h1>Run, ride and play <b>together</b></h1>
+    <section class="hero move-hero"><div class="wrap">
+      <h1 class="move-word" aria-label="MOVE by TicketRoom"><span class="move-big" aria-hidden="true">MOVE</span><span class="move-by" aria-hidden="true">by TicketRoom</span></h1>
+      <p class="move-tag">Run, ride and play <b>together</b></p>
       <p class="lead">Run clubs, cycle races, trail runs and active sport in one place. Join a group, find your next race, and get an email when something new is listed on MOVE.</p>
       <div class="row"><button type="button" class="btn btn-primary" data-move-sub>Get MOVE alerts</button><a class="btn btn-outline-light" href="#run-clubs">See run clubs</a></div>
       <p class="move-sub-note small" data-move-note hidden></p></div></section>
