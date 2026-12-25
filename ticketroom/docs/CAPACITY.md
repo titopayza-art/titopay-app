@@ -4,6 +4,10 @@ Measured on 10 December 2026 with synthetic data from 10 000 to 2 000 000
 bookings, on SQLite (the default) and on MySQL (MariaDB 10.11). The full
 tables follow this summary; every number below comes from them.
 
+The slow pages found then were fixed on 25 December 2026 and measured again
+at 2 000 000 bookings: see "Speed fixes" below. The other tables are from
+before those fixes.
+
 ## Read this first
 
 - **This is a test machine, not your server.** 4 CPU cores, 16 GB memory,
@@ -77,23 +81,47 @@ queries after the visitors have gone. The booking rush that ran straight after
 the 5 000-visitor browse test at 1 and 2 million therefore stalled; it is shown
 in the tables, with a clean rerun of the rush on its own at 1 million.
 
-## What would fix the slow parts (not done; ask if you want them)
+## Speed fixes, measured again on 25 December 2026
 
-1. **Admin overview**: it recalculates every chart from all bookings each
-   time it opens. Keep daily totals in a small summary table updated when a
-   booking is paid, or cache the overview for a few minutes.
-2. **Admin order search**: it compares the text inside every reference and
-   email. Look up an exact reference first (indexed), and only fall back to
-   the wide search when that finds nothing.
-3. **Admin dashboard and organiser analytics**: the same summary table
-   approach as the overview.
-4. **Event list with a very large catalogue**: profile the list query at
-   10 000+ events on sale; cache the public list for 30 to 60 seconds.
-5. **"My tickets"**: fetch transfers, resale and refund state for all of a
-   customer's tickets in a few queries instead of a few per ticket.
-6. **On MySQL**: set a database statement time limit (for example
-   `max_statement_time`) so slow queries stop with the request instead of
-   holding PHP workers.
+The six slow parts listed in December were fixed and measured again at
+2 000 000 bookings on SQLite, on the same kind of 4-core test machine
+(P95, one person at a time, limiter off):
+
+| Page | December | Now |
+| --- | ---: | ---: |
+| Admin overview | failed (30 s limit) | 5.6 ms (worked out by the cron job) |
+| Admin: find an order by reference | 5 934 ms | 5.2 ms |
+| Admin dashboard | 1 818 ms | 474 ms |
+| Organiser analytics, very large event | 3 353 ms | 573 ms |
+| Public event list | 86 ms | 11.5 ms |
+| Customer: my tickets (about 1 000 tickets) | 150 ms | 97 ms |
+| Admin: customers list, find a customer by email, orders list | not timed | 5 to 8 ms |
+| Customer sign in (60 different accounts) | not timed | 72.5 ms |
+
+Crowds at 2 000 000 bookings (production limits on): 200 visitors browsing
+got 620 pages a second with every answer 200 OK (December: about 110), and
+2 000 visitors pausing 10 seconds got P95 18 ms (December: 22 s). Booking
+rush with 200 buyers: 191.7 bookings a second (December: 222.7). Gate: 200
+scanners, 475 scans a second, every ticket in exactly once (December: 594).
+The rush and gate were each run once; the lower numbers were not re-run to
+tell machine noise from the cost of the new indexes.
+
+What changed: indexes on booking and sign-up dates and on ticket types; the
+Overview reads the period twice instead of a dozen times, and on a big site
+the cron job keeps a copy (every 5 minutes for 7 and 30 days, every 30 for
+90 days and a year; the page says what time its figures are from); exact
+order reference and email searches are tried before the wide search; the
+public event list is kept for 30 seconds when it takes 50 ms or more; My
+tickets reads transfers, resale and refunds once per person; on MySQL a web
+request's statement stops after 25 seconds.
+
+Still slow at 2 000 000 bookings: a partial customer search (part of a name
+or email) reads every account, about 1 s at 1 million accounts and more with
+more; attendees of one very large event about 0.5 s.
+
+**Not measured:** 10 million customer accounts (the test was stopped before
+it was timed), MySQL after these changes, PostgreSQL (not supported), and
+more than one web server. Nothing here shows global scale.
 
 ## Copying the database between SQLite and MySQL (api/migrate-db.php)
 
