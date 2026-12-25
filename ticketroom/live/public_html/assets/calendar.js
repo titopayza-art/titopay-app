@@ -26,7 +26,8 @@ const STYLE = html`<style>
   .cal-cell.out { background: var(--surface); cursor: default; }
   .cal-cell:not(.out):hover, .cal-cell:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
   .cal-n { font-weight: 650; font-size: .9rem; width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 999px; }
-  .cal-cell.today .cal-n { background: var(--t-navy-800); color: #fff; }
+  .cal-cell.today .cal-n { background: var(--navy-800); color: #fff; }
+  html[data-theme="dark"] .cal-cell.today .cal-n { background: var(--navy-600); }
   .cal-tags { display: grid; gap: 3px; min-width: 0; }
   .cal-tag { font-size: .72rem; line-height: 1.3; border-radius: 6px; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cal-tag.h { background: var(--good-bg); color: var(--good); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

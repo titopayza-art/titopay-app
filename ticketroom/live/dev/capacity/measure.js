@@ -85,6 +85,24 @@ async function series(name, c, pathname) {
     const out = { name: "customer: sign in (60 different accounts)", samples: ms.length, p50: pct(ms, 50), p95: pct(ms, 95), p99: pct(ms, 99), max: pct(ms, 100), codes };
     console.log(JSON.stringify(out)); lat.push(out);
   }
+  // Signing up: 30 new accounts, each from its own address (the email is
+  // checked against every account there is).
+  {
+    const ms = []; const codes = {};
+    for (let i = 0; i < 30; i++) {
+      const c = new Client(BASE, DATA);
+      const ip = `10.7.${i >> 8}.${(i & 255) + 1}`;
+      const t = performance.now();
+      let st = 201;
+      try {
+        const me = await c.call("GET", "/api/auth/me", undefined, undefined, { "x-forwarded-for": ip }); c.csrf = me.csrfToken || null;
+        await c.call("POST", "/api/auth/register", { fullName: `New Customer ${i}`, email: `new-${crypto.randomBytes(5).toString("hex")}@capacity.test`, password: `Tst-${crypto.randomBytes(12).toString("base64url")}`, marketingOptIn: false, acceptTerms: true }, 201, { "x-forwarded-for": ip });
+      } catch (e) { const m = String(e.message).match(/-> (\d{3})/); st = m ? +m[1] : 0; }
+      ms.push(performance.now() - t); codes[st] = (codes[st] || 0) + 1;
+    }
+    const out = { name: "customer: sign up (30 new accounts)", samples: ms.length, p50: pct(ms, 50), p95: pct(ms, 95), p99: pct(ms, 99), max: pct(ms, 100), codes };
+    console.log(JSON.stringify(out)); lat.push(out);
+  }
 
   // The door: S scanners, each with their own account, each scanning their own tickets.
   const S = SCANNERS;

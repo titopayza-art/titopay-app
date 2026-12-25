@@ -1152,6 +1152,7 @@ function jobs(): array
             an_prune();
             aig_prune();
             cop_prune();
+            tr_cache_prune();
         }],
         // A copy of the database every day, the newest 14 kept (Admin portal, Backups).
         ['backup', 86400, fn() => backup_take('daily')],

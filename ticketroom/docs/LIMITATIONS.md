@@ -30,7 +30,8 @@ Labelled honestly. Anything marked **SIMULATED** has been tested only against Ti
 * Rate limiting is in-memory (single instance). Use a shared store or the WAF for multiple instances.
 * The checkout locks the event row. That is safe, but it serialises checkouts per event. Load-test before high-demand on-sales; consider a queue or waiting room for big drops.
 * The audit-log hash chain serialises audit writes (advisory lock). Fine at pilot scale.
-* No load test, penetration test, or backup-restore drill has been performed.
+* Load tests ran on a 4-core test machine with synthetic data (docs/CAPACITY.md), not on the live server. No penetration test or backup-restore drill has been performed.
+* On a large site the admin Overview's figures are worked out by the cron job every 5 to 30 minutes, so they can be that old. If cron stops, they stop moving.
 
 ## Decisions outstanding
 

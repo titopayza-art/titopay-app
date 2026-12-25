@@ -2387,9 +2387,17 @@ export function installPrompt() {
 
 // ---------- pull to refresh ----------
 // My tickets and the scanner's counts: pull down from the top to load again.
+// Opened from the home screen there is no browser refresh, so every other page
+// reloads on a pull, unless the person has typed something that would be lost.
 let pull = null;
+const standalone = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const typedSomething = () => [...document.querySelectorAll("main input, main textarea")].some((el) => !["hidden", "checkbox", "radio", "file", "submit", "button"].includes(el.type) && el.value !== el.defaultValue);
+const reloadPage = { when: () => !typedSomething(), run: () => new Promise(() => location.reload()) };
 export function pullToRefresh(when, run) {
   pull = { when, run };
+  ptrSetup();
+}
+function ptrSetup() {
   if ($(".ptr")) return;
   document.documentElement.classList.add("ptr-on");
   const ind = document.createElement("div");
@@ -2398,11 +2406,15 @@ export function pullToRefresh(when, run) {
   render(ind, svgIcon("refresh", 20));
   document.body.append(ind);
   const READY = 120;
-  let y0 = null, dy = 0, busy = false;
+  let y0 = null, dy = 0, busy = false, act = null;
   const place = (d) => { ind.style.transform = d ? `translate(-50%, ${Math.min(d * 0.5, 72)}px) rotate(${Math.round(d * 1.5)}deg)` : ""; };
   window.addEventListener("touchstart", (e) => {
     y0 = null;
-    if (busy || e.touches.length !== 1 || window.scrollY > 0 || $("dialog[open], .scan-cam:not([hidden])") || !pull.when()) return;
+    if (busy || e.touches.length !== 1 || window.scrollY > 0 || $("dialog[open], .scan-cam:not([hidden]), .nav.open")) return;
+    // Not from inside something that scrolls or pans by itself (a menu, a map, a seat plan, a drawing).
+    for (let n = e.target; n && n !== document.body; n = n.parentElement) if (n.scrollTop > 0 || n.matches?.("canvas, iframe, .seatmap, .loc-map, .chat-panel, [data-no-ptr]")) return;
+    act = pull?.when() ? pull : reloadPage.when() ? reloadPage : null;
+    if (!act) return;
     y0 = e.touches[0].clientY; dy = 0;
   }, { passive: true });
   window.addEventListener("touchmove", (e) => {
@@ -2420,7 +2432,7 @@ export function pullToRefresh(when, run) {
     if (!go) { ind.classList.remove("pulling"); place(0); return; }
     busy = true;
     ind.classList.add("busy");
-    try { await pull.run(); } catch (err) { toast(err.message || "Could not refresh. Try again.", "bad"); }
+    try { await act.run(); } catch (err) { toast(err.message || "Could not refresh. Try again.", "bad"); }
     busy = false;
     ind.classList.remove("busy", "pulling");
     place(0);
@@ -2453,3 +2465,4 @@ function revealOnScroll() {
   scan();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", revealOnScroll); else revealOnScroll();
+if (standalone() && matchMedia("(pointer: coarse)").matches) { if (document.body) ptrSetup(); else document.addEventListener("DOMContentLoaded", ptrSetup); }

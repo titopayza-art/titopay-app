@@ -133,6 +133,11 @@ function tr_cache_write(string $key, $v): void
     if (@file_put_contents($tmp, json_encode(['v' => $v])) !== false) @rename($tmp, $file); else @unlink($tmp);
 }
 function tr_cache_forget(string $key): void { @unlink(tr_cache_file($key)); }
+// Kept copies nobody has asked for in a day (old browse filters) are removed.
+function tr_cache_prune(): void
+{
+    foreach (glob(data_dir() . '/cache/*') ?: [] as $f) if (is_file($f) && (int) @filemtime($f) < time() - 86400) @unlink($f);
+}
 
 // ============================================================== database
 const BOOL_COLS = ['is_free', 'featured', 'transfers_enabled', 'attendee_names_required', 'resale_enabled', 'cashless_enabled', 'can_scan', 'can_manage_tags', 'active', 'granted',

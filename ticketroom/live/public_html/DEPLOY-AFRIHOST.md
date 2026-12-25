@@ -415,9 +415,10 @@ previews the page. Turn it off on the same card.
 
 ## 12. Cron job (required)
 
-Email, reminders, expiring holds, the daily backup and the alert email run
-from a cron job. Without it they only run when someone happens to visit the
-site, and on a quiet night nothing goes out.
+Email, reminders, expiring holds, the daily backup, the alert email and, on a
+large site, the admin Overview's figures run from a cron job. Without it they
+only run when someone happens to visit the site, and on a quiet night nothing
+goes out.
 
 1. cPanel → **Cron Jobs**. Under **Cron Email**, leave your own address:
    the job prints nothing when all is well, so you only hear about problems.
@@ -583,3 +584,10 @@ stops working if the ticket is transferred.
 
 The cron job in step 12 is required. The jobs also run after visitors'
 requests, but that is only a fallback.
+
+One job runs only from cron. When the admin Overview takes 2 seconds or more
+to work out (a site with hundreds of thousands of bookings), the cron job works
+it out in the background: every 5 minutes for the 7- and 30-day views, every
+30 minutes for 90 days and a year. The Overview then opens at once and says
+what time its figures are from. If cron stops, those figures stop moving and
+the ops health check reports the stopped cron job.

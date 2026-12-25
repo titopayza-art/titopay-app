@@ -48,7 +48,10 @@ const uuid = () => crypto.randomUUID();
 const WIDTHS = [[390, 844], [1366, 900]];
 // The crawl also runs at 1180 wide: a laptop where the side menu leaves the
 // least room. TR_UX_SIZES="390x844,1024x768" crawls other sizes instead.
-const CRAWL_SIZES = process.env.TR_UX_SIZES ? process.env.TR_UX_SIZES.split(",").map((x) => x.split("x").map(Number)) : [[390, 844], [1180, 800], [1366, 900]];
+// Night mode is crawled too, on a phone and a laptop ("390x844:dark" in TR_UX_SIZES).
+const CRAWL_SIZES = process.env.TR_UX_SIZES
+  ? process.env.TR_UX_SIZES.split(",").map((x) => { const [wh, scheme] = x.split(":"); return [...wh.split("x").map(Number), ...(scheme ? [scheme] : [])]; })
+  : [[390, 844], [1180, 800], [1366, 900], [390, 844, "dark"], [1366, 900, "dark"]];
 // Words and phrases that read as generic filler, plus emoji, flags and text symbols used as icons
 // (icons must be real SVG line icons; arrows in written menu paths are fine).
 const HYPE = /\b(?:seamless(?:ly)?|elevate[sd]?|unlock (?:your|the|new)|effortless(?:ly)?|empower(?:s|ing)?|robust|world-class|game-chang\w*|next-level|cutting-edge|journey|vibrant|curated|unforgettable|hassle-free|one-stop|whether you're|in today's|lorem|ipsum|dummy|todo|no surprises|in seconds|look no further|like never before)\b|[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1F5FF}\u{1F600}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}]/giu;
@@ -119,9 +122,10 @@ async function fixtures() {
 
 // ---------------------------------------------------------------- the page audit (runs in the browser)
 function pageAudit({ phone, portal, HYPE_SOURCE }) {
-  const out = { contrast: [], words: [], raw: [], empty: [], ids: [], badges: [], tap: [], strips: [], money: [], plurals: [], layout: [], side: null };
+  const out = { contrast: [], icons: [], words: [], raw: [], empty: [], ids: [], badges: [], tap: [], strips: [], money: [], plurals: [], layout: [], side: null };
   const d = document.documentElement;
-  const visible = (el) => {
+  // shown: drawn on screen, whether or not screen readers skip it (decorative icons are aria-hidden).
+  const visible = (el, shown = false) => {
     if (!el.isConnected) return false;
     // Inside a closed <details> (but not its summary): laid out, not shown.
     const shut = el.closest("details:not([open])");
@@ -131,7 +135,7 @@ function pageAudit({ phone, portal, HYPE_SOURCE }) {
     for (let n = el; n && n !== document; n = n.parentElement) {
       const s = getComputedStyle(n);
       if (s.display === "none" || s.visibility === "hidden" || +s.opacity < 0.05) return false;
-      if (n.hidden || n.getAttribute("aria-hidden") === "true") return false;
+      if (n.hidden || (!shown && n.getAttribute("aria-hidden") === "true")) return false;
       if (s.clip === "rect(0px, 0px, 0px, 0px)" || (s.position === "absolute" && r.width <= 1 && r.height <= 1)) return false;
     }
     return true;
@@ -180,6 +184,27 @@ function pageAudit({ phone, portal, HYPE_SOURCE }) {
     let worst = 99;
     for (const bg of bgs) worst = Math.min(worst, ratio(fg[3] < 1 ? over(fg, bg) : fg, bg));
     if (worst < 4.5) out.contrast.push(`${worst.toFixed(2)}:1 "${text.slice(0, 40)}" (${describe(el)})`);
+  }
+  // Icons (SVGs up to 64px) need 3:1 against what is behind them, the WCAG
+  // rule for graphics: a navy icon on a night-mode card fails this. Brand
+  // marks and badges in their own colours (logos, wallet and Google buttons) are left out.
+  for (const svg of document.querySelectorAll("body svg")) {
+    const r = svg.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10 || r.width > 64 || r.height > 64 || !visible(svg, true)) continue;
+    if (svg.closest(".brand, .logo, .trs-mark, .btn-google, .wallet-badge, .wallet-btn, .ticket, .qr-preview, .t-qr, [data-brand]")) continue;
+    const shape = [...svg.querySelectorAll("path, rect, circle, line, polyline, polygon, ellipse")].find((sh) => {
+      const s = getComputedStyle(sh);
+      return s.visibility !== "hidden" && s.display !== "none" && ((s.stroke !== "none" && parseFloat(s.strokeWidth) > 0) || s.fill !== "none");
+    });
+    if (!shape) continue;
+    const s = getComputedStyle(shape);
+    const paint = parse(s.stroke !== "none" && parseFloat(s.strokeWidth) > 0 ? s.stroke : s.fill);
+    if (!paint || paint[3] === 0) continue;
+    const op = parseFloat(getComputedStyle(svg).opacity) * parseFloat(s.opacity) * (parseFloat(s.strokeOpacity || "1") || 1);
+    const bgs = backgrounds(svg); if (!bgs) continue;
+    let worst = 99;
+    for (const bg of bgs) worst = Math.min(worst, ratio(over([paint[0], paint[1], paint[2], paint[3] * op], bg), bg));
+    if (worst < 3) out.icons.push(`${worst.toFixed(2)}:1 icon in ${describe(svg.parentElement)}`);
   }
   // Words and punctuation the style guide rules out, raw codes and JSON. Text a
   // person typed (marked data-user-text, such as a Copilot conversation title) is theirs, not the site's.
@@ -283,8 +308,8 @@ function pageAudit({ phone, portal, HYPE_SOURCE }) {
 // ---------------------------------------------------------------- browser
 let browser;
 const EXPECTED_FAIL = [(r) => r.failure === "net::ERR_ABORTED"];
-async function newCtx([width, height], cookies = []) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+async function newCtx([width, height, scheme], cookies = []) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: scheme || "light" });
   await ctx.addInitScript(() => { try { localStorage.setItem("tr_consent", JSON.stringify({ v: 1, at: new Date().toISOString(), functional: false, analytics: false })); } catch {} });
   if (cookies.length) await ctx.addCookies(cookies.map(([name, value]) => ({ name, value, url: BASE })));
   ctx.problems = [];
@@ -314,7 +339,7 @@ async function auditNow(p, ctx, phone, portal = false) {
   const list = [];
   if (a.side) list.push(`sideways: ${a.side}`);
   for (const x of probs) list.push(x);
-  for (const [k, label] of [["contrast", "contrast"], ["words", "dash or !"], ["raw", "raw"], ["empty", "empty box"], ["ids", "repeated id"], ["badges", "badge case"], ["tap", "tap target"], ["strips", "strip"], ["money", "money without cents"], ["plurals", "plural"], ["layout", "layout"]]) {
+  for (const [k, label] of [["contrast", "contrast"], ["icons", "icon contrast"], ["words", "dash or !"], ["raw", "raw"], ["empty", "empty box"], ["ids", "repeated id"], ["badges", "badge case"], ["tap", "tap target"], ["strips", "strip"], ["money", "money without cents"], ["plurals", "plural"], ["layout", "layout"]]) {
     { const cap = process.env.TR_UX_ALL ? 999 : 6; if (a[k].length) list.push(`${label}: ${[...new Set(a[k])].slice(0, cap).join("; ")}${a[k].length > cap ? ` (+${a[k].length - cap})` : ""}`); }
   }
   return list;
@@ -355,7 +380,7 @@ async function crawl(F, sessions) {
   ];
   for (const size of CRAWL_SIZES) {
     const phone = size[0] < 600;
-    const tag = `@${size[0]}`;
+    const tag = `@${size[0]}${size[2] ? ` ${size[2]}` : ""}`;
     // Public pages, signed out.
     {
       const ctx = await newCtx(size); const p = await openPage(ctx);
@@ -415,7 +440,7 @@ async function crawl(F, sessions) {
   // One sign-in per account (sign-in codes and attempts are rate limited).
   Object.assign(sessions, { customer: cookiesOf(F.cust), organiser: cookiesOf(F.org), admin: cookiesOf(F.admin), staff: cookiesOf(F.door), vendor: cookiesOf(F.bar), retail: cookiesOf(F.shop) });
 
-  await test("crawl: every portal page at 390, 1180 and 1366 is clean", async () => {
+  await test("crawl: every portal page at 390, 1180 and 1366, and in night mode at 390 and 1366, is clean", async () => {
     await crawl(F, sessions);
     fs.writeFileSync(path.join(DIR, "ux-crawl.txt"), crawlFailures.join("\n") + "\n");
     assert(!crawlFailures.length, `${crawlFailures.length} page(s):\n  ${crawlFailures.join("\n  ")}`);

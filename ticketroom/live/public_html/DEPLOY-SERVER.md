@@ -56,6 +56,12 @@ website, readable by the site's user only) with the database connection:
 For a separate database server use `'host' => '10.0.0.5', 'port' => 3306`
 instead of `socket`, on a private network only.
 
+A single database statement from a web request stops after 25 seconds, so a
+slow query cannot keep a PHP worker busy after the visitor has gone. Add
+`'statementSeconds' => 40` to the `database` settings to change it (MariaDB
+`max_statement_time`; on MySQL 8 `max_execution_time`, which covers reads only). The cron job and the
+command-line tools have no such limit.
+
 ## 5. First owner
 
 1. Create a bootstrap secret, as for Afrihost:

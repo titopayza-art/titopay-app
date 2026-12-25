@@ -1,4 +1,4 @@
-// The live site as a phone app (A1-A9): home-screen install, the offline app
+// The live site as a phone app (A1-A10): home-screen install, the offline app
 // shell, bottom tab bars, tap targets, the full-screen gate scanner, layout
 // shift, the install offer, pull to refresh, loading placeholders and motion.
 //
@@ -410,6 +410,41 @@ const CAMERA_STUB = () => {
       await p.locator("#mc").waitFor();
       const r = await p.evaluate(() => ({ font: getComputedStyle(document.querySelector("#mc")).fontSize, touch: getComputedStyle(document.documentElement).touchAction, tap: getComputedStyle(document.documentElement).webkitTapHighlightColor }));
       assert(r.font === "16px" && r.touch === "manipulation" && /0\)$|transparent/.test(r.tap), JSON.stringify(r));
+    });
+  });
+
+  await test("A10 opened from the home screen, a pull on any page shows the spinner and reloads it, but not over typed text; the browser keeps its own refresh", async () => {
+    const asApp = () => Object.defineProperty(navigator, "standalone", { configurable: true, get: () => true });
+    for (const url of ["/help", `/events/${SEED.events.paid.slug}`]) {
+      const ctx = await newCtx(PHONE); await ctx.addInitScript(asApp);
+      await ctx.addInitScript(() => { try { sessionStorage.setItem("__loads", String(Number(sessionStorage.getItem("__loads") || 0) + 1)); } catch {} });
+      const p = await openPage(ctx);
+      try {
+        await p.goto(BASE + url); await settle(p);
+        assert(await p.locator(".ptr").count() === 1, `${url}: the spinner is there`);
+        const icon = await p.evaluate(() => { const s = getComputedStyle(document.querySelector(".ptr")); return { bg: s.backgroundColor, fg: s.color }; });
+        assert(icon.bg !== icon.fg, `${url}: the spinner can be seen ${JSON.stringify(icon)}`);
+        await pullDown(p);
+        await p.waitForFunction(() => sessionStorage.getItem("__loads") === "2", null, { timeout: 8000 });
+        assert(!ctx.problems.length, ctx.problems.join("; "));
+      } finally { await ctx.close(); }
+    }
+    // Something typed in a form is not thrown away by a pull.
+    {
+      const ctx = await newCtx(PHONE); await ctx.addInitScript(asApp);
+      const p = await openPage(ctx);
+      try {
+        await p.goto(BASE + "/contact"); await settle(p);
+        await p.locator("main textarea").first().fill("A question about group bookings");
+        await p.evaluate(() => { window.__still = true; window.scrollTo(0, 0); });
+        await pullDown(p); await p.waitForTimeout(1500);
+        assert(await p.evaluate(() => window.__still === true), "the page was not reloaded over the typed message");
+      } finally { await ctx.close(); }
+    }
+    // In the browser (not the home-screen app) the page leaves pull to refresh to the browser.
+    await onPage(PHONE, null, "/help", async (p) => {
+      assert(await p.locator(".ptr").count() === 0, "no extra spinner in the browser");
+      assert(await p.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY) === "auto", "the browser's own pull to refresh is left on");
     });
   });
 

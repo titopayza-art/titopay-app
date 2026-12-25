@@ -1232,7 +1232,7 @@ async function sellPage() {
   const commissionPct = String(Number((Number(fees.organiserCommissionBps ?? 500) / 100).toFixed(2)));
   const cashlessCommissionPct = (Number(fees.cashlessVendorCommissionBps ?? 0) / 100).toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
   const tile = (icon, t, s) => html`<div class="card flat center"><div aria-hidden="true">${raw(icon)}</div><h3 class="mt">${t}</h3><p class="muted mb-0">${s}</p></div>`;
-  const ic = (d) => `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0B1D3F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const ic = (d) => `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" style="color: var(--t-navy-900)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   render(main, html`<section class="hero"><div class="wrap"><span class="cat-label">For organisers</span><h1>Tickets, entry and payouts <b>in one place</b></h1>
       <p class="lead">List your event, sell or give away tickets, scan people in at the door and see who came. Built in South Africa, for South African events.</p>
       <div class="row"><button class="btn btn-primary" data-apply>Create an organiser account</button><a class="btn btn-outline-light" href="/organisers">Organiser login</a></div></div></section>
