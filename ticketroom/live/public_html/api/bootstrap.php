@@ -44,6 +44,7 @@ require TR_APP . '/lib/languages.php';
 require TR_APP . '/lib/aiguard.php';
 require TR_APP . '/lib/copilot.php';
 require TR_APP . '/lib/copilot_insights.php';
+require TR_APP . '/lib/feedback.php';
 require TR_APP . '/lib/aigw.php';
 require TR_APP . '/lib/proposals.php';
 require TR_APP . '/lib/maps.php';
@@ -252,7 +253,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 86;
+const SCHEMA_VERSION = 87;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -695,6 +696,21 @@ const UPGRADES = [
     // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
     // indexed (it holds a 24-character time; nothing is cut).
     // MOVE by TicketRoom: run club alerts (routes/move.php).
+    // Questions and replies on a feedback report through a private reply link (routes/feedback.php).
+    87 => [
+        'ALTER TABLE feedback ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0',
+        "CREATE TABLE IF NOT EXISTS feedback_messages ( id TEXT PRIMARY KEY, feedback_id TEXT NOT NULL REFERENCES feedback(id), author TEXT NOT NULL CHECK (author IN ('staff','customer')), staff_id TEXT REFERENCES users(id), body TEXT NOT NULL, screenshot TEXT, created_at TEXT NOT NULL )",
+        'CREATE INDEX IF NOT EXISTS feedback_messages_fb_idx ON feedback_messages (feedback_id, created_at)',
+        'CREATE TABLE IF NOT EXISTS feedback_links ( token_hash TEXT PRIMARY KEY, feedback_id TEXT NOT NULL REFERENCES feedback(id), created_by TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS feedback_links_fb_idx ON feedback_links (feedback_id)',
+        'mysql' => [
+            'ALTER TABLE feedback ADD COLUMN waiting BIGINT NOT NULL DEFAULT 0',
+            'CREATE TABLE IF NOT EXISTS feedback_messages (id VARCHAR(36) NOT NULL PRIMARY KEY, feedback_id VARCHAR(36) NOT NULL, author VARCHAR(10) NOT NULL, staff_id VARCHAR(36) NULL, body MEDIUMTEXT NOT NULL, screenshot VARCHAR(40) NULL, created_at VARCHAR(40) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
+            'CREATE INDEX feedback_messages_fb_idx ON feedback_messages (feedback_id, created_at)',
+            'CREATE TABLE IF NOT EXISTS feedback_links (token_hash VARCHAR(64) NOT NULL PRIMARY KEY, feedback_id VARCHAR(36) NOT NULL, created_by VARCHAR(36) NULL, created_at VARCHAR(40) NOT NULL, expires_at VARCHAR(40) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
+            'CREATE INDEX feedback_links_fb_idx ON feedback_links (feedback_id)',
+        ],
+    ],
     // Feedback and problem reports from the footer link (routes/feedback.php).
     86 => [
         "CREATE TABLE IF NOT EXISTS feedback ( id TEXT PRIMARY KEY, reference TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('problem','idea','other')), message TEXT NOT NULL, email TEXT, user_id TEXT REFERENCES users(id), page TEXT, device TEXT, screenshot TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','done')), created_at TEXT NOT NULL, done_at TEXT, done_by TEXT )",

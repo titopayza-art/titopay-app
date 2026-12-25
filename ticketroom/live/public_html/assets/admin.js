@@ -1,6 +1,6 @@
 // TicketRoom back office. The server enforces every permission; the UI only
 // hides what a role cannot do.
-import { refreshButtons, categoryLabel, barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime } from "/assets/core.js";
+import { refreshButtons, categoryLabel, barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime, copyLinkHtml, wireCopyLink } from "/assets/core.js";
 import { teamSection, teamActivity } from "/assets/team.js";
 // Today in South Africa, as YYYY-MM-DD.
 const saDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" });
@@ -1283,22 +1283,70 @@ async function terminals() {
 // Support: every question is a conversation. Customer care replies (by
 // email), or passes it to the organiser it belongs to, who replies from their
 // portal. "With organiser" shows who has it.
-// Feedback and problem reports sent from the footer link, newest first, with any screenshot.
+// "iPhone · Safari · 390×844" from the browser string and window size sent with a report.
+function deviceShort(d) {
+  if (!d) return "";
+  const [ua, size] = String(d).split(" | ");
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /CrOS/.test(ua) ? "Chromebook" : /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  const br = /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /OPR\//.test(ua) ? "Opera" : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  const out = [os, br, (size || "").replace("x", "×")].filter(Boolean).join(" · ");
+  return out || ua.slice(0, 40);
+}
+// The last 30 days at a glance, worked out without AI (lib/feedback.php). Copilot reads the same figures.
+function feedbackSummary(sum) {
+  const list = (title, items, empty) => html`<div class="fb-sum-col"><h3>${title}</h3>${items.length ? html`<ol>${items.map((t) => html`<li><span>${t.name}</span><span class="muted">${t.count}</span></li>`)}</ol>` : html`<p class="small muted mb-0">${empty}</p>`}</div>`;
+  const trend = sum.thisWeek > sum.lastWeek ? "up from" : sum.thisWeek < sum.lastWeek ? "down from" : "the same as";
+  return html`<section class="card fb-sum"><div class="fb-sum-head"><h2>Last 30 days</h2><button class="btn btn-ghost btn-sm" data-fb-cop>Ask Copilot to summarise</button></div>
+    <p class="mb-0">${plural(sum.total, "report", "reports")}: ${sum.kinds.problem} problems, ${sum.kinds.idea} ideas, ${sum.kinds.other} other. ${sum.thisWeek} this week, ${trend} ${sum.lastWeek} last week.
+      ${sum.oldestOpen ? html`Oldest not dealt with: <span class="mono">${sum.oldestOpen.reference}</span>, ${sum.oldestOpen.days ? `${plural(sum.oldestOpen.days, "day", "days")} old` : "from today"}.` : ""}</p>
+    <div class="fb-sum-grid">${list("Recurring themes", sum.themes, "Nothing repeats yet.")}${list("Pages with problems", sum.problemPages.map((x) => ({ ...x, name: x.name === "/" ? "Home page" : x.name })), "No problems reported.")}${list("Devices with problems", sum.problemDevices, "No problems reported.")}</div>
+    ${sum.repeats.length ? html`<p class="small muted mb-0">Sent more than once: ${sum.repeats.slice(0, 3).map((r) => `${r.refs[0]} (${r.count} times)`).join(", ")}</p>` : ""}</section>`;
+}
+
+// Feedback and problem reports sent from the footer link: new first, then those waiting for
+// the person's answer, then done. "Ask for more detail" gives a private reply link to send by
+// WhatsApp, SMS or email; the person answers on the site.
 async function feedbackPage() {
-  const { feedback } = await get("/api/admin/feedback");
-  const fresh = feedback.filter((f) => f.status === "new");
-  render(main, html`${head("Feedback", `${plural(fresh.length, "new report", "new reports")} · problems and ideas sent from the Feedback link on every page`)}
-    ${tbl(["When", "Kind", "Message", "From", "Page", ""], feedback.map((f) => html`<tr class="${f.status === "done" ? "fb-done" : ""}"><td class="small">${fmtDateTime(f.created_at)}<div class="tiny muted mono">${f.reference}</div></td>
-      <td>${f.kind === "problem" ? html`<span class="badge bad">Problem</span>` : f.kind === "idea" ? html`<span class="badge good">Idea</span>` : html`<span class="badge">Other</span>`}</td>
-      <td><div class="fb-msg">${f.message}</div>${Number(f.has_screenshot) ? html`<button class="btn btn-ghost btn-sm mt" data-shot="${f.id}">View screenshot</button>` : ""}</td>
-      <td class="small">${f.user_name ? html`<strong>${f.user_name}</strong><br>` : ""}${f.email ? html`<a href="mailto:${f.email}?subject=${encodeURIComponent(`Your TicketRoom feedback ${f.reference}`)}">${f.email}</a>` : html`<span class="muted">No email</span>`}</td>
-      <td class="small"><span class="mono">${f.page || "–"}</span><div class="tiny muted fb-device">${f.device || ""}</div></td>
-      <td>${f.status === "new" ? html`<button class="btn btn-ghost btn-sm" data-fb-status="done" data-id="${f.id}">Mark done</button>` : html`<span class="badge plain">Done</span><div><button class="btn-link small" data-fb-status="new" data-id="${f.id}">Reopen</button></div>`}</td></tr>`), "No feedback yet.")}`);
-  $$("[data-shot]").forEach((b) => b.addEventListener("click", async () => {
-    const r = await get(`/api/admin/feedback/${b.dataset.shot}/screenshot`);
-    dialog("Screenshot", html`<img class="fb-full" src="${r.dataUrl}" alt="Screenshot sent with the report">`, { wide: true });
-  }));
+  const [{ feedback }, sum] = await Promise.all([get("/api/admin/feedback"), get("/api/admin/feedback/summary?days=30")]);
+  const fresh = feedback.filter((f) => f.status === "new" && !Number(f.waiting)).length, waiting = feedback.filter((f) => f.status === "new" && Number(f.waiting)).length;
+  const kind = (k) => k === "problem" ? html`<span class="badge bad">Problem</span>` : k === "idea" ? html`<span class="badge good">Idea</span>` : html`<span class="badge">Other</span>`;
+  render(main, html`${head("Feedback", `${plural(fresh, "new report", "new reports")}${waiting ? ` \u00b7 ${waiting} waiting for an answer` : ""} \u00b7 sent from the Feedback link on every page`)}
+    ${sum.total ? feedbackSummary(sum) : ""}
+    ${feedback.length ? html`<div class="fb-list">${feedback.map((f) => html`<article class="card fb-item ${f.status === "done" ? "fb-done" : ""}">
+      <div class="fb-top">${kind(f.kind)}<span class="mono tiny muted">${f.reference}</span><span class="tiny muted">${fmtDateTime(f.created_at)}</span>
+        ${f.status === "done" ? html`<span class="badge plain">Done</span>` : Number(f.waiting) ? html`<span class="badge amber plain">Waiting for their answer</span>` : f.messages.length ? html`<span class="badge good plain">They replied</span>` : ""}</div>
+      <p class="fb-msg">${f.message}</p>
+      <div class="fb-meta small muted"><span>${f.user_name ? html`<strong>${f.user_name}</strong> ` : ""}${f.email ? html`<a href="mailto:${f.email}">${f.email}</a>` : "No email"}</span>
+        <span class="mono">${f.page || "\u2013"}</span><span title="${f.device || ""}">${deviceShort(f.device)}</span></div>
+      ${f.messages.length ? html`<ol class="fb-thread">${f.messages.map((m) => html`<li class="fb-m ${m.author === "staff" ? "mine" : "theirs"}"><div class="fb-who">${m.author === "staff" ? `${m.staff_name || "Staff"} asked` : "They replied"} \u00b7 ${fmtDateTime(m.created_at)}</div><p>${m.body}</p>${Number(m.has_screenshot) ? html`<button class="btn-link small" data-mshot="${m.id}">View screenshot</button>` : ""}</li>`)}</ol>` : ""}
+      <div class="fb-actions">${Number(f.has_screenshot) ? html`<button class="btn btn-ghost btn-sm" data-shot="${f.id}">View screenshot</button>` : ""}
+        <button class="btn btn-ghost btn-sm" data-ask="${f.id}">Ask for more detail</button>
+        ${f.status === "new" ? html`<button class="btn btn-ghost btn-sm" data-fb-status="done" data-id="${f.id}">Mark done</button>` : html`<button class="btn-link small" data-fb-status="new" data-id="${f.id}">Reopen</button>`}</div>
+    </article>`)}</div>` : html`<div class="card pad-lg muted">No feedback yet.</div>`}`);
+  $("[data-fb-cop]")?.addEventListener("click", () => askCopilot("Summarise the feedback from the last 30 days: the main themes, what to fix first, and anything urgent."));
+  const showShot = async (url) => { const r = await get(url); dialog("Screenshot", html`<img class="fb-full" src="${r.dataUrl}" alt="Screenshot sent with the report">`, { wide: true }); };
+  $$("[data-shot]").forEach((b) => b.addEventListener("click", () => showShot(`/api/admin/feedback/${b.dataset.shot}/screenshot`)));
+  $$("[data-mshot]").forEach((b) => b.addEventListener("click", () => showShot(`/api/admin/feedback/messages/${b.dataset.mshot}/screenshot`)));
   $$("[data-fb-status]").forEach((b) => b.addEventListener("click", async () => { await patch(`/api/admin/feedback/${b.dataset.id}`, { status: b.dataset.fbStatus }); feedbackPage(); }));
+  $$("[data-ask]").forEach((b) => b.addEventListener("click", () => {
+    const f = feedback.find((x) => x.id === b.dataset.ask);
+    const dlg = dialog("Ask for more detail", html`<form class="stack" novalidate><p class="small muted mb-0">Your question goes on <span class="mono">${f.reference}</span>. You get a private link to send by WhatsApp, SMS or email, and they answer on the site.</p>
+      <div class="field"><label for="fb-q">Your question</label><textarea id="fb-q" name="message" rows="4" minlength="2" maxlength="2000" required placeholder="Which phone were you using, and what did the screen say?"></textarea></div>
+      <button class="btn btn-primary">Get the link</button></form>`);
+    const form = $("form", dlg);
+    onSubmit(form, async (v) => {
+      const r = await post(`/api/admin/feedback/${f.id}/ask`, { message: v.message });
+      const link = location.origin + r.link;
+      const text = `TicketRoom: we have a question about your feedback ${f.reference}. Reply here: ${link}`;
+      render(form, html`<div class="callout good" role="status">Question saved. Send this private link to the person.</div>${copyLinkHtml(link)}
+        <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn btn-ghost btn-sm" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">WhatsApp</a>
+          <a class="btn btn-ghost btn-sm" href="sms:?&body=${encodeURIComponent(text)}">SMS</a>
+          ${f.email ? html`<a class="btn btn-ghost btn-sm" href="mailto:${f.email}?subject=${encodeURIComponent(`Your TicketRoom feedback ${f.reference}`)}&body=${encodeURIComponent(text)}">Email</a>` : ""}</div>
+        <p class="tiny muted mb-0">The link works for 60 days. Anyone with it can read and reply to this report.</p>`);
+      wireCopyLink(form);
+      feedbackPage();
+    });
+  }));
 }
 
 async function support() {

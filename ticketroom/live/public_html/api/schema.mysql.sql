@@ -2726,6 +2726,7 @@ CREATE TABLE feedback (
   created_at VARCHAR(40) NOT NULL,
   done_at MEDIUMTEXT,
   done_by MEDIUMTEXT,
+  waiting BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   FOREIGN KEY (user_id) REFERENCES users (id),
   CHECK (kind IN ('problem','idea','other')),
@@ -2733,6 +2734,34 @@ CREATE TABLE feedback (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
 ;;
 CREATE INDEX feedback_status_idx ON feedback (status, created_at)
+;;
+CREATE TABLE feedback_messages (
+  id VARCHAR(191) NOT NULL,
+  feedback_id VARCHAR(191) NOT NULL,
+  author MEDIUMTEXT NOT NULL,
+  staff_id VARCHAR(191),
+  body MEDIUMTEXT NOT NULL,
+  screenshot MEDIUMTEXT,
+  created_at VARCHAR(40) NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (staff_id) REFERENCES users (id),
+  FOREIGN KEY (feedback_id) REFERENCES feedback (id),
+  CHECK (author IN ('staff','customer'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX feedback_messages_fb_idx ON feedback_messages (feedback_id, created_at)
+;;
+CREATE TABLE feedback_links (
+  token_hash VARCHAR(191) NOT NULL,
+  feedback_id VARCHAR(191) NOT NULL,
+  created_by MEDIUMTEXT,
+  created_at MEDIUMTEXT NOT NULL,
+  expires_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (token_hash),
+  FOREIGN KEY (feedback_id) REFERENCES feedback (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX feedback_links_fb_idx ON feedback_links (feedback_id)
 ;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;

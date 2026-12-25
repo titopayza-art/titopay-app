@@ -1951,5 +1951,10 @@ CREATE TABLE event_slots ( event_id TEXT NOT NULL REFERENCES events(id), slot TE
 -- Upgrade 79: a short staff file for each person on the admin team (admin Staff & roles).
 CREATE TABLE IF NOT EXISTS staff_profiles ( user_id TEXT PRIMARY KEY REFERENCES users(id), job_title TEXT, started_on TEXT, phone TEXT, emergency_contact TEXT, notes TEXT, updated_by TEXT REFERENCES users(id), updated_at TEXT NOT NULL );
 -- Upgrade 86: feedback and problem reports sent from the footer link (Admin portal, Feedback).
-CREATE TABLE IF NOT EXISTS feedback ( id TEXT PRIMARY KEY, reference TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('problem','idea','other')), message TEXT NOT NULL, email TEXT, user_id TEXT REFERENCES users(id), page TEXT, device TEXT, screenshot TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','done')), created_at TEXT NOT NULL, done_at TEXT, done_by TEXT );
+CREATE TABLE IF NOT EXISTS feedback ( id TEXT PRIMARY KEY, reference TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('problem','idea','other')), message TEXT NOT NULL, email TEXT, user_id TEXT REFERENCES users(id), page TEXT, device TEXT, screenshot TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','done')), created_at TEXT NOT NULL, done_at TEXT, done_by TEXT, waiting INTEGER NOT NULL DEFAULT 0 );
 CREATE INDEX IF NOT EXISTS feedback_status_idx ON feedback (status, created_at);
+-- Upgrade 87: questions and replies on a report, through a private reply link (no email needed).
+CREATE TABLE IF NOT EXISTS feedback_messages ( id TEXT PRIMARY KEY, feedback_id TEXT NOT NULL REFERENCES feedback(id), author TEXT NOT NULL CHECK (author IN ('staff','customer')), staff_id TEXT REFERENCES users(id), body TEXT NOT NULL, screenshot TEXT, created_at TEXT NOT NULL );
+CREATE INDEX IF NOT EXISTS feedback_messages_fb_idx ON feedback_messages (feedback_id, created_at);
+CREATE TABLE IF NOT EXISTS feedback_links ( token_hash TEXT PRIMARY KEY, feedback_id TEXT NOT NULL REFERENCES feedback(id), created_by TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL );
+CREATE INDEX IF NOT EXISTS feedback_links_fb_idx ON feedback_links (feedback_id);

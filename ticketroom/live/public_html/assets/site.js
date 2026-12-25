@@ -1,4 +1,4 @@
-import { feedbackDialog, basketGet, basketSet, trackVisit, printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
+import { feedbackDialog, shotField, shotFieldHtml, basketGet, basketSet, trackVisit, printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
 import { documents, ORDER, VERSION, EFFECTIVE } from "/assets/legal.js?build=2026-10-22-phases";
 import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
 // Google Maps parts (off until an admin turns them on): see assets/maps.js.
@@ -1565,7 +1565,46 @@ function wireSupport(root) {
   $("[data-open-chat]", root)?.addEventListener("click", () => window.dispatchEvent(new CustomEvent("tr:chat")));
 }
 
+// A feedback report's conversation, opened from its private reply link (/help#fb=REF&k=KEY).
+// The key stays after the #, so it is sent only in the request body, never in a URL.
+async function feedbackThread(ref, key) {
+  document.title = "Your feedback | TicketRoom";
+  const KIND = { problem: "A problem", idea: "An idea", other: "Something else" };
+  const draw = async (note = "") => {
+    let t;
+    try { t = await post("/api/site/feedback/thread", { reference: ref, key }); }
+    catch (err) {
+      render(main, html`<div class="wrap section"><div class="card pad-lg stack"><h1>Link not valid</h1><p class="mb-0">${err.message}</p><div><button class="btn btn-primary" data-fb-new>Send a new message</button></div></div></div>`);
+      $("[data-fb-new]", main).addEventListener("click", () => feedbackDialog());
+      return;
+    }
+    const when = (d) => fmtDate(d, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    render(main, html`<div class="wrap section fb-page stack-lg"><div><h1>Your feedback</h1><p class="lead mb-0"><span class="mono">${t.reference}</span> \u00b7 ${KIND[t.kind] || "Feedback"}</p></div>
+      ${note ? html`<div class="callout good" role="status">${note}</div>` : t.waiting ? html`<div class="callout warn">We have a question for you. Reply below.</div>` : t.done ? html`<div class="callout">We've marked this as dealt with. If something still isn't right, reply below.</div>` : ""}
+      <div class="card stack"><ol class="fb-thread">
+        <li class="fb-m mine"><div class="fb-who">You \u00b7 ${when(t.createdAt)}</div><p>${t.message}</p>${t.hasScreenshot ? html`<div class="tiny muted">Screenshot added</div>` : ""}</li>
+        ${t.messages.map((m) => html`<li class="fb-m ${m.author === "staff" ? "theirs" : "mine"}"><div class="fb-who">${m.author === "staff" ? "TicketRoom" : "You"} \u00b7 ${when(m.createdAt)}</div><p>${m.body}</p>${m.hasScreenshot ? html`<div class="tiny muted">Screenshot added</div>` : ""}</li>`)}
+      </ol>
+      <form class="stack fb-reply" novalidate><div class="field"><label for="fb-r">Your reply</label><textarea id="fb-r" name="message" rows="4" minlength="2" maxlength="3000" required></textarea></div>
+        ${shotFieldHtml()}
+        <div class="hp-trap" aria-hidden="true"><label>Leave this empty <input name="fax_number" type="text" tabindex="-1" autocomplete="off"></label></div>
+        <div><button class="btn btn-primary">Send reply</button></div></form></div>
+      <p class="small muted mb-0">Anyone with this link can read this conversation, so keep it to yourself.</p></div>`);
+    const form = $(".fb-reply", main);
+    const shot = shotField(form);
+    onSubmit(form, async (v) => {
+      const screenshotId = await shot.upload();
+      await post("/api/site/feedback/reply", { reference: ref, key, message: v.message, fax_number: v.fax_number || "", ...(screenshotId ? { screenshotId } : {}) });
+      shot.done();
+      await draw("Thanks, your reply is with us.");
+    });
+  };
+  await draw();
+}
+
 async function help() {
+  const fb = new URLSearchParams(location.hash.slice(1));
+  if (fb.get("fb") && fb.get("k")) return feedbackThread(fb.get("fb"), fb.get("k"));
   document.title = "Help | TicketRoom";
   const [site, feat] = await Promise.all([siteInfo(), features()]);
   render(main, html`<div class="wrap section stack-lg"><div><h1>Help centre</h1><p class="lead mb-0">Find a quick answer below, ask our assistant, or ask us to call you back.</p></div>

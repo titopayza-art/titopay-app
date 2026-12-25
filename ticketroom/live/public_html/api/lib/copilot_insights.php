@@ -352,3 +352,16 @@ function cop_live_checks(array $u, array $s): array
     $ok = !array_filter($checks, fn($c) => !$c['ok']);
     return ['ok' => $ok, 'at' => now_iso(), 'model' => $model, 'keyFp' => ai_key_fp(), 'checks' => $checks];
 }
+
+// Feedback and problem reports (lib/feedback.php): the same figures as the admin Feedback page,
+// plus the latest open reports with emails and numbers removed.
+function cop_t_feedback_summary(array $a, array &$ctx): array
+{
+    $sum = feedback_summary((int) ($a['days'] ?? 30));
+    $recent = rows("SELECT reference, kind, page, message, waiting, created_at FROM feedback WHERE status = 'new' ORDER BY created_at DESC LIMIT 15");
+    if ($sum['themes']) cop_block($ctx, ['type' => 'table', 'title' => 'Feedback themes', 'columns' => ['Theme', 'Reports', 'For example'],
+        'rows' => array_map(fn ($t) => [$t['name'], $t['count'], implode(', ', $t['refs'])], $sum['themes'])]);
+    return $sum + ['recentOpen' => array_map(fn ($r) => ['reference' => $r['reference'], 'kind' => $r['kind'], 'page' => $r['page'], 'when' => ai_when($r['created_at']),
+        'waitingForTheirAnswer' => (int) $r['waiting'] === 1, 'WrittenByCustomer' => mb_strimwidth(cop_scrub((string) $r['message']), 0, 240, '…')], $recent)];
+}
+
