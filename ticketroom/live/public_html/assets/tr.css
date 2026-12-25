@@ -1310,6 +1310,29 @@ button.side-profile:hover { background: rgba(255,255,255,.13); }
 /* ticket phases */
 .tt-locked .name, .tt-locked .tt-price { color: var(--muted); }
 .tt-next { color: var(--amber-700); font-weight: 700; }
+/* Ticket types look like tickets: each is its own card with a round notch cut
+   into each side, like the stub of a paper ticket. The notch takes the colour
+   of whatever the ticket sits on (the page, or a ticket group's panel). */
+.tix-plain { display: grid; gap: 12px; }
+.tix-group-body { display: grid; gap: 12px; padding: 6px 16px 16px; }
+.tt.tt-ticket { --tt-notch: var(--surface); position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px 20px; box-shadow: 0 1px 2px rgba(11,29,63,.04); }
+.tix-group-body .tt.tt-ticket { --tt-notch: var(--card); }
+.tt.tt-ticket::before, .tt.tt-ticket::after { content: ""; position: absolute; top: 22px; width: 24px; height: 24px; border-radius: 50%; background: var(--tt-notch); border: 1px solid var(--line); }
+.tt.tt-ticket::before { left: -13px; clip-path: inset(0 0 0 50%); }
+.tt.tt-ticket::after { right: -13px; clip-path: inset(0 50% 0 0); }
+.tt.tt-ticket .name { font-size: 1.02rem; letter-spacing: .01em; }
+.tt.tt-ticket .tt-price { font-size: 1rem; }
+.tt.tt-ticket { align-items: flex-start; }
+.tt.tt-ticket .tt-fee { display: block; }
+.head-basket { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; color: #fff; text-decoration: none; }
+.head-basket:hover { background: rgba(255,255,255,.08); }
+.head-basket .hb-count { position: absolute; top: 2px; right: 0; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--amber-500); color: var(--navy-950); font-size: .72rem; font-weight: 800; line-height: 19px; text-align: center; }
+.head-basket-slot { display: inline-flex; }
+@media (min-width: 821px) { .head-basket-slot { order: 5; margin-left: 10px; } }
+.tix-bar-basket { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 6px 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tix-bar-basket > .ico { flex: none; width: 22px; height: 22px; color: var(--amber-700); }
+.tt-badge { flex: none; padding: 6px 12px; border: 1.5px solid var(--ink-2); border-radius: 10px; font-size: .85rem; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.tt.tt-ticket.tt-locked { background: color-mix(in srgb, var(--card) 70%, var(--surface)); }
 .tt-phase { color: var(--amber-700); font-weight: 600; }
 .phase-ed { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 14px; margin: 0; display: grid; gap: 10px; }
 .phase-ed legend { padding: 0 6px; }
@@ -2078,6 +2101,8 @@ fieldset.pp-fields { border: 0; padding: 0; margin: 0; min-width: 0; border-radi
 @media (max-width: 420px) { .site-header .wrap:has(.head-auth) .brand img { width: 32px; height: 24px; } .site-header .wrap:has(.head-auth) .wordmark { font-size: 1rem; } .head-auth .btn { padding: 6px 10px; } }
 @media (max-width: 379px) { .site-header .wrap:has(.head-auth) .wordmark { font-size: .86rem; } }
 @media (max-width: 339px) { .site-header .wrap:has(.head-auth) .wordmark { display: none; } }
+/* With a basket in the header as well, small phones show the logo without the word. */
+@media (max-width: 440px) { .site-header .wrap:has(.head-basket):has(.head-auth) .wordmark { display: none; } }
 
 /* Motion: short, calm and only for people who have not asked their device for less. */
 @media (prefers-reduced-motion: no-preference) {

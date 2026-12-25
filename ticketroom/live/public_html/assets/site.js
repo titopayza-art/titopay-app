@@ -1,4 +1,4 @@
-import { trackVisit, printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
+import { basketGet, basketSet, trackVisit, printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
 import { documents, ORDER, VERSION, EFFECTIVE } from "/assets/legal.js?build=2026-10-22-phases";
 import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
 // Google Maps parts (off until an admin turns them on): see assets/maps.js.
@@ -485,6 +485,14 @@ async function eventPage(slug, opts = {}) {
   const xqty = Object.fromEntries(extras.map((x) => [x.id, 0]));
   const seatPick = {};
   const closed = !e.salesOpen;
+  // A basket saved on this device for this event (after signing in, a reload or a visit
+  // elsewhere) picks up where it was left, within what is still on sale.
+  const savedBasket = (() => { const b = basketGet(); return b && b.slug === slug && !closed ? b : null; })();
+  if (savedBasket) {
+    for (const t of ticketTypes) if (savedBasket.qty?.[t.id] && t.remaining > 0 && !["next", "scheduled", "ended"].includes(t.release_state))
+      qty[t.id] = Math.max(0, Math.min(Number(savedBasket.qty[t.id]) || 0, t.per_order_limit || 10, t.remaining));
+    for (const x of extras) if (savedBasket.xqty?.[x.id]) xqty[x.id] = Math.max(0, Math.min(Number(savedBasket.xqty[x.id]) || 0, 20));
+  }
   const lineup = Array.isArray(e.lineup) ? e.lineup : [];
   const place = [e.venue_name, e.address, e.city, e.province].filter(Boolean).join(", ");
   // With a map pin the directions go to the exact spot; online events and secret venues have none.
@@ -516,7 +524,7 @@ async function eventPage(slug, opts = {}) {
       <div class="wrap tix-page">
         <ol class="tix-steps ${e.is_free ? "three" : ""}" aria-label="Checkout steps">
           <li data-step="0">${icon("ticket")}<span>Select tickets</span></li>
-          <li data-step="1">${icon("user")}<span>Your details</span></li>
+          <li data-step="1">${icon("user")}<span>Assign</span></li>
           ${e.is_free ? "" : html`<li data-step="2">${icon("card")}<span>Pay</span></li>`}
           <li data-step="3">${icon("check")}<span>Done</span></li></ol>
         ${e.status === "cancelled" ? html`<p class="callout bad"><strong>This event has been cancelled.</strong> Ticket holders are refunded automatically.</p>` : ""}
@@ -755,6 +763,15 @@ async function eventPage(slug, opts = {}) {
   // time when the organiser set start times) before checking out.
   const daily = isDaily(e);
   let visit = "", visitDay = "", calMonth = "", calData = null;
+  if (savedBasket?.visit) { visit = savedBasket.visit; visitDay = savedBasket.visitDay || ""; }
+  // Keeps the basket on this device. An empty pick never wipes another event's basket.
+  const saveBasket = (step) => {
+    const count = Object.values(qty).reduce((a, b) => a + b, 0), cur = basketGet();
+    if (!count && cur && cur.slug !== slug) return;
+    const nz = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v > 0));
+    const total = ticketTypes.reduce((a, t) => a + (t.price_cents + t.fee_cents) * qty[t.id], 0) + extras.reduce((a, x) => a + x.priceCents * xqty[x.id], 0);
+    basketSet({ slug, title: e.title, count, totalCents: total, qty: nz(qty), xqty: count ? nz(xqty) : {}, visit, visitDay, step });
+  };
   const loadCal = async (month) => {
     calMonth = month;
     const start = `${month}-01` < saDay() ? saDay() : `${month}-01`;
@@ -816,6 +833,7 @@ async function eventPage(slug, opts = {}) {
   }
   const drawSelect = () => {
     if (queueInWindow && (!queueState || queueState.status !== "admitted")) { drawQueue(); return; }
+    if (!closed) saveBasket(0);
     const count = Object.values(qty).reduce((a, b) => a + b, 0);
     const sub = ticketTypes.reduce((s, t) => s + t.price_cents * qty[t.id], 0);
     const fee = ticketTypes.reduce((s, t) => s + t.fee_cents * qty[t.id], 0);
@@ -836,8 +854,8 @@ async function eventPage(slug, opts = {}) {
     const phaseNote = (t) => t.release_state === "next" ? html`<span class="tt-next">Next release</span> · opens when ${t.release_after_name} sells out`
       : t.release_state === "scheduled" ? html`<span class="tt-next">Coming soon</span> · opens ${fmtDate(t.sales_start_at, { day: "numeric", month: "short" })} at ${fmtTime(t.sales_start_at)}`
       : t.release_state === "ended" ? html`<span class="tt-out">Sales ended</span>` : "";
-    const row = (t) => html`<div class="tt ${buyable(t) ? "" : "tt-locked"}"><div class="info"><div class="name">${t.name}</div>
-          <div class="meta">${t.price_cents === 0 ? "Free" : html`${saleNote(t)}<strong class="tt-price">${moneyExact(t.price_cents)}</strong>${t.fee_cents ? html` <span>+ ${moneyExact(t.fee_cents)} service fee</span>` : ""}`}${!buyable(t) ? "" : t.remaining === 0 ? html` · <span class="tt-out">Sold out</span>` : t.remaining < 25 ? ` · Only ${t.remaining} left` : ""}</div>
+    const row = (t) => html`<div class="tt tt-ticket ${buyable(t) ? "" : "tt-locked"}"><div class="info"><div class="name">${t.name}</div>
+          <div class="meta">${t.price_cents === 0 ? "Free" : html`${saleNote(t)}<strong class="tt-price">${moneyExact(t.price_cents)}</strong>${t.fee_cents ? html` <span class="tt-fee">+ ${moneyExact(t.fee_cents)} service fee</span>` : ""}`}${!buyable(t) || t.remaining === 0 ? "" : t.remaining < 25 ? ` · Only ${t.remaining} left` : ""}</div>
           ${!buyable(t) ? html`<div class="meta">${phaseNote(t)}</div>` : ""}
           ${onSale(t) && t.sale_ends_at && buyable(t) ? html`<div class="meta tt-sale-ends">Sale price until ${fmtDate(t.sale_ends_at, { day: "numeric", month: "short" })} at ${fmtTime(t.sale_ends_at)}</div>` : ""}
           ${t.admits > 1 || TICKET_KINDS[t.kind]?.note ? html`<div class="meta">${[t.admits > 1 ? `Admits ${t.admits} people` : "", TICKET_KINDS[t.kind]?.note || ""].filter(Boolean).join(" · ")}</div>` : ""}
@@ -847,7 +865,7 @@ async function eventPage(slug, opts = {}) {
             <button type="button" class="btn btn-ghost btn-sm" data-seats="${t.id}">${seatPick[t.id]?.length && qty[t.id] ? "Change seats" : "Choose seats"}</button></div>` : ""}
           ${t.remaining === 0 && buyable(t) && !closed && !succeeded(t) && e.waitlist_enabled !== 0 ? (t.on_waitlist ? html`<p class="wl-on" role="status">You're on the waitlist. We'll email you when one comes up.</p>`
             : html`<button type="button" class="btn btn-ghost btn-sm wl-join" data-wl="${t.id}">Join the waitlist</button>`) : ""}</div>
-        <div class="stepper" role="group" aria-label="${t.name} quantity"><button data-dec="${t.id}" aria-label="Fewer ${t.name}" ${raw(qty[t.id] === 0 ? "disabled" : "")}>−</button><output aria-live="polite">${qty[t.id]}</output><button data-inc="${t.id}" aria-label="More ${t.name}" ${raw(closed || !buyable(t) || qty[t.id] >= Math.min(t.per_order_limit, t.remaining) ? "disabled" : "")}>+</button></div></div>`;
+        ${buyable(t) && t.remaining === 0 && !qty[t.id] ? html`<span class="tt-badge">Sold out</span>` : html`<div class="stepper" role="group" aria-label="${t.name} quantity"><button data-dec="${t.id}" aria-label="Fewer ${t.name}" ${raw(qty[t.id] === 0 ? "disabled" : "")}>−</button><output aria-live="polite">${qty[t.id]}</output><button data-inc="${t.id}" aria-label="More ${t.name}" ${raw(closed || !buyable(t) || qty[t.id] >= Math.min(t.per_order_limit, t.remaining) ? "disabled" : "")}>+</button></div>`}</div>`;
     const groupStatus = (g) => { const open = g.types.filter((t) => t.remaining > 0 && buyable(t)); if (open.length) { const p = Math.min(...open.map((t) => t.price_cents)); return p === 0 ? "Free" : `From ${money(p)}`; } return g.types.some((t) => t.release_state === "next" || t.release_state === "scheduled") ? "Coming soon" : "Sold out"; };
     const picked = ticketTypes.filter((t) => qty[t.id] > 0);
     const disabled = count === 0 || closed || (daily && !visit) || (!cfg.cardPaymentsEnabled && sub + xsub > 0);
@@ -864,7 +882,7 @@ async function eventPage(slug, opts = {}) {
             <span class="tix-group-head"><span><span class="tix-group-name">${g.name}</span>${g.meta.note ? html`<span class="tix-group-note">${g.meta.note}</span>` : ""}</span>
               <span class="tix-group-side"><span class="tix-group-status">${groupStatus(g)}</span>${icon("chevron")}</span></span></summary>
           <div class="tix-group-body">${g.types.map(row)}</div></details>`)
-        : html`<section class="card tix-plain">${ticketTypes.map(row)}</section>`}
+        : html`<section class="tix-plain">${ticketTypes.map(row)}</section>`}
       ${closed ? "" : guestCode ? html`<p class="callout good mb-0" role="status">Code <span class="mono">${guestCode}</span> is applied. It works once, so finish your booking now.</p>`
         : html`<details class="card guest-code"><summary>Have a VIP or guest code?</summary><form class="row mt" id="gc"><label class="sr-only" for="gc-in">VIP or guest code</label><input id="gc-in" name="code" class="grow mono" minlength="3" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" required><button class="btn btn-ghost btn-sm">Unlock</button></form></details>`}
       ${extras.length && !closed ? html`<section class="card tix-extras" aria-labelledby="ex-h"><h3 id="ex-h">Extras</h3>
@@ -879,9 +897,9 @@ async function eventPage(slug, opts = {}) {
         ${e.resale.map((l) => html`<div class="tt resale-tt"><div class="info"><div class="name">${l.ticketType}</div><div class="meta">${moneyExact(l.priceCents)} <span>+ ${moneyExact(l.feeCents)} service fee</span></div></div>
           <button type="button" class="btn btn-primary btn-sm" data-resale="${l.id}">Buy</button></div>`)}</section>` : ""}
       </div>
-      <aside class="tix-cart card" aria-label="Your cart"><h2 class="tix-cart-h">${icon("cart")}Cart</h2>
+      <aside class="tix-cart card" id="basket" aria-label="Your basket"><h2 class="tix-cart-h">${icon("cart")}Basket</h2>
         ${picked.length ? html`<div class="tix-lines">${picked.map((t) => html`<div class="line"><span>${qty[t.id]} × ${t.name}</span><span>${moneyExact(t.price_cents * qty[t.id])}</span></div>`)}
-          ${extras.filter((x) => xqty[x.id] > 0).map((x) => html`<div class="line"><span>${xqty[x.id]} × ${x.name}</span><span>${moneyExact(x.priceCents * xqty[x.id])}</span></div>`)}</div>` : html`<p class="muted small">Your cart is empty.</p>`}
+          ${extras.filter((x) => xqty[x.id] > 0).map((x) => html`<div class="line"><span>${xqty[x.id]} × ${x.name}</span><span>${moneyExact(x.priceCents * xqty[x.id])}</span></div>`)}</div>` : html`<p class="muted small">Your basket is empty.</p>`}
         <div class="totals"><div class="line"><span>${count} ticket${count === 1 ? "" : "s"}</span><span>${moneyExact(sub)}</span></div>
           ${xcount ? html`<div class="line"><span>${xcount} extra${xcount === 1 ? "" : "s"}</span><span>${moneyExact(xsub)}</span></div>` : ""}
           ${e.is_free && !fee ? "" : html`<div class="line"><span>Service fee</span><span>${moneyExact(fee)}</span></div>`}
@@ -891,7 +909,7 @@ async function eventPage(slug, opts = {}) {
         <button class="btn btn-primary btn-block mt" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button>
         <p class="trust mt mb-0">${e.is_free ? "This event is free. Choose how many tickets you need and register." : html`${icon("lock")}${e.service_fee_payer === "organiser" ? "The organiser covers the service fee. Got a promo code or voucher? Add it on the next step." : "The service fee is shown beside each ticket before checkout. Got a promo code or voucher? Add it on the next step."}`}</p>
       </aside></div>
-      ${count ? html`<div class="tix-bar"><div class="row between"><span><span class="small">${count} ticket${count === 1 ? "" : "s"}${xcount ? ` + ${xcount} extra${xcount === 1 ? "" : "s"}` : ""}</span><strong>${moneyExact(sub + fee + xsub)}</strong></span><button class="btn btn-primary" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button></div></div>` : ""}`);
+      ${count ? html`<div class="tix-bar"><div class="row between"><button type="button" class="tix-bar-basket" data-basket-jump aria-label="See your basket">${icon("cart")}<span><span class="small">Basket: ${count} ticket${count === 1 ? "" : "s"}${xcount ? ` + ${xcount} extra${xcount === 1 ? "" : "s"}` : ""}</span><strong>${moneyExact(sub + fee + xsub)}</strong></span></button><button class="btn btn-primary" data-continue ${raw(disabled ? "disabled" : "")}>Continue</button></div></div>` : ""}`);
     if (daily) wireCal();
     $$("[data-group]", box).forEach((d) => d.addEventListener("toggle", () => { if (d.open) openGroups.add(d.dataset.group); else openGroups.delete(d.dataset.group); }));
     $$("[data-inc]", box).forEach((b) => b.addEventListener("click", () => { qty[b.dataset.inc]++; drawSelect(); $(`[data-inc="${b.dataset.inc}"]`, box)?.focus(); }));
@@ -905,6 +923,7 @@ async function eventPage(slug, opts = {}) {
     $$("[data-xdec]", box).forEach((b) => b.addEventListener("click", () => { xqty[b.dataset.xdec]--; drawSelect(); $(`[data-xdec="${b.dataset.xdec}"]`, box)?.focus(); }));
     // No account needed: signed-in people check out as themselves, anyone else as a guest.
     $$("[data-continue]", box).forEach((b) => b.addEventListener("click", async () => drawCheckout(await me(), guestCode)));
+    $("[data-basket-jump]", box)?.addEventListener("click", () => $("#basket", box)?.scrollIntoView({ behavior: "smooth", block: "start" }));
     $("#gc", box)?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const btn = $("button", ev.target); btn.disabled = true;
@@ -983,8 +1002,9 @@ async function eventPage(slug, opts = {}) {
     const guestSlots = selection().flatMap((s) => Array.from({ length: s.quantity }, () => ({ id: s.ticketTypeId, name: ticketTypes.find((t) => t.id === s.ticketTypeId)?.name || "Ticket" }))).slice(1);
     const key = sessionStorage.getItem(`tr_idem_${slug}`) || idem();
     sessionStorage.setItem(`tr_idem_${slug}`, key);
+    saveBasket(1);
     setStep(1);
-    render(box, html`<div class="tix-single card"><h2 id="tix-h">Your details</h2>
+    render(box, html`<div class="tix-single card"><h2 id="tix-h">Assign tickets</h2>
       ${daily && visit ? html`<p class="mb-0"><strong>${visitText()}</strong></p>` : ""}
       <div class="totals">${quote.lines.map((l) => html`<div class="line"><span>${l.quantity} × ${l.name}</span><span>${moneyExact(l.unitPriceCents * l.quantity)}</span></div>`)}
         ${(quote.addons || []).map((l) => html`<div class="line"><span>${l.quantity} × ${l.name}</span><span>${l.unitPriceCents ? moneyExact(l.unitPriceCents * l.quantity) : "Free"}</span></div>`)}</div>
@@ -1005,9 +1025,9 @@ async function eventPage(slug, opts = {}) {
           <div class="field"><label for="g-email2">Confirm email</label><input id="g-email2" name="gEmail2" type="email" autocomplete="email" required><span class="hint">Your tickets are sent here, so check it twice.</span></div>
           <div class="field"><label for="ph">Mobile number <span class="muted">(optional)</span></label><input id="ph" name="buyerPhone" type="tel" autocomplete="tel" placeholder="082 123 4567"></div>
         ${cfg.features?.whatsapp ? html`<label class="check"><input type="checkbox" name="whatsapp"><span>Also send my tickets on WhatsApp <span class="muted">(to this mobile number)</span></span></label>` : ""}</fieldset>`}
-        ${guestSlots.length ? html`<section class="guests" aria-labelledby="gs-h">
-          <div class="guests-head"><h3 id="gs-h">Who's coming?</h3><span class="guests-count">${guestSlots.length + 1} tickets</span></div>
-          <p class="guests-note">${e.attendee_names_required ? "The organiser needs a name for every ticket." : "Optional. You can also add names later in My tickets."}</p>
+        ${selection().length ? html`<section class="guests" aria-labelledby="gs-h">
+          <div class="guests-head"><h3 id="gs-h">Who's coming?</h3><span class="guests-count">${guestSlots.length + 1} ticket${guestSlots.length ? "s" : ""}</span></div>
+          <p class="guests-note">${!guestSlots.length ? (e.transfers_enabled ? "This ticket is in your name. You can send it to someone else later in My tickets." : "This ticket is in your name.") : e.attendee_names_required ? "The organiser needs a name for every ticket." : "Optional. You can also add names later in My tickets."}</p>
           <ol class="guest-list">
             <li class="guest is-you"><span class="guest-num" aria-hidden="true">1</span><div class="guest-main"><span class="guest-type">${ticketTypes.find((t) => t.id === selection()[0]?.ticketTypeId)?.name || "Ticket"}</span><span class="guest-you">Your ticket</span></div></li>
             ${guestSlots.map((t, i) => html`<li class="guest"><span class="guest-num" aria-hidden="true">${i + 2}</span><div class="guest-main">
@@ -1082,6 +1102,7 @@ async function eventPage(slug, opts = {}) {
       if (queueToken) sessionStorage.removeItem(queueStorageKey);
       setStep(res.payment?.redirectUrl && res.order.status === "pending_payment" ? 2 : 3);
       const k = res.accessKey ? `?k=${encodeURIComponent(res.accessKey)}` : "";
+      basketSet(null);
       if (res.payment?.redirectUrl && res.order.status === "pending_payment") location.href = res.payment.redirectUrl;
       else location.href = `/orders/${res.order.reference}${k}`;
     });
@@ -1110,7 +1131,8 @@ async function eventPage(slug, opts = {}) {
     catch { sessionStorage.removeItem(queueStorageKey); queueToken = ""; }
   }
   if (e.seated && e.salesOpen) await loadVenue().catch(() => { venue = null; });
-  if (queueInWindow && (!queueState || queueState.status !== "admitted")) drawQueue(); else drawSelect();
+  if (queueInWindow && (!queueState || queueState.status !== "admitted")) drawQueue();
+  else { drawSelect(); if (ticketsMode && savedBasket?.step === 1 && Object.values(qty).some((n) => n > 0) && (!daily || visit)) drawCheckout(await me(), guestCode).catch(() => {}); }
 }
 
 // ---------------- order status ----------------

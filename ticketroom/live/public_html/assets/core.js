@@ -630,6 +630,18 @@ export function portalsFor(u) {
   return list;
 }
 // Where someone lands after signing in: their own portal.
+// The basket: tickets someone has picked but not paid for, kept on this device so it survives
+// signing in, a reload or leaving the page. One event at a time, cleared after 24 hours, when the
+// order is made, or when it is emptied. Only the choice is kept: nothing is held until checkout.
+const BASKET_KEY = "tr_basket", BASKET_MS = 24 * 3600 * 1000;
+export function basketGet() {
+  try { const b = JSON.parse(localStorage.getItem(BASKET_KEY) || "null"); return b && b.count > 0 && Date.now() - (b.at || 0) < BASKET_MS ? b : null; } catch { return null; }
+}
+export function basketSet(b) {
+  try { if (b && b.count > 0) localStorage.setItem(BASKET_KEY, JSON.stringify({ ...b, at: Date.now() })); else localStorage.removeItem(BASKET_KEY); } catch { /* storage may be off */ }
+  document.dispatchEvent(new CustomEvent("tr:basket"));
+}
+const basketLink = () => { const b = basketGet(); return b ? html`<a class="head-basket" href="/events/${encodeURIComponent(b.slug)}/tickets" aria-label="Your basket: ${b.count} ${b.count === 1 ? "ticket" : "tickets"} for ${b.title}">${svgIcon("cart", 20)}<span class="hb-count">${b.count}</span></a>` : ""; };
 export const homePortal = (u) => ({ staff: "/admin", organiser: "/organisers" })[accountType(u)] || "/account";
 const PORTAL_OF_TYPE = { customer: "customer", organiser: "organiser", staff: "admin" };
 // Signed in, but with an account that belongs to another portal.
@@ -694,6 +706,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
   </div></details>` : "";
   render(el, html`<a class="skip" href="#main">Skip to content</a><div class="wrap">${brand(false)}
     ${!u && !here && !["admin", "scanner"].includes(signInBox || portal) ? html`<div class="head-auth"><button type="button" class="btn btn-sm head-in" data-head-signin>Sign in</button><button type="button" class="btn btn-sm btn-primary head-up" data-head-signup>Sign up</button></div>` : ""}
+    ${["admin", "scanner", "organiser"].includes(signInBox || portal) ? "" : html`<span class="head-basket-slot">${basketLink()}</span>`}
     <button class="menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav"><span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span></button>
     <nav class="nav" id="nav" aria-label="Main">
       ${here ? html`<span class="nav-here">You're in the ${here.name}</span>` : ""}
@@ -789,6 +802,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
   const box = signInBox || (here ? portal : "site");
   $("[data-signin]", el)?.addEventListener("click", () => authDialog("signin", { portal: box, context: authContext, onDone: onSignInDone }));
   $("[data-head-signin]", el)?.addEventListener("click", () => authDialog("signin", { portal: box, context: authContext, onDone: onSignInDone }));
+  if (!el.dataset.basketWatch) { el.dataset.basketWatch = "1"; document.addEventListener("tr:basket", () => { const slot = $(".head-basket-slot", el); if (slot) render(slot, basketLink()); }); }
   $("[data-head-signup]", el)?.addEventListener("click", () => authDialog("signup", { portal: box, context: authContext, onDone: onSignInDone }));
   $("[data-signout]", el)?.addEventListener("click", async () => { await signOut(); location.href = "/"; });
   // A portal tab keeps an eye on who is signed in (see watchSession).
@@ -1415,7 +1429,8 @@ export function authDialog(mode = "signin", { onDone, reason, portal = "site", c
     await me(true);
     d.close();
     toast("Signed in.", "good");
-    if (onDone) await onDone(); else if (portal === "site") location.href = homePortal(u); else location.reload();
+    // Signing in with a basket in progress keeps the buyer where they are, basket and all.
+    if (onDone) await onDone(); else if (portal === "site" && !basketGet()) location.href = homePortal(u); else location.reload();
   };
   onSubmit(form, async (v) => {
     if (signup) {
@@ -1931,6 +1946,7 @@ export const INSTAGRAM = "https://www.instagram.com/ticketroom_za/";
 export const X_SOCIAL = "https://x.com/ticketroom_za";
 export const FACEBOOK_SOCIAL = "https://www.facebook.com/ticketroom.za";
 const ICONS = {
+  cart: '<path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/>',
   heart: '<path d="M12 20.5s-7-4.4-9.4-8.6C.9 8.9 2.3 5.3 5.6 4.6c2-.4 3.8.5 4.9 2h3c1.1-1.5 2.9-2.4 4.9-2 3.3.7 4.7 4.3 3 7.3-2.4 4.2-9.4 8.6-9.4 8.6z"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
