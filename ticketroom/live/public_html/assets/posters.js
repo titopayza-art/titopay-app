@@ -664,23 +664,26 @@ function brandStrip(g, W, H, p, data = {}) {
   const h = brandH(W, H), y = H - h, rule = Math.max(2, h * 0.05);
   g.fillStyle = p.deep; g.fillRect(0, y, W, h);
   g.fillStyle = hexA(p.accent, 0.9); g.fillRect(0, y, W, rule);
-  // A run club is listed on MOVE by TicketRoom, so its poster says so.
-  const move = data && data.kind === "run_club";
-  const a = move ? "MOVE by TicketRoom  \u00b7  " : "Tickets available on ", b = move ? "TicketRoom.co.za/move" : "TicketRoom.co.za";
-  let size = h * 0.34, wa, wb, iw;
+  // Run clubs and sport events are listed on MOVE by TicketRoom, so their posters say so.
+  const move = !!data && (data.kind === "run_club" || data.category === "sport");
+  // On MOVE posters the word MOVE leads in heavy type, like the MOVE page.
+  const m = move ? "MOVE " : "", a = move ? "by TicketRoom  \u00b7  " : "Tickets available on ", b = move ? "TicketRoom.co.za/move" : "TicketRoom.co.za";
+  let size = h * 0.34, wm = 0, wa, wb, iw;
   for (let i = 0; i < 8; i++) {
+    g.font = font(900, size); track(g, size * 0.02); wm = m ? g.measureText(m).width : 0;
     g.font = font(500, size); track(g, size * 0.01); wa = g.measureText(a).width;
     g.font = font(800, size); wb = g.measureText(b).width; track(g, 0);
     iw = size * 1.5;
-    if (iw + size * 0.6 + wa + wb <= W * 0.86) break;
+    if (iw + size * 0.6 + wm + wa + wb <= W * 0.86) break;
     size *= 0.9;
   }
-  const total = iw + size * 0.6 + wa + wb, x = (W - total) / 2, mid = y + rule / 2 + (h - rule) / 2;
+  const total = iw + size * 0.6 + wm + wa + wb, x = (W - total) / 2, mid = y + rule / 2 + (h - rule) / 2;
   g.save(); g.translate(x + iw / 2, mid); g.rotate(-0.17); ticketGlyph(g, -iw / 2, -size * 0.52, iw, size * 1.04, p); g.restore();
   const tx = x + iw + size * 0.6, base = mid + size * 0.36;
   g.textAlign = "left"; g.textBaseline = "alphabetic";
-  g.font = font(500, size); track(g, size * 0.01); g.fillStyle = p.soft; g.fillText(a, tx, base);
-  g.font = font(800, size); track(g, 0); g.fillStyle = p.ink; g.fillText(b, tx + wa, base);
+  if (m) { g.font = font(900, size); track(g, size * 0.02); g.fillStyle = p.accent; g.fillText(m, tx, base); }
+  g.font = font(500, size); track(g, size * 0.01); g.fillStyle = p.soft; g.fillText(a, tx + wm, base);
+  g.font = font(800, size); track(g, 0); g.fillStyle = p.ink; g.fillText(b, tx + wm + wa, base);
 }
 
 // Draws one poster. scale < 1 for previews; the files are drawn at full size.
@@ -721,7 +724,7 @@ export function posterKit(h) {
     const link = `${location.host}/events/${e.slug}`;
     const data = () => ({ title: e.title, when: whenOf(e), place: [e.venue_name, e.city].filter(Boolean).join(", "), price: s.price ? priceOf(e, ticketTypes) : "",
       tag: s.tag.trim().slice(0, 28), extra: s.extra.trim().slice(0, 90), qr: s.qr && !!qrImg, qrImg, link, photo: s.photo === "none" ? null : photoImg,
-      organiser, daily: dailyOf(e), kind: e.format || "event" });
+      organiser, daily: dailyOf(e), kind: e.format || "event", category: e.category || "" });
     const pick = (list, key) => list.find((x) => x.key === key);
     async function loadPhoto() { photoImg = s.photo === "event" && e.image_upload_id ? await loadImage(`/media/${e.image_upload_id}`) : s.photo === "upload" && upload ? await loadImage(upload) : null; }
     await loadPhoto();
