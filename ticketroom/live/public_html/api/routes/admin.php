@@ -55,7 +55,33 @@ function adm_overview(int $days): array
     $orgs = fn(string $a, string $b) => (int) val('SELECT count(*) FROM organisers WHERE is_test = 0 AND created_at >= ? AND created_at < ?', [$a, $b]);
     $scans = fn(string $a, string $b) => (int) val("SELECT count(*) FROM admission_log a JOIN events e ON e.id = a.event_id WHERE a.outcome = 'admitted' AND e.is_test = 0 AND a.occurred_at >= ? AND a.occurred_at < ?", [$a, $b]);
     $end = iso_in(60);
-    $now = $sales($from, $end); $was = $sales($prevFrom, $from);
+    // The period itself is read twice in all, bookings per event and tickets per
+    // event, and every total and top list below is added up from those (not one
+    // read of all bookings per figure), so it stays workable with millions.
+    $perEvent = rows("SELECT o.event_id, MAX(e.title) AS title, MAX(e.slug) AS slug, MAX(e.organiser_id) AS organiser_id,
+                             SUM(o.total_cents) AS gmv, COUNT(*) AS orders, SUM(CASE WHEN o.total_cents > 0 THEN 1 ELSE 0 END) AS paid_orders, SUM(o.refunded_cents) AS refunded,
+                             SUM(CASE WHEN o.resale_listing_id IS NOT NULL THEN o.total_cents ELSE 0 END) AS resale,
+                             SUM(CASE WHEN o.retail_partner_id IS NOT NULL THEN o.total_cents ELSE 0 END) AS retail,
+                             SUM(CASE WHEN o.resale_listing_id IS NULL AND o.retail_partner_id IS NULL AND EXISTS (SELECT 1 FROM door_tenders d WHERE d.order_id = o.id) THEN o.total_cents ELSE 0 END) AS door
+                        FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid AND o.paid_at >= ? AND o.paid_at < ? GROUP BY o.event_id", [$from, $end]);
+    $ticketsPer = rows("SELECT o.event_id, MAX(e.city) AS city, MAX(e.category) AS category, count(*) AS n FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id
+                         WHERE $paid AND o.paid_at >= ? AND o.paid_at < ? GROUP BY o.event_id", [$from, $end]);
+    $now = ['gmv' => 0, 'orders' => 0, 'paid_orders' => 0, 'refunded' => 0];
+    $ch = ['resale' => 0, 'retail' => 0, 'door' => 0, 'total' => 0];
+    foreach ($perEvent as $r) {
+        foreach (array_keys($now) as $k) $now[$k] += (int) $r[$k];
+        foreach (['resale', 'retail', 'door'] as $k) $ch[$k] += (int) $r[$k];
+        $ch['total'] += (int) $r['gmv'];
+    }
+    $tix = []; $cityN = []; $catN = []; $ticketsNow = 0;
+    foreach ($ticketsPer as $r) {
+        $n = (int) $r['n'];
+        $tix[$r['event_id']] = $n; $ticketsNow += $n;
+        $c = (string) ($r['city'] ?? '') !== '' ? (string) $r['city'] : 'Online or not set';
+        $g = (string) ($r['category'] ?? '') !== '' ? (string) $r['category'] : 'other';
+        $cityN[$c] = ($cityN[$c] ?? 0) + $n; $catN[$g] = ($catN[$g] ?? 0) + $n;
+    }
+    $was = $sales($prevFrom, $from);
     $site = an_site($days);
     $pair = fn($a, $b) => ['now' => (int) $a, 'was' => (int) $b];
     $kpi = [
@@ -63,7 +89,7 @@ function adm_overview(int $days): array
         'orders' => $pair($now['orders'], $was['orders']),
         'paidOrders' => $pair($now['paid_orders'], $was['paid_orders']),
         'refunded' => $pair($now['refunded'], $was['refunded']),
-        'tickets' => $pair($tickets($from, $end), $tickets($prevFrom, $from)),
+        'tickets' => $pair($ticketsNow, $tickets($prevFrom, $from)),
         'earned' => $pair($earned($from, $end), $earned($prevFrom, $from)),
         'customers' => $pair($people('customer', $from, $end), $people('customer', $prevFrom, $from)),
         'organisers' => $pair($orgs($from, $end), $orgs($prevFrom, $from)),
@@ -72,7 +98,10 @@ function adm_overview(int $days): array
     ];
     // Sales per South African day, from hourly totals (works the same on SQLite and MySQL).
     // The same hourly totals give "when people buy": orders by weekday and
-    // hour in South African time (Monday first).
+    // hour in South African time (Monday first), and today's sales.
+    $todayFrom = iso_at(strtotime(an_day() . ' 00:00 UTC') - 7200);
+    $todayTs = strtotime($todayFrom);
+    $today = ['gmv' => 0, 'orders' => 0];
     $byDay = []; $heat = array_fill(0, 7, array_fill(0, 24, 0));
     foreach (rows("SELECT substr(o.paid_at, 1, 13) AS h, SUM(o.total_cents) AS gmv, COUNT(*) AS orders FROM orders o JOIN events e ON e.id = o.event_id
                     WHERE $paid AND o.paid_at >= ? GROUP BY substr(o.paid_at, 1, 13)", [$from]) as $r) {
@@ -82,37 +111,44 @@ function adm_overview(int $days): array
         $d = an_day($ts);
         $byDay[$d]['gmv'] = ($byDay[$d]['gmv'] ?? 0) + (int) $r['gmv'];
         $byDay[$d]['orders'] = ($byDay[$d]['orders'] ?? 0) + (int) $r['orders'];
+        if ($ts >= $todayTs) { $today['gmv'] += (int) $r['gmv']; $today['orders'] += (int) $r['orders']; }
     }
     $visitorsByDay = array_column($site['daily'], 'visitors', 'day');
     $daily = array_map(fn($d) => ['day' => $d, 'gmv' => $byDay[$d]['gmv'] ?? 0, 'orders' => $byDay[$d]['orders'] ?? 0, 'visitors' => (int) ($visitorsByDay[$d] ?? 0)], an_days($fromDay));
     $int = fn(array $rs, array $keys) => array_map(function ($r) use ($keys) { foreach ($keys as $k) $r[$k] = (int) $r[$k]; return $r; }, $rs);
-    $topEvents = $int(rows("SELECT e.id, e.title, e.slug, org.name AS organiser, SUM(o.total_cents) AS gmv, COUNT(DISTINCT o.id) AS orders,
-                                   (SELECT count(*) FROM tickets t JOIN orders o2 ON o2.id = t.order_id WHERE o2.event_id = e.id AND o2.test = 0 AND o2.paid_at >= ? AND o2.status IN " . REPORT_PAID . ") AS tickets
-                              FROM orders o JOIN events e ON e.id = o.event_id JOIN organisers org ON org.id = e.organiser_id
-                             WHERE $paid AND o.paid_at >= ? GROUP BY e.id, e.title, e.slug, org.name ORDER BY gmv DESC, tickets DESC LIMIT 6", [$from, $from]), ['gmv', 'orders', 'tickets']);
-    $topOrgs = $int(rows("SELECT org.id, org.name, SUM(o.total_cents) AS gmv, COUNT(DISTINCT e.id) AS events, COUNT(DISTINCT o.id) AS orders
-                            FROM orders o JOIN events e ON e.id = o.event_id JOIN organisers org ON org.id = e.organiser_id
-                           WHERE $paid AND o.paid_at >= ? GROUP BY org.id, org.name ORDER BY gmv DESC, orders DESC LIMIT 6", [$from]), ['gmv', 'events', 'orders']);
+    // Top events (by sales, then tickets) and organisers (by sales, then bookings).
+    $evs = $perEvent;
+    usort($evs, fn($a, $b) => ((int) $b['gmv'] <=> (int) $a['gmv']) ?: (($tix[$b['event_id']] ?? 0) <=> ($tix[$a['event_id']] ?? 0)));
+    $evs = array_slice($evs, 0, 6);
+    $byOrg = [];
+    foreach ($perEvent as $r) {
+        $o = &$byOrg[$r['organiser_id']];
+        $o ??= ['id' => $r['organiser_id'], 'gmv' => 0, 'events' => 0, 'orders' => 0];
+        $o['gmv'] += (int) $r['gmv']; $o['events']++; $o['orders'] += (int) $r['orders'];
+        unset($o);
+    }
+    $byOrg = array_values($byOrg);
+    usort($byOrg, fn($a, $b) => ($b['gmv'] <=> $a['gmv']) ?: ($b['orders'] <=> $a['orders']));
+    $byOrg = array_slice($byOrg, 0, 6);
+    $orgIds = array_values(array_unique(array_merge(array_column($evs, 'organiser_id'), array_column($byOrg, 'id'))));
+    $orgName = $orgIds ? array_column(rows('SELECT id, name FROM organisers WHERE id IN (' . placeholders($orgIds) . ')', $orgIds), 'name', 'id') : [];
+    $topEvents = array_map(fn($r) => ['id' => $r['event_id'], 'title' => $r['title'], 'slug' => $r['slug'], 'organiser' => $orgName[$r['organiser_id']] ?? null,
+        'gmv' => (int) $r['gmv'], 'orders' => (int) $r['orders'], 'tickets' => $tix[$r['event_id']] ?? 0], $evs);
+    $topOrgs = array_map(fn($o) => ['id' => $o['id'], 'name' => $orgName[$o['id']] ?? null, 'gmv' => $o['gmv'], 'events' => $o['events'], 'orders' => $o['orders']], $byOrg);
     $upcoming = $int(rows("SELECT e.id, e.title, e.slug, e.starts_at, e.city, org.name AS organiser,
                                   COALESCE((SELECT SUM(tt.quantity_sold * tt.admits) FROM ticket_types tt WHERE tt.event_id = e.id),0) AS sold,
                                   COALESCE((SELECT SUM(tt.quantity_total * tt.admits) FROM ticket_types tt WHERE tt.event_id = e.id),0) AS capacity
                              FROM events e JOIN organisers org ON org.id = e.organiser_id
                             WHERE e.status = 'published' AND e.is_test = 0 AND e.starts_at >= ? AND e.starts_at < ? ORDER BY e.starts_at LIMIT 8", [now_iso(), iso_in(14 * 86400)]), ['sold', 'capacity']);
-    $ch = row("SELECT COALESCE(SUM(CASE WHEN o.resale_listing_id IS NOT NULL THEN o.total_cents ELSE 0 END),0) AS resale,
-                      COALESCE(SUM(CASE WHEN o.retail_partner_id IS NOT NULL THEN o.total_cents ELSE 0 END),0) AS retail,
-                      COALESCE(SUM(CASE WHEN o.resale_listing_id IS NULL AND o.retail_partner_id IS NULL AND EXISTS (SELECT 1 FROM door_tenders d WHERE d.order_id = o.id) THEN o.total_cents ELSE 0 END),0) AS door,
-                      COALESCE(SUM(o.total_cents),0) AS total
-                 FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid AND o.paid_at >= ?", [$from]);
-    $channels = [['label' => 'Online', 'gmv' => (int) $ch['total'] - (int) $ch['resale'] - (int) $ch['retail'] - (int) $ch['door']], ['label' => 'Box office at the door', 'gmv' => (int) $ch['door']],
-        ['label' => 'Retail partners', 'gmv' => (int) $ch['retail']], ['label' => 'Resale', 'gmv' => (int) $ch['resale']]];
-    $cities = $int(rows("SELECT COALESCE(NULLIF(e.city, ''), 'Online or not set') AS city, count(*) AS tickets FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id
-                          WHERE $paid AND o.paid_at >= ? GROUP BY COALESCE(NULLIF(e.city, ''), 'Online or not set') ORDER BY tickets DESC LIMIT 6", [$from]), ['tickets']);
-    $categories = $int(rows("SELECT COALESCE(NULLIF(e.category, ''), 'other') AS category, count(*) AS tickets FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id
-                          WHERE $paid AND o.paid_at >= ? GROUP BY COALESCE(NULLIF(e.category, ''), 'other') ORDER BY tickets DESC LIMIT 8", [$from]), ['tickets']);
+    $channels = [['label' => 'Online', 'gmv' => $ch['total'] - $ch['resale'] - $ch['retail'] - $ch['door']], ['label' => 'Box office at the door', 'gmv' => $ch['door']],
+        ['label' => 'Retail partners', 'gmv' => $ch['retail']], ['label' => 'Resale', 'gmv' => $ch['resale']]];
+    arsort($cityN); arsort($catN);
+    $cities = []; foreach (array_slice($cityN, 0, 6, true) as $c => $n) $cities[] = ['city' => (string) $c, 'tickets' => $n];
+    $categories = []; foreach (array_slice($catN, 0, 8, true) as $c => $n) $categories[] = ['category' => (string) $c, 'tickets' => $n];
+    // CROSS JOIN keeps SQLite reading the newest bookings first and stopping at 8
+    // (MySQL reads it as a plain join).
     $recent = $int(rows("SELECT o.reference, o.total_cents, o.paid_at, o.buyer_name, e.title AS event, e.slug
-                           FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid ORDER BY o.paid_at DESC LIMIT 8"), ['total_cents']);
-    $todayFrom = iso_at(strtotime(an_day() . ' 00:00 UTC') - 7200);
-    $today = row("SELECT COALESCE(SUM(o.total_cents),0) AS gmv, COUNT(*) AS orders FROM orders o JOIN events e ON e.id = o.event_id WHERE $paid AND o.paid_at >= ?", [$todayFrom]);
+                           FROM orders o CROSS JOIN events e ON e.id = o.event_id WHERE $paid ORDER BY o.paid_at DESC LIMIT 8"), ['total_cents']);
     $money = [
         'heldForOrganisers' => -(int) val("SELECT COALESCE(SUM(amount_cents),0) FROM ledger_entries WHERE account LIKE 'organiser:%'"),
         'payoutsOpen' => (int) val("SELECT COALESCE(SUM(amount_cents),0) FROM payouts WHERE status IN ('requested','approved')"),
@@ -143,25 +179,69 @@ route('GET', '/api/admin/traction', function () {
 });
 route('GET', '/api/admin/overview', function () {
     adm_any();
-    return adm_overview((int) (qs('days') ?: 30));
+    return adm_overview_page((int) (qs('days') ?: 30));
 });
+// On a big site, where working the Overview out takes 2 seconds or more, the
+// page shows a copy that the background job keeps fresh (cron: every 5
+// minutes for 7 and 30 days, every 30 minutes for 90 and 365), with the time
+// it was made (asAt). A small site always gets live figures, as before.
+const ADM_OVERVIEW_SLOW_MS = 2000;
+const ADM_OVERVIEW_EVERY = [30 => 300, 7 => 300, 90 => 1800, 365 => 1800];
+function adm_overview_page(int $days): array
+{
+    $days = in_array($days, [7, 30, 90, 365], true) ? $days : 30;
+    $copy = tr_cache_read("admin-overview:$days");
+    if ($copy) return $copy['v'] + ['asAt' => iso_at((float) $copy['at'])];
+    $t = microtime(true);
+    $v = adm_overview($days);
+    if ((microtime(true) - $t) * 1000 >= ADM_OVERVIEW_SLOW_MS) tr_cache_write("admin-overview:$days", $v);
+    return $v;
+}
+// The job (command line only, no time limit). The 30-day figures are worked
+// out each time to see whether the site is big; the other periods only once
+// it is. When working them out is quick again the copies are dropped.
+function adm_overview_copies(): array
+{
+    $made = [];
+    foreach (ADM_OVERVIEW_EVERY as $days => $every) {
+        $key = "admin-overview:$days";
+        $copy = tr_cache_read($key);
+        if ($copy && $copy['at'] > time() - $every + 30) continue;
+        if (!$copy && $days !== 30 && !tr_cache_read('admin-overview:30')) continue;
+        $t = microtime(true);
+        $v = adm_overview($days);
+        $ms = (int) ((microtime(true) - $t) * 1000);
+        if ($ms >= ADM_OVERVIEW_SLOW_MS) { tr_cache_write($key, $v); $made[$days] = $ms; }
+        elseif ($copy) tr_cache_forget($key);
+    }
+    return $made;
+}
 
 route('GET', '/api/admin/dashboard', function () {
     adm_any();
     // Test events (Admin portal, Test event) and everything on them are left out:
     // their event, organiser, orders, and guests who booked nothing else.
-    $users = row("SELECT count(*) AS total, COALESCE(SUM(CASE WHEN created_at > ? THEN 1 ELSE 0 END),0) AS new7 FROM users u WHERE status <> 'deleted' AND device_id IS NULL
-                    AND NOT (guest = 1 AND EXISTS (SELECT 1 FROM orders o JOIN events e ON e.id = o.event_id WHERE o.user_id = u.id AND e.is_test = 1)
-                             AND NOT EXISTS (SELECT 1 FROM orders o JOIN events e ON e.id = o.event_id WHERE o.user_id = u.id AND e.is_test = 0))", [iso_in(-7 * 86400)]);
+    // All-time totals read every account and booking: on a big site (slower
+    // than 0.3 s) they are kept for 2 minutes (tr_cache). The counts of things
+    // waiting for someone below are always live.
+    $totals = tr_cache('admin-dashboard-totals', 120, 300, function () {
+        $users = row("SELECT count(*) AS total, COALESCE(SUM(CASE WHEN created_at > ? THEN 1 ELSE 0 END),0) AS new7 FROM users u WHERE status <> 'deleted' AND device_id IS NULL
+                        AND NOT (guest = 1 AND EXISTS (SELECT 1 FROM orders o JOIN events e ON e.id = o.event_id WHERE o.user_id = u.id AND e.is_test = 1)
+                                 AND NOT EXISTS (SELECT 1 FROM orders o JOIN events e ON e.id = o.event_id WHERE o.user_id = u.id AND e.is_test = 0))", [iso_in(-7 * 86400)]);
+        $since = iso_in(-86400);
+        $sales = row("SELECT COALESCE(SUM(CASE WHEN paid_at > ? THEN total_cents ELSE 0 END),0) AS gmv24, COALESCE(SUM(total_cents),0) AS gmv_all,
+                             COALESCE(SUM(CASE WHEN paid_at > ? THEN 1 ELSE 0 END),0) AS orders24
+                        FROM orders WHERE test = 0 AND status IN ('paid','partially_refunded','refunded','paid_unfulfilled')
+                         AND event_id NOT IN (SELECT id FROM events WHERE is_test = 1)", [$since, $since]);
+        return ['users' => array_map('intval', $users), 'sales' => array_map('intval', $sales),
+            'test_orders' => (int) val("SELECT count(*) FROM orders WHERE test = 1 AND status <> 'cancelled'")];
+    });
+    $users = $totals['users'];
     $orgs = row("SELECT COALESCE(SUM(status = 'pending'),0) AS pending, COALESCE(SUM(status = 'approved'),0) AS approved FROM organisers WHERE is_test = 0");
     $events = row("SELECT COALESCE(SUM(status = 'pending_approval'),0) AS pending, COALESCE(SUM(status = 'published'),0) AS live,
                           COALESCE(SUM(cancellation_requested_at IS NOT NULL AND status <> 'cancelled'),0) AS cancel_requests,
                           (SELECT count(*) FROM event_change_requests WHERE status = 'pending') AS change_requests FROM events WHERE is_test = 0");
-    $since = iso_in(-86400);
-    $sales = row("SELECT COALESCE(SUM(CASE WHEN paid_at > ? THEN total_cents ELSE 0 END),0) AS gmv24, COALESCE(SUM(total_cents),0) AS gmv_all,
-                         COALESCE(SUM(CASE WHEN paid_at > ? THEN 1 ELSE 0 END),0) AS orders24
-                    FROM orders WHERE test = 0 AND status IN ('paid','partially_refunded','refunded','paid_unfulfilled')
-                     AND event_id NOT IN (SELECT id FROM events WHERE is_test = 1)", [$since, $since]);
+    $sales = $totals['sales'];
     $ops = [
         'refunds_pending' => (int) val("SELECT count(*) FROM refunds WHERE status IN ('requested','manual_pending')"),
         'refunds_failed' => (int) val("SELECT count(*) FROM refunds WHERE status = 'failed'"),
@@ -175,7 +255,7 @@ route('GET', '/api/admin/dashboard', function () {
         'messages_failed' => (int) val("SELECT count(*) FROM message_outbox WHERE status = 'failed'"),
         'stale_payments' => (int) val("SELECT count(*) FROM payments WHERE status = 'pending' AND created_at < ?", [iso_in(-3600)]),
         'payments_test' => pay_ready() && pay_test() ? 1 : 0,
-        'test_orders' => (int) val("SELECT count(*) FROM orders WHERE test = 1 AND status <> 'cancelled'"),
+        'test_orders' => $totals['test_orders'],
         'verification_pending' => (int) val("SELECT count(*) FROM verification_documents WHERE status = 'submitted'"),
         'promotions_social' => (int) val("SELECT count(*) FROM event_promotions WHERE status = 'active' AND social_status = 'requested'"),
     ];
@@ -606,15 +686,23 @@ route('GET', '/api/admin/users', function () {
     $deleted = $type === 'deleted' ? 1 : 0;
     if ($deleted) $type = '';
     $like = "%$s%";
-    $list = rows("SELECT u.id, u.email, u.full_name, u.phone, u.status, u.account_type, u.guest, u.created_at, u.email_verified_at,
-                         (SELECT group_concat(o.name, ', ') FROM organiser_members m JOIN organisers o ON o.id = m.organiser_id WHERE m.user_id = u.id) AS organisations
-                    FROM users u
-                   WHERE u.account_type <> 'staff' AND u.device_id IS NULL AND (? = '' OR u.account_type = ?) AND (u.status = 'deleted') = (? = 1)
-                     AND (? = '' OR lower(u.email) LIKE lower(?) OR lower(u.full_name) LIKE lower(?) OR lower(COALESCE(u.phone,'')) LIKE lower(?))
+    $sel = "SELECT u.id, u.email, u.full_name, u.phone, u.status, u.account_type, u.guest, u.created_at, u.email_verified_at,
+                   (SELECT group_concat(o.name, ', ') FROM organiser_members m JOIN organisers o ON o.id = m.organiser_id WHERE m.user_id = u.id) AS organisations
+              FROM users u
+             WHERE u.account_type <> 'staff' AND u.device_id IS NULL AND (? = '' OR u.account_type = ?) AND (u.status = 'deleted') = (? = 1)";
+    // A whole email address is looked up by index first (quick with millions of
+    // accounts); anything else, or no match, gets the wide search.
+    $list = [];
+    if (filter_var(trim($s), FILTER_VALIDATE_EMAIL)) $list = rows("$sel AND lower(u.email) = ? ORDER BY u.created_at DESC LIMIT 100", [$type, $type, $deleted, mb_strtolower(trim($s))]);
+    if (!$list) $list = rows("$sel AND (? = '' OR lower(u.email) LIKE lower(?) OR lower(u.full_name) LIKE lower(?) OR lower(COALESCE(u.phone,'')) LIKE lower(?))
                    ORDER BY u.created_at DESC LIMIT 100", [$type, $type, $deleted, $s, $like, $like, $like]);
-    $counts = [];
-    foreach (rows("SELECT account_type, count(*) AS n FROM users WHERE account_type <> 'staff' AND device_id IS NULL AND status <> 'deleted' GROUP BY account_type") as $r) $counts[$r['account_type']] = (int) $r['n'];
-    $counts['deleted'] = (int) val("SELECT count(*) FROM users WHERE account_type <> 'staff' AND status = 'deleted'");
+    // The totals read every account: kept for 2 minutes on a big site (tr_cache).
+    $counts = tr_cache('admin-user-counts', 120, 300, function () {
+        $counts = [];
+        foreach (rows("SELECT account_type, count(*) AS n FROM users WHERE account_type <> 'staff' AND device_id IS NULL AND status <> 'deleted' GROUP BY account_type") as $r) $counts[$r['account_type']] = (int) $r['n'];
+        $counts['deleted'] = (int) val("SELECT count(*) FROM users WHERE account_type <> 'staff' AND status = 'deleted'");
+        return $counts;
+    });
     return ['users' => $list, 'counts' => $counts];
 });
 
@@ -824,9 +912,19 @@ route('GET', '/api/admin/orders', function () {
     adm_any();
     $s = adm_search('q');
     $like = "%$s%";
-    $list = rows("SELECT o.id, o.reference, o.status, o.buyer_name, o.buyer_email, o.total_cents, o.refunded_cents, o.created_at, e.title
-                    FROM orders o JOIN events e ON e.id = o.event_id
-                   WHERE ? = '' OR lower(o.reference) LIKE lower(?) OR lower(o.buyer_email) LIKE lower(?)
+    $sel = 'SELECT o.id, o.reference, o.status, o.buyer_name, o.buyer_email, o.total_cents, o.refunded_cents, o.created_at, e.title FROM orders o JOIN events e ON e.id = o.event_id';
+    // A whole reference or email address is looked up by index first, so it
+    // stays quick with millions of bookings; anything else (or no match) gets
+    // the wide search, which reads every booking.
+    $list = [];
+    $exact = trim($s);
+    if ($exact !== '') {
+        $list = rows("$sel WHERE o.reference = ? ORDER BY o.created_at DESC LIMIT 100", [strtoupper($exact)]);
+        if (!$list && filter_var($exact, FILTER_VALIDATE_EMAIL)) {
+            $list = rows("$sel WHERE o.user_id IN (SELECT id FROM users WHERE lower(email) = ?) ORDER BY o.created_at DESC LIMIT 100", [mb_strtolower($exact)]);
+        }
+    }
+    if (!$list) $list = rows("$sel WHERE ? = '' OR lower(o.reference) LIKE lower(?) OR lower(o.buyer_email) LIKE lower(?)
                    ORDER BY o.created_at DESC LIMIT 100", [$s, $like, $like]);
     foreach ($list as &$o) $o['payments'] = array_map(fn($p) => ['provider' => $p['provider'], 'ref' => $p['provider_reference'], 'status' => $p['status']], rows('SELECT provider, provider_reference, status FROM payments WHERE order_id = ? ORDER BY created_at', [$o['id']]));
     return ['orders' => $list];

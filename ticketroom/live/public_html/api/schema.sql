@@ -45,6 +45,7 @@ CREATE INDEX users_birthday_idx ON users (birthday);
 CREATE INDEX users_type_idx ON users (account_type, created_at);
 CREATE INDEX users_email_key_idx ON users (email_key);
 CREATE INDEX users_phone_idx ON users (phone);
+CREATE INDEX users_created_idx ON users (created_at);
 
 CREATE TABLE platform_roles (
   user_id    TEXT NOT NULL REFERENCES users(id),
@@ -495,6 +496,10 @@ CREATE TABLE order_items (
 
 CREATE INDEX order_items_order_idx ON order_items (order_id);
 CREATE INDEX orders_event_created_idx ON orders (event_id, created_at);
+-- Upgrade 81: reports and admin lists by date stay quick with millions of bookings.
+CREATE INDEX orders_paid_idx ON orders (paid_at);
+CREATE INDEX orders_status_paid_idx ON orders (status, paid_at);
+CREATE INDEX orders_created_idx ON orders (created_at);
 
 CREATE TABLE tickets (
   id             TEXT PRIMARY KEY,
@@ -527,6 +532,7 @@ CREATE INDEX tickets_owner_idx ON tickets (owner_user_id);
 CREATE INDEX tickets_event_idx ON tickets (event_id, status);
 CREATE INDEX tickets_event_updated_idx ON tickets (event_id, updated_at);
 CREATE INDEX tickets_order_idx ON tickets (order_id);
+CREATE INDEX tickets_type_idx ON tickets (ticket_type_id, status);
 -- Old codes of tickets and gate passes that were transferred or reissued.
 -- They scan as "replaced" and are never handed out again (upgrade 48).
 CREATE TABLE IF NOT EXISTS replaced_codes (

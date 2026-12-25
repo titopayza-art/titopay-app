@@ -655,8 +655,13 @@ function refund_create(array $order, ?array $actor, array $ticketIds, bool $incl
 function ticket_has_open_refund(string $ticketId): bool
 {
     $orderId = val('SELECT order_id FROM tickets WHERE id = ?', [$ticketId]);
-    if (!$orderId) return false;
-    foreach (rows("SELECT ticket_ids FROM refunds WHERE order_id = ? AND status IN ('requested','processing','manual_pending','failed') AND COALESCE(note, '') NOT LIKE 'system:overpayment:%'", [$orderId]) as $r) {
+    return $orderId ? order_refund_covers((string) $orderId, $ticketId) : false;
+}
+// An open refund on the booking that covers this ticket (all of the booking, or a list that names it).
+function order_refund_covers(string $orderId, string $ticketId): bool
+{
+    $open = tr_memo("open-refunds:$orderId", fn() => rows("SELECT ticket_ids FROM refunds WHERE order_id = ? AND status IN ('requested','processing','manual_pending','failed') AND COALESCE(note, '') NOT LIKE 'system:overpayment:%'", [$orderId]));
+    foreach ($open as $r) {
         $ids = json_decode((string) $r['ticket_ids'], true) ?: [];
         if (!$ids || in_array($ticketId, $ids, true)) return true;
     }

@@ -64,7 +64,27 @@ async function series(name, c, pathname) {
     ["admin: overview", admin, "/api/admin/overview"],
     ["admin: find an order by reference", admin, `/api/admin/orders?q=${someRef}`],
     ["admin: find a customer", admin, "/api/admin/users?q=syn12345"],
+    ["admin: customers list", admin, "/api/admin/users"],
+    ["admin: find a customer by email", admin, `/api/admin/users?q=syn${Math.floor(GEN.customers * 0.73)}@capacity.test`],
+    ["admin: orders list", admin, "/api/admin/orders"],
   ]) lat.push(await series(name, c, p));
+
+  // Signing in: 60 different synthetic customers, spread over all the accounts,
+  // each from its own address (password checking is most of the time).
+  {
+    const ms = []; const codes = {};
+    for (let i = 0; i < 60; i++) {
+      const n = Math.floor(((i * 7919) % 60) / 60 * GEN.customers) + i;
+      const c = new Client(BASE, DATA);
+      const t = performance.now();
+      let st = 200;
+      try { await c.call("POST", "/api/auth/login", { email: `syn${n}@capacity.test`, password: SEED.customer.password, portal: "customer" }, undefined, { "x-forwarded-for": `10.8.${i >> 8}.${(i & 255) + 1}` }); }
+      catch (e) { const m = String(e.message).match(/-> (\d{3})/); st = m ? +m[1] : 0; }
+      ms.push(performance.now() - t); codes[st] = (codes[st] || 0) + 1;
+    }
+    const out = { name: "customer: sign in (60 different accounts)", samples: ms.length, p50: pct(ms, 50), p95: pct(ms, 95), p99: pct(ms, 99), max: pct(ms, 100), codes };
+    console.log(JSON.stringify(out)); lat.push(out);
+  }
 
   // The door: S scanners, each with their own account, each scanning their own tickets.
   const S = SCANNERS;

@@ -78,6 +78,62 @@ function cfg(?string $key = null, $default = null)
 function base_url(): string { return rtrim((string) cfg('baseUrl', 'https://ticketroom.co.za'), '/'); }
 function data_dir(): string { return (string) $GLOBALS['TR_DATA_DIR']; }
 
+// While tickets_for_user() runs, look-ups that many tickets of one booking
+// share (its refunds, its card payment) are made once and kept for the rest
+// of that request. Everywhere else this simply runs $make, as before.
+function tr_memo(string $key, callable $make)
+{
+    if (!isset($GLOBALS['TR_MEMO']) || !is_array($GLOBALS['TR_MEMO'])) return $make();
+    if (!array_key_exists($key, $GLOBALS['TR_MEMO'])) $GLOBALS['TR_MEMO'][$key] = $make();
+    return $GLOBALS['TR_MEMO'][$key];
+}
+
+// A short-lived copy of an answer that is slow to work out on a big database
+// (the public event list with thousands of events on sale, the admin overview
+// with millions of bookings). Only answers that took at least $slowMs to make
+// are kept, so a small site always gets live answers, exactly as before.
+// Files in the data folder (protected like the database), so it works on any
+// host; each web server keeps its own copy. While one request refreshes an
+// expired copy, the others get the copy it replaces instead of all working it
+// out at once. Never used for anything private to one person.
+function tr_cache(string $key, int $seconds, int $slowMs, callable $make)
+{
+    $old = tr_cache_read($key);
+    if ($old && $old['at'] > time() - $seconds) return $old['v'];
+    $lock = null;
+    if ($old) {
+        $lock = @fopen(tr_cache_file($key) . '.lock', 'c');
+        if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) { fclose($lock); return $old['v']; }
+    }
+    try {
+        $t = microtime(true);
+        $v = $make();
+        if ((microtime(true) - $t) * 1000 >= $slowMs) tr_cache_write($key, $v);
+        elseif ($old) tr_cache_forget($key); // fast again: back to live answers
+        return $v;
+    } finally {
+        if ($lock) { flock($lock, LOCK_UN); fclose($lock); }
+    }
+}
+function tr_cache_file(string $key): string { return data_dir() . '/cache/' . hash('sha256', $key) . '.json'; }
+// The kept copy and when it was made, or null.
+function tr_cache_read(string $key): ?array
+{
+    $file = tr_cache_file($key);
+    $at = @filemtime($file);
+    if ($at === false) return null;
+    $hit = json_decode((string) @file_get_contents($file), true);
+    return is_array($hit) && array_key_exists('v', $hit) ? ['v' => $hit['v'], 'at' => $at] : null;
+}
+function tr_cache_write(string $key, $v): void
+{
+    $file = tr_cache_file($key);
+    if (!is_dir(dirname($file))) @mkdir(dirname($file), 0700, true);
+    $tmp = $file . '.' . bin2hex(random_bytes(4));
+    if (@file_put_contents($tmp, json_encode(['v' => $v])) !== false) @rename($tmp, $file); else @unlink($tmp);
+}
+function tr_cache_forget(string $key): void { @unlink(tr_cache_file($key)); }
+
 // ============================================================== database
 const BOOL_COLS = ['is_free', 'featured', 'transfers_enabled', 'attendee_names_required', 'resale_enabled', 'cashless_enabled', 'can_scan', 'can_manage_tags', 'active', 'granted',
     'has_pin', 'helpful', 'overdue', 'mine', 'resolved', 'signature_valid', 'email_verified'];

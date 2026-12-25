@@ -127,7 +127,9 @@ function ops_status(): array
     $stale = [];
     $newest = 0;
     $since = (int) (to_unix((string) val("SELECT occurred_at FROM audit_log WHERE action = 'system.installed' ORDER BY id LIMIT 1")) ?? 0);
-    foreach (jobs() as [$name, $every]) {
+    foreach (jobs() as $job) {
+        [$name, $every] = $job;
+        if (($job[3] ?? '') === 'cli') continue; // optional speed-up for big sites, cron only
         $newest = max($newest, $last[$name] ?? 0);
         // A brand-new site has not had time to run its slow jobs yet.
         $ran = $last[$name] ?? $since;

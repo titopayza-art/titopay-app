@@ -836,15 +836,28 @@ function tickets_for_user(string $userId): array
                          e.refund_policy, CASE WHEN o.user_id = t.owner_user_id THEN 1 ELSE 0 END AS bought_it
                     FROM tickets t JOIN events e ON e.id = t.event_id JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id
                    WHERE t.owner_user_id = ? ORDER BY COALESCE(t.visit_starts_at, e.starts_at), t.created_at", [$userId]);
-    foreach ($list as &$t) {
-        $tr = row("SELECT id, to_email, expires_at FROM ticket_transfers WHERE ticket_id = ? AND status = 'pending'", [$t['id']]);
-        $t['pending_transfer'] = $tr ? ['id' => $tr['id'], 'toEmail' => $tr['to_email'], 'expiresAt' => $tr['expires_at']] : null;
-        $t['qrPayload'] = $t['status'] === 'valid' ? qr_payload($t) : null;
-        $t['resale'] = resale_ticket_info($t, $userId);
-        // A refund asked for or under way: the ticket can't be passed on, sold or used meanwhile.
-        $t['refund_open'] = $t['status'] === 'valid' && ticket_has_open_refund($t['id']);
-        $t['cant_go'] = cant_go_options($t);
-        unset($t['qr_version'], $t['order_id'], $t['bought_it']);
+    // Pending transfers and resale listings for all of the person's tickets in
+    // two reads, and each booking's refunds and payment once (tr_memo), not a
+    // few look-ups for every ticket.
+    $transfers = [];
+    foreach (rows("SELECT tr.ticket_id, tr.id, tr.to_email, tr.expires_at FROM ticket_transfers tr JOIN tickets t ON t.id = tr.ticket_id WHERE t.owner_user_id = ? AND tr.status = 'pending'", [$userId]) as $r) $transfers[$r['ticket_id']] ??= $r;
+    $GLOBALS['TR_MEMO'] = [];
+    foreach (array_column($list, 'id') as $id) $GLOBALS['TR_MEMO']["listing:$id"] = null;
+    foreach (rows("SELECT rl.* FROM resale_listings rl JOIN tickets t ON t.id = rl.ticket_id WHERE t.owner_user_id = ? AND rl.status IN ('active','offered','held') ORDER BY rl.created_at", [$userId]) as $r) $GLOBALS['TR_MEMO']['listing:' . $r['ticket_id']] = $r;
+    try {
+        foreach ($list as &$t) {
+            $tr = $transfers[$t['id']] ?? null;
+            $t['pending_transfer'] = $tr ? ['id' => $tr['id'], 'toEmail' => $tr['to_email'], 'expiresAt' => $tr['expires_at']] : null;
+            $t['qrPayload'] = $t['status'] === 'valid' ? qr_payload($t) : null;
+            $t['resale'] = resale_ticket_info($t, $userId);
+            // A refund asked for or under way: the ticket can't be passed on, sold or used meanwhile.
+            $t['refund_open'] = $t['status'] === 'valid' && order_refund_covers((string) $t['order_id'], $t['id']);
+            $t['cant_go'] = cant_go_options($t);
+            unset($t['qr_version'], $t['order_id'], $t['bought_it']);
+        }
+        unset($t);
+    } finally {
+        unset($GLOBALS['TR_MEMO']);
     }
     return $list;
 }

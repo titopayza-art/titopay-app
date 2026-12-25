@@ -11,6 +11,18 @@ const PUBLIC_EVENT = "e.id, e.slug, e.title, e.is_free, e.summary, e.category, e
 
 route('GET', '/api/public/events', function () {
     limit_light('browse', 300, 60);
+    // Browsing without a search word or a place: the same list for everyone, so
+    // on a big catalogue it is kept for 30 seconds (tr_cache: only when slow).
+    if (trim((string) qs('q', '')) !== '' || trim((string) qs('near', '')) !== '') return public_events_list();
+    $key = [];
+    foreach (['age', 'cashless', 'categories', 'category', 'city', 'format', 'free', 'from', 'km', 'maxPrice', 'minPrice', 'offset', 'province', 'to', 'when'] as $n) {
+        $v = qs($n);
+        if ($v !== null && $v !== '') $key[$n] = mb_substr((string) $v, 0, 80);
+    }
+    return tr_cache('public-events:' . json_encode($key), 30, 50, 'public_events_list');
+});
+function public_events_list(): array
+{
     // Test events (Admin portal, Test event) and private events open only from their link.
     $where = ["e.status = 'published'", 'e.ends_at > ?', 'e.is_test = 0', 'e.is_private = 0'];
     $p = [now_iso()];
@@ -93,7 +105,7 @@ route('GET', '/api/public/events', function () {
     $nearName = null;
     if ($near) { $best = INF; foreach (SA_PLACES as $name => $pl) { $d = km_between($near, [$pl[0], $pl[1]]); if ($d < $best) { $best = $d; $nearName = ucwords($name); } } }
     return ['events' => $events, 'cities' => $cities, 'total' => $total, 'near' => $nearName];
-});
+}
 
 route('GET', '/api/public/events/:slug', function ($a) {
     // A preview link (from the organiser portal) shows a draft or an event

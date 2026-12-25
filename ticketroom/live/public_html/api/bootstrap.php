@@ -252,7 +252,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 80;
+const SCHEMA_VERSION = 81;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -688,6 +688,25 @@ const UPGRADES = [
             'ALTER TABLE chat_messages ADD COLUMN escalated BIGINT NOT NULL DEFAULT 0',
             'ALTER TABLE chat_messages ADD COLUMN latency_ms BIGINT NULL',
             'ALTER TABLE chat_messages ADD COLUMN ai_note VARCHAR(40) NULL',
+        ],
+    ],
+    // Indexes only, no data changes: reports and admin lists by date (paid,
+    // booked, joined) and counts per ticket type stay quick with millions of
+    // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
+    // indexed (it holds a 24-character time; nothing is cut).
+    81 => [
+        'CREATE INDEX IF NOT EXISTS orders_paid_idx ON orders (paid_at)',
+        'CREATE INDEX IF NOT EXISTS orders_status_paid_idx ON orders (status, paid_at)',
+        'CREATE INDEX IF NOT EXISTS orders_created_idx ON orders (created_at)',
+        'CREATE INDEX IF NOT EXISTS tickets_type_idx ON tickets (ticket_type_id, status)',
+        'CREATE INDEX IF NOT EXISTS users_created_idx ON users (created_at)',
+        'mysql' => [
+            'ALTER TABLE orders MODIFY paid_at VARCHAR(40) NULL',
+            'CREATE INDEX orders_paid_idx ON orders (paid_at)',
+            'CREATE INDEX orders_status_paid_idx ON orders (status, paid_at)',
+            'CREATE INDEX orders_created_idx ON orders (created_at)',
+            'CREATE INDEX tickets_type_idx ON tickets (ticket_type_id, status)',
+            'CREATE INDEX users_created_idx ON users (created_at)',
         ],
     ],
     // A customer's birthday (lib/calendar.php): day and month only, added by
@@ -1138,6 +1157,8 @@ function jobs(): array
         ['backup', 86400, fn() => backup_take('daily')],
         // Birthday wishes to customers who added their birthday, while switched on (Admin portal, Calendar).
         ['birthday-wishes', 1800, fn() => cal_birthday_wishes()],
+        // Big sites: the admin Overview's kept copy (routes/admin.php). Command line only.
+        ['overview-copies', 300, fn() => function_exists('adm_overview_copies') ? adm_overview_copies() : 0, 'cli'],
         // Images that ended up on nothing (uploaded but never saved to an event).
         ['upload-cleanup', 21600, fn() => uploads_cleanup()],
         // One email to the owner when email or the background jobs get stuck.
@@ -1165,7 +1186,10 @@ function run_due_jobs(bool $force = false, bool $cron = false): array
     $ran = [];
     $last = [];
     foreach (rows('SELECT name, last_run FROM job_runs') as $r) $last[$r['name']] = (int) $r['last_run'];
-    foreach (jobs() as [$name, $every, $fn]) {
+    foreach (jobs() as $job) {
+        [$name, $every, $fn] = $job;
+        // Long jobs ('cli') run only from cron.php, never after a web request.
+        if (($job[3] ?? '') === 'cli' && PHP_SAPI !== 'cli') continue;
         $now = time();
         // Email goes out within ~2 seconds of being queued, but only one worker
         // at a time sends it, so a booking rush is not slowed down by email.

@@ -47,6 +47,8 @@ CREATE INDEX users_email_key_idx ON users (email_key)
 ;;
 CREATE INDEX users_phone_idx ON users (phone)
 ;;
+CREATE INDEX users_created_idx ON users (created_at)
+;;
 CREATE TABLE platform_roles (
   user_id VARCHAR(191) NOT NULL,
   role VARCHAR(191) NOT NULL,
@@ -556,7 +558,7 @@ CREATE TABLE orders (
   retail_service_share_cents BIGINT NOT NULL DEFAULT 0,
   idempotency_key VARCHAR(191) NOT NULL,
   expires_at MEDIUMTEXT NOT NULL,
-  paid_at MEDIUMTEXT,
+  paid_at VARCHAR(40),
   created_at VARCHAR(40) NOT NULL,
   updated_at MEDIUMTEXT NOT NULL,
   test BIGINT NOT NULL DEFAULT 0,
@@ -592,6 +594,12 @@ CREATE INDEX orders_user_idx ON orders (user_id)
 CREATE INDEX orders_retail_partner_idx ON orders (retail_partner_id, created_at)
 ;;
 CREATE INDEX orders_event_created_idx ON orders (event_id, created_at)
+;;
+CREATE INDEX orders_paid_idx ON orders (paid_at)
+;;
+CREATE INDEX orders_status_paid_idx ON orders (status, paid_at)
+;;
+CREATE INDEX orders_created_idx ON orders (created_at)
 ;;
 CREATE INDEX orders_resale_idx ON orders (resale_listing_id)
 ;;
@@ -657,6 +665,8 @@ CREATE INDEX tickets_event_idx ON tickets (event_id, status)
 CREATE INDEX tickets_event_updated_idx ON tickets (event_id, updated_at)
 ;;
 CREATE INDEX tickets_order_idx ON tickets (order_id)
+;;
+CREATE INDEX tickets_type_idx ON tickets (ticket_type_id, status)
 ;;
 CREATE TABLE replaced_codes (
   code VARCHAR(191) NOT NULL,

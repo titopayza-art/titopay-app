@@ -4,7 +4,10 @@
 // pages can be timed at a known size. It refuses any data folder that has no
 // seed.json beside it, so it cannot be pointed at a live site by mistake.
 //
-//   php dev/capacity/gen.php <dir from serve.sh> <bookings> [tickets per booking, default 5]
+//   php dev/capacity/gen.php <dir from serve.sh> <bookings> [tickets per booking, default 5] [customer accounts]
+//
+// Customer accounts default to half the bookings; give a number (for example
+// 10000000) to measure many accounts with the same bookings.
 //
 // Per 1,000,000 bookings: 5,000,000 tickets, 500,000 customers, 10,000
 // organisers, 20,000 events. 2% of bookings are for one large event of the
@@ -15,6 +18,7 @@ declare(strict_types=1);
 $dir = realpath($argv[1] ?? '') ?: '';
 $N = (int) ($argv[2] ?? 0);
 $per = (int) ($argv[3] ?? 5);
+$customers = (int) ($argv[4] ?? 0);
 if ($dir === '' || $N < 1) { fwrite(STDERR, "usage: php gen.php <dir> <bookings> [tickets per booking]\n"); exit(2); }
 if (!is_file("$dir/seed.json") || !is_file("$dir/public_html/api/bootstrap.php")) { fwrite(STDERR, "refusing: $dir is not a dev/serve.sh test site\n"); exit(2); }
 require "$dir/public_html/api/bootstrap.php";
@@ -62,7 +66,7 @@ $now = time();
 function tcode(int $n): string { $a = '23456789ABCDEFGHJKLMNPQRSTVWXYZ'; $s = ''; for ($i = 0; $i < 9; $i++) { $s = $a[$n % 31] . $s; $n = intdiv($n, 31); } return 'Z' . $s; }
 // Event 0 (the large one) is on now, so its door can be scanned; even events are past, odd ones coming up.
 function evstart(int $e, int $now): int { return $e === 0 ? $now - 2 * 3600 : ($e % 2 === 0 ? $now - (1 + $e % 300) * 86400 : $now + (1 + $e % 300) * 86400); }
-$U = max(100, intdiv($N, 2));
+$U = $customers > 0 ? $customers : max(100, intdiv($N, 2));
 $O = max(5, intdiv($N, 100));
 $E = 2 * $O;
 $pwHash = $pdo->query('SELECT password_hash FROM users WHERE email = ' . $pdo->quote($seed['customer']['email']))->fetchColumn();

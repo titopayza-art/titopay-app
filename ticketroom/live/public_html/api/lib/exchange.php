@@ -62,7 +62,7 @@ function resale_open(array $ev): bool
 // discount is shared across the order's tickets, as for refunds).
 function resale_face_value(array $t): int
 {
-    $o = row('SELECT subtotal_cents, discount_cents FROM orders WHERE id = ?', [$t['order_id']]);
+    $o = tr_memo('order-sums:' . $t['order_id'], fn() => row('SELECT subtotal_cents, discount_cents FROM orders WHERE id = ?', [$t['order_id']]));
     $gross = (int) ($o['subtotal_cents'] ?? 0);
     if ($gross <= 0) return 0;
     return (int) round((int) $t['price_cents'] * ($gross - (int) $o['discount_cents']) / $gross);
@@ -71,6 +71,10 @@ function resale_max_price(int $face): int { return intdiv($face * RESALE_PRICE_C
 // The card payment a seller's money can go back to: their own order, paid by
 // card through a provider, in the same mode (live or test) as the ticket.
 function resale_card_payment(array $t, string $sellerId): ?array
+{
+    return tr_memo('card:' . $t['order_id'] . ':' . $sellerId . ':' . (int) $t['test'], fn() => resale_card_payment_read($t, $sellerId));
+}
+function resale_card_payment_read(array $t, string $sellerId): ?array
 {
     $o = row('SELECT user_id FROM orders WHERE id = ?', [$t['order_id']]);
     if (!$o || $o['user_id'] !== $sellerId) return null;
@@ -298,7 +302,7 @@ function cant_go_options(array $t): array
     $busy = !cant_go_open($t) || !empty($t['refund_open']) || !empty($t['pending_transfer']) || !empty($t['resale']['listing']);
     $free = (int) $t['price_cents'] === 0;
     $refund = !$busy && !$free && (int) ($t['bought_it'] ?? 0) === 1
-        && (bool) val("SELECT 1 FROM payments WHERE order_id = ? AND status IN ('confirmed','partially_refunded')", [$t['order_id']]);
+        && tr_memo('paid:' . $t['order_id'], fn() => (bool) val("SELECT 1 FROM payments WHERE order_id = ? AND status IN ('confirmed','partially_refunded')", [$t['order_id']]));
     return ['release' => !$busy && $free, 'refund' => $refund, 'buyer' => (int) ($t['bought_it'] ?? 0) === 1];
 }
 // The checks both ways out share.
@@ -366,7 +370,7 @@ function resale_listing_view(array $l): array
 // What the ticket page needs to offer "Sell on TicketRoom Exchange".
 function resale_ticket_info(array $t, string $userId): array
 {
-    $l = row("SELECT * FROM resale_listings WHERE ticket_id = ? AND status IN ('active','offered','held') ORDER BY created_at DESC LIMIT 1", [$t['id']]);
+    $l = tr_memo('listing:' . $t['id'], fn() => row("SELECT * FROM resale_listings WHERE ticket_id = ? AND status IN ('active','offered','held') ORDER BY created_at DESC LIMIT 1", [$t['id']]));
     $ev = ['status' => $t['event_status'], 'resale_enabled' => $t['resale_enabled'], 'doors_open_at' => $t['doors_open_at'], 'starts_at' => $t['starts_at']];
     $face = $t['status'] === 'valid' ? resale_face_value($t) : 0;
     $card = $face > 0 ? resale_card_payment($t, $userId) : null;

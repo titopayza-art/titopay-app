@@ -32,6 +32,18 @@ function db_connect_mysql(): PDO
     // Each read sees the latest committed data, as in SQLite; the write lock
     // keeps check-and-update steps in order.
     $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    // A web request's database statement stops after 25 seconds (database.statementSeconds,
+    // 0 for none), so a slow query ends with its request instead of holding a PHP worker
+    // after the visitor has gone. PHP's own time limit does not count database time.
+    // Background jobs and command-line tools have no limit.
+    $limit = (int) ($c['statementSeconds'] ?? 25);
+    if ($limit > 0 && PHP_SAPI !== 'cli') {
+        try { $pdo->exec('SET SESSION max_statement_time = ' . $limit); }                  // MariaDB
+        catch (PDOException $e) {
+            try { $pdo->exec('SET SESSION max_execution_time = ' . ($limit * 1000)); }     // MySQL 8 (reads only)
+            catch (PDOException $e2) { /* an older server without either: no limit */ }
+        }
+    }
     return $pdo;
 }
 
