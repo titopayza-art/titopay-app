@@ -553,10 +553,10 @@ route('POST', '/api/public/unsubscribe', function () {
     limit('unsub', 30, 60);
     $b = check(body(), ['token' => R::str(['max' => 600])]);
     $d = verify_link($b['token']);
-    // MOVE run club alerts.
+    // MOVE alerts.
     if ($d && !empty($d['mv'])) {
         q('DELETE FROM move_subscribers WHERE user_id = ?', [$d['mv']]);
-        return ['ok' => true, 'organiser' => 'MOVE run club alerts', 'channel' => 'email'];
+        return ['ok' => true, 'organiser' => 'MOVE alerts', 'channel' => 'email'];
     }
     // TicketRoom updates subscriber (no account needed).
     if ($d && !empty($d['n']) && empty($d['confirm'])) {
