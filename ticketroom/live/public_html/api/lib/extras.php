@@ -69,7 +69,7 @@ function whatsapp_health(): array
 }
 
 // ============================================================== add-ons
-const ADDON_KINDS = ['parking' => 'Parking', 'merch' => 'Merchandise', 'vip' => 'VIP upgrade', 'food' => 'Food and drink', 'other' => 'Extra'];
+const ADDON_KINDS = ['parking' => 'Parking', 'park_ride' => 'Park and ride', 'bus' => 'Bus or shuttle', 'merch' => 'Merchandise', 'vip' => 'VIP upgrade', 'food' => 'Food and drink', 'other' => 'Extra'];
 const ADDONS_PER_ORDER = 20;
 // Checks the add-ons asked for. Returns lines like the ticket lines.
 function addon_lines(array $event, array $items, int $ticketCount): array
@@ -334,4 +334,12 @@ function seat_map(string $eventId): array
         $sections[$k]['rows'][$s['row_label']][] = ['id' => $s['id'], 'n' => (int) $s['seat_number'], 'p' => (int) $s['pos'], 'a' => (int) $s['step_free'], 's' => $s['status'] === 'open' ? 'open' : ($s['status'] === 'blocked' ? 'blocked' : 'taken')];
     }
     return array_values(array_map(fn($sec) => ['rows' => array_map(fn($label, $seats) => ['label' => (string) $label, 'seats' => $seats], array_keys($sec['rows']), array_values($sec['rows']))] + $sec, $sections));
+}
+
+// Upgrade 82: park and ride and bus seats as kinds of extra. SQLite keeps the
+// list of kinds in a CHECK, which it can only change by rebuilding the table.
+function tr_addon_kinds(): void
+{
+    // Runs on SQLite only: on MySQL the kind column has no CHECK.
+    tr_rebuild_table('event_addons', fn(string $s) => (string) preg_replace("/CHECK \\(kind IN \\('parking','merch','vip','food','other'\\)\\)/", "CHECK (kind IN ('parking','park_ride','bus','merch','vip','food','other'))", $s, 1));
 }

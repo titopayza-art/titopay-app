@@ -725,7 +725,7 @@ async function extrasTab(el, d) {
   const draw = async () => {
     const { addons } = await get(url);
     render(el, html`<section class="card"><div class="card-title"><h3>Extras</h3>${editable ? html`<button class="btn btn-primary btn-sm" data-add>Add an extra</button>` : ""}</div>
-      <p class="small muted">Sell parking, merchandise, VIP upgrades or food with your tickets. Buyers add them at checkout. At the event, your gate team sees them when they scan any ticket from the order and marks them as handed over.</p>
+      <p class="small muted">Sell parking, park and ride, bus or shuttle seats, merchandise, VIP upgrades or food with your tickets. Buyers add them at checkout. At the event, your gate team sees them when they scan any ticket from the order and marks them as handed over.</p>
       ${addons.length ? html`<div class="table-wrap"><table><thead><tr><th>Extra</th><th>Kind</th><th class="num">Price</th><th>Sold</th><th>Handed over</th><th>Status</th><th></th></tr></thead><tbody>
         ${addons.map((x) => html`<tr><td><strong>${x.name}</strong>${x.description ? html`<div class="small muted">${x.description}</div>` : ""}</td><td>${ADDON_KINDS[x.kind] || x.kind}</td>
           <td class="num">${x.price_cents ? moneyExact(x.price_cents) : "Free"}</td><td>${x.quantity_sold}${x.quantity_held ? `, ${x.quantity_held} reserved` : ""} / ${x.quantity_total}</td>

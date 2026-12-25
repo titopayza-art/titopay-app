@@ -445,6 +445,20 @@ CREATE INDEX organiser_change_requests_org_idx ON organiser_change_requests (org
 ;;
 CREATE INDEX organiser_change_requests_status_idx ON organiser_change_requests (status, created_at)
 ;;
+CREATE TABLE move_subscribers (
+  user_id VARCHAR(191) NOT NULL,
+  created_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (user_id),
+  FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE TABLE move_sent (
+  event_id VARCHAR(191) NOT NULL,
+  sent_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (event_id),
+  FOREIGN KEY (event_id) REFERENCES events (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
 CREATE TABLE ticket_types (
   id VARCHAR(191) NOT NULL,
   event_id VARCHAR(191) NOT NULL,
@@ -2224,7 +2238,7 @@ CREATE TABLE event_addons (
   updated_at MEDIUMTEXT NOT NULL,
   PRIMARY KEY (id),
   FOREIGN KEY (event_id) REFERENCES events (id),
-  CHECK (kind IN ('parking','merch','vip','food','other')),
+  CHECK (kind IN ('parking','park_ride','bus','merch','vip','food','other')),
   CHECK (price_cents >= 0),
   CHECK (quantity_total >= 0),
   CHECK (quantity_sold >= 0),

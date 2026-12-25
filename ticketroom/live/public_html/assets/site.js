@@ -1483,6 +1483,68 @@ async function help() {
 }
 
 // ---------------- event safety ----------------
+// ---------------- MOVE by TicketRoom ----------------
+// Run clubs and active events on one page, run club alerts, safety tips and a first-run guide.
+async function movePage() {
+  document.title = "MOVE by TicketRoom | Run clubs and active events";
+  const svg = (d) => raw(`<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
+  const tip = (icon, t, s) => html`<div class="card flat move-tip"><span class="move-ico">${svg(icon)}</span><h3>${t}</h3><p class="muted mb-0">${s}</p></div>`;
+  render(main, html`
+    <section class="hero move-hero"><div class="wrap"><span class="cat-label">MOVE by TicketRoom</span>
+      <h1>Run, walk and ride <b>together</b></h1>
+      <p class="lead">Run clubs and active events in one place. Join a group run, find your next race, and get an email when a new run club opens.</p>
+      <div class="row"><button type="button" class="btn btn-primary" data-move-sub>Get run club alerts</button><a class="btn btn-outline-light" href="#run-clubs">See run clubs</a></div>
+      <p class="move-sub-note small" data-move-note hidden></p></div></section>
+    <section class="section"><div class="wrap stack-lg">
+      <section class="stack" id="run-clubs" aria-labelledby="move-clubs-h"><div class="move-head"><div><span class="cat-label">Weekly and daily</span><h2 id="move-clubs-h">Run clubs</h2></div><a class="btn btn-ghost btn-sm" href="/?format=run_club#grid">See all</a></div>
+        <div class="event-grid" data-move-clubs>${spinner()}</div></section>
+      <section class="stack" aria-labelledby="move-active-h"><div class="move-head"><div><span class="cat-label">Races, rides and games</span><h2 id="move-active-h">Active events</h2></div><a class="btn btn-ghost btn-sm" href="/?category=sport#grid">See all</a></div>
+        <div class="event-grid" data-move-active>${spinner()}</div></section>
+      <section class="stack" id="move-safety" aria-labelledby="move-safety-h"><div><span class="cat-label">Safety</span><h2 id="move-safety-h">Move safely</h2>
+        <p class="muted mb-0">A few habits that keep a run or ride a good one, whatever your pace.</p></div>
+        <div class="move-tips">
+          ${tip('<circle cx="9" cy="7" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20a6 6 0 0 1 12 0M14 20a4.5 4.5 0 0 1 8 0"/>', "Go with a group", "Run clubs keep a group together and someone always knows the route. Early morning and after dark, stay with the group.")}
+          ${tip('<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3"/>', "Be easy to see", "Wear something bright by day and reflective at night. Run facing oncoming traffic where there is no pavement.")}
+          ${tip('<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>', "Drink enough water", "Drink before you start and carry water on hot days. South African summers are hot, so start early and slow down in the heat.")}
+          ${tip('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>', "Share your route", "Tell someone where you are going and when you expect to be back, or share your live location with a friend.")}
+          ${tip('<path d="M4 12h3l2-6 4 12 2-6h5"/>', "Listen to your body", "Stop if you feel chest pain, dizziness or unusual shortness of breath, and tell the run leader. Build up slowly after time off.")}
+          ${tip('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', "Keep valuables light", "Carry your phone, an ID or emergency card and a little cash. Leave jewellery at home and keep one earbud out, or none.")}
+        </div>
+        <p class="small muted mb-0">In an emergency call 112 from a cellphone, or 10177 for an ambulance. <a href="/safety">More safety advice</a></p></section>
+      <section class="card pad-lg stack move-guide" aria-labelledby="move-guide-h"><div><span class="cat-label">Guide</span><h2 id="move-guide-h">Your first run club</h2></div>
+        <ol class="move-steps">
+          <li><strong>Pick a session.</strong> Most run clubs have pace groups, from walkers to quick runners. The event page lists the days, times and meeting point.</li>
+          <li><strong>Book your place.</strong> Choose the date and book on TicketRoom. Your ticket is on your phone, even with poor signal.</li>
+          <li><strong>Arrive ten minutes early.</strong> Find the run leader, say it is your first time and ask which group suits your pace.</li>
+          <li><strong>Bring the basics.</strong> Comfortable shoes, water, your phone with your ticket, and something warm for after.</li>
+          <li><strong>Run at a talking pace.</strong> If you can chat, you are at the right speed. Nobody gets left behind.</li>
+        </ol></section>
+      <section class="card flat stack move-org"><h2 class="mb-0">Run a club or an active event?</h2><p class="muted mb-0">List it on TicketRoom with a daily calendar and it appears on MOVE.</p><div class="row"><a class="btn btn-dark" href="/sell">List your run club</a></div></section>
+    </div></section>`);
+  const fill = async (sel, query, none) => {
+    const box = $(sel);
+    try {
+      const r = await get(`/api/public/events?${query}`);
+      const list = (r.events || []).slice(0, 6);
+      render(box, list.length ? html`${list.map(card)}` : html`<div class="empty-filters">${empty(none)}</div>`);
+    } catch { render(box, html`<div class="empty-filters">${empty("These could not load. Pull down or refresh to try again.")}</div>`); }
+  };
+  fill("[data-move-clubs]", "format=run_club", "No run clubs listed yet. Turn on alerts and we will email you when one opens.");
+  fill("[data-move-active]", "category=sport", "No active events listed right now.");
+  // Run club alerts: one tap when signed in; signed out, sign in first.
+  const btn = $("[data-move-sub]"), note = $("[data-move-note]");
+  const show = (on) => { btn.textContent = on ? "Alerts on: stop them" : "Get run club alerts"; btn.dataset.on = on ? "1" : ""; note.hidden = !on; note.textContent = on ? "We will email you when a new run club opens on MOVE." : ""; };
+  const user = await me().catch(() => null);
+  if (user) { try { show((await get("/api/me/move")).subscribed); } catch { /* the button still works */ } }
+  btn.addEventListener("click", async () => {
+    if (!(await me().catch(() => null))) { authDialog("signin", { reason: "Sign in to get an email when a new run club opens.", onDone: () => location.reload() }); return; }
+    btn.disabled = true;
+    try { show((btn.dataset.on ? await del("/api/me/move") : await post("/api/me/move", {})).subscribed); toast(btn.dataset.on ? "Run club alerts are on." : "Run club alerts are off.", "good"); }
+    catch (e) { toast(e.message || "Could not save. Try again.", "bad"); }
+    btn.disabled = false;
+  });
+}
+
 async function safetyPage() {
   document.title = "Event Safety | TicketRoom";
   render(main, html`
@@ -1805,7 +1867,7 @@ document.documentElement.dataset.manualReady = "1";
 (async () => {
   const ALIAS = { "/privacy": "/legal/privacy", "/cookies": "/legal/cookies", "/terms": "/legal/terms", "/legal/refunds": "/legal/terms" };
   if (ALIAS[location.pathname]) history.replaceState(null, "", ALIAS[location.pathname] + location.hash);
-  await header($("#header"), { active: ["/sell", "/help", "/safety", "/", "/about", "/partners", "/careers"].includes(location.pathname) ? location.pathname : location.pathname === "/contact" ? "/help" : null });
+  await header($("#header"), { active: ["/sell", "/move", "/help", "/safety", "/", "/about", "/partners", "/careers"].includes(location.pathname) ? location.pathname : location.pathname === "/contact" ? "/help" : null });
   footer($("#footer"));
   const p = location.pathname;
   try {
@@ -1816,6 +1878,7 @@ document.documentElement.dataset.manualReady = "1";
     else if (p === "/about") await aboutPage();
     else if (p === "/partners") await partnersPage();
     else if (p === "/safety") await safetyPage();
+    else if (p === "/move") await movePage();
     else if (p === "/careers") await careersPage();
     else if (p === "/sell") sellPage();
     else if (p === "/advertise") await advertisePage();

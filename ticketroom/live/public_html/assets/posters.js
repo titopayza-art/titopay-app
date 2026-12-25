@@ -660,11 +660,13 @@ function ticketGlyph(g, x, y, w, h, p) {
 // Every poster ends in the same quiet footer: "Tickets available on TicketRoom.co.za".
 // It has its own strip, so it never sits on top of a design's words, photo or QR code.
 export const brandH = (W, H) => Math.round((Math.min(W, H) / 100) * 8);
-function brandStrip(g, W, H, p) {
+function brandStrip(g, W, H, p, data = {}) {
   const h = brandH(W, H), y = H - h, rule = Math.max(2, h * 0.05);
   g.fillStyle = p.deep; g.fillRect(0, y, W, h);
   g.fillStyle = hexA(p.accent, 0.9); g.fillRect(0, y, W, rule);
-  const a = "Tickets available on ", b = "TicketRoom.co.za";
+  // A run club is listed on MOVE by TicketRoom, so its poster says so.
+  const move = data && data.kind === "run_club";
+  const a = move ? "MOVE by TicketRoom  \u00b7  " : "Tickets available on ", b = move ? "TicketRoom.co.za/move" : "TicketRoom.co.za";
   let size = h * 0.34, wa, wb, iw;
   for (let i = 0; i < 8; i++) {
     g.font = font(500, size); track(g, size * 0.01); wa = g.measureText(a).width;
@@ -693,7 +695,7 @@ export function drawPoster(canvas, { template, format, palette, data, scale = 1 
   template.draw(g, format.w, top, data, palette);
   g.restore();
   g.textBaseline = "alphabetic"; g.textAlign = "left";
-  brandStrip(g, format.w, format.h, palette);
+  brandStrip(g, format.w, format.h, palette, data);
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 const toBlob = (c, type, q) => new Promise((ok) => c.toBlob(ok, type, q));

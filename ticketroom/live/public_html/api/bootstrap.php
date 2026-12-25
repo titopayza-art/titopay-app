@@ -56,7 +56,7 @@ require TR_APP . '/lib/calendar.php';
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'finance', 'google', 'maps', 'move', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -252,7 +252,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 81;
+const SCHEMA_VERSION = 82;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -694,6 +694,16 @@ const UPGRADES = [
     // booked, joined) and counts per ticket type stay quick with millions of
     // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
     // indexed (it holds a 24-character time; nothing is cut).
+    // MOVE by TicketRoom: run club alerts (routes/move.php).
+    82 => [
+        'CREATE TABLE IF NOT EXISTS move_subscribers (user_id TEXT PRIMARY KEY REFERENCES users(id), created_at TEXT NOT NULL)',
+        'CREATE TABLE IF NOT EXISTS move_sent (event_id TEXT PRIMARY KEY REFERENCES events(id), sent_at TEXT NOT NULL)',
+        '@addonkinds',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS move_subscribers (user_id VARCHAR(36) NOT NULL PRIMARY KEY, created_at VARCHAR(40) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
+            'CREATE TABLE IF NOT EXISTS move_sent (event_id VARCHAR(36) NOT NULL PRIMARY KEY, sent_at VARCHAR(40) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
+        ],
+    ],
     81 => [
         'CREATE INDEX IF NOT EXISTS orders_paid_idx ON orders (paid_at)',
         'CREATE INDEX IF NOT EXISTS orders_status_paid_idx ON orders (status, paid_at)',
@@ -1078,7 +1088,7 @@ function tr_upgrade_run(string $want): void
             foreach ($steps as $k => $sql) {
                 if ($k === 'mysql') continue;
                 try {
-                    match ($sql) { '@refs' => tr_backfill_refs(), '@emailkeys' => tr_backfill_email_keys(), '@owner' => tr_mark_owner(), '@verification' => tr_verification_tables(), '@cashless' => tr_upgrade_cashless(), '@promote' => tr_promote_tables(), '@cashdesk' => tr_upgrade_cashdesk(), '@exchange' => tr_upgrade_exchange(), '@ops' => tr_upgrade_ops(), '@outbox56' => tr_upgrade_outbox_channels(), '@extras56' => tr_schema_section('-- Add-ons and reserved seats (upgrade 56).', '-- End of upgrade 56 tables.'), '@venue57' => tr_schema_section('-- The venue map (upgrade 57)', '-- End of upgrade 57 tables.'), '@devices58' => tr_schema_section('-- Linked devices (upgrade 58)', '-- End of upgrade 58 tables.'), default => db()->exec($sql) };
+                    match ($sql) { '@addonkinds' => tr_addon_kinds(), '@refs' => tr_backfill_refs(), '@emailkeys' => tr_backfill_email_keys(), '@owner' => tr_mark_owner(), '@verification' => tr_verification_tables(), '@cashless' => tr_upgrade_cashless(), '@promote' => tr_promote_tables(), '@cashdesk' => tr_upgrade_cashdesk(), '@exchange' => tr_upgrade_exchange(), '@ops' => tr_upgrade_ops(), '@outbox56' => tr_upgrade_outbox_channels(), '@extras56' => tr_schema_section('-- Add-ons and reserved seats (upgrade 56).', '-- End of upgrade 56 tables.'), '@venue57' => tr_schema_section('-- The venue map (upgrade 57)', '-- End of upgrade 57 tables.'), '@devices58' => tr_schema_section('-- Linked devices (upgrade 58)', '-- End of upgrade 58 tables.'), default => db()->exec($sql) };
                 } catch (PDOException $e) {
                     if (!str_contains($e->getMessage(), 'duplicate column name')) throw $e;
                 }
@@ -1159,6 +1169,7 @@ function jobs(): array
         // Birthday wishes to customers who added their birthday, while switched on (Admin portal, Calendar).
         ['birthday-wishes', 1800, fn() => cal_birthday_wishes()],
         // Big sites: the admin Overview's kept copy (routes/admin.php). Command line only.
+        ['move-alerts', 300, fn() => function_exists('move_send_alerts') ? move_send_alerts() : 0],
         ['overview-copies', 300, fn() => function_exists('adm_overview_copies') ? adm_overview_copies() : 0, 'cli'],
         // Images that ended up on nothing (uploaded but never saved to an event).
         ['upload-cleanup', 21600, fn() => uploads_cleanup()],

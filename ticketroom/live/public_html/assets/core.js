@@ -686,7 +686,7 @@ export async function header(el, { portal, active, box: signInBox, authContext, 
   const main = mine.includes("organiser") ? "organiser" : "customer";
   const shown = here ? mine.filter((k) => ALLOWED[portal].includes(k))
     : u ? mine.includes("admin") ? [] : [main, ...(main === "customer" && mine.includes("scanner") ? ["scanner"] : [])] : [];
-  const links = [...(here ? [["/", "TicketRoom website"]] : [["/", "Events"], ["/sell", "Sell tickets"], ["/help", "Help"], ["/safety", "Event Safety"], ["/partners", "Retail & Partners"]]), ...shown.map((k) => [PORTALS[k].href, PORTALS[k].name])];
+  const links = [...(here ? [["/", "TicketRoom website"]] : [["/", "Events"], ["/move", "MOVE"], ["/sell", "Sell tickets"], ["/help", "Help"], ["/safety", "Event Safety"], ["/partners", "Retail & Partners"]]), ...shown.map((k) => [PORTALS[k].href, PORTALS[k].name])];
   const companyActive = ["/about", "/careers"].includes(active);
   const company = !here ? html`<details class="nav-group" ${raw(companyActive ? "open" : "")}><summary>Company</summary><div class="nav-submenu">
     <a href="/about" ${raw(active === "/about" ? 'aria-current="page"' : "")}>About TicketRoom</a>
@@ -2152,7 +2152,7 @@ export function seatMapHtml(sections, { canPick = () => true, picked = new Set()
       return html`<div class="seat-row"><span class="seat-rl" aria-hidden="true">${r.label}</span><div class="seat-line">${cells}</div><span class="seat-rl" aria-hidden="true">${r.label}</span></div>`; })}</section>`; })}`;
 }
 // Extras sold with tickets (lib/extras.php ADDON_KINDS).
-export const ADDON_KINDS = { parking: "Parking", merch: "Merchandise", vip: "VIP upgrade", food: "Food and drink", other: "Extra" };
+export const ADDON_KINDS = { parking: "Parking", park_ride: "Park and ride", bus: "Bus or shuttle", merch: "Merchandise", vip: "VIP upgrade", food: "Food and drink", other: "Extra" };
 export const TICKET_KINDS = {
   general: { label: "General admission" }, early_bird: { label: "Early bird" }, vip: { label: "VIP" }, vvip: { label: "VVIP" },
   golden_circle: { label: "Golden circle" }, seated: { label: "Reserved seating" }, standing: { label: "Standing" },

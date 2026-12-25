@@ -369,6 +369,15 @@ CREATE INDEX organiser_change_requests_org_idx ON organiser_change_requests (org
 CREATE INDEX organiser_change_requests_status_idx ON organiser_change_requests (status, created_at);
 CREATE INDEX event_change_requests_organiser_idx ON event_change_requests (organiser_id, created_at);
 
+-- MOVE by TicketRoom (routes/move.php): who wants run club alerts, and the run clubs already announced.
+CREATE TABLE move_subscribers (
+  user_id     TEXT PRIMARY KEY REFERENCES users(id),
+  created_at  TEXT NOT NULL
+);
+CREATE TABLE move_sent (
+  event_id    TEXT PRIMARY KEY REFERENCES events(id),
+  sent_at     TEXT NOT NULL
+);
 CREATE TABLE ticket_types (
   id              TEXT PRIMARY KEY,
   event_id        TEXT NOT NULL REFERENCES events(id),
@@ -1664,7 +1673,7 @@ CREATE TABLE IF NOT EXISTS event_addons (
   id              TEXT PRIMARY KEY,
   event_id        TEXT NOT NULL REFERENCES events(id),
   name            TEXT NOT NULL,
-  kind            TEXT NOT NULL DEFAULT 'other' CHECK (kind IN ('parking','merch','vip','food','other')),
+  kind            TEXT NOT NULL DEFAULT 'other' CHECK (kind IN ('parking','park_ride','bus','merch','vip','food','other')),
   description     TEXT,
   price_cents     INTEGER NOT NULL CHECK (price_cents >= 0),
   quantity_total  INTEGER NOT NULL CHECK (quantity_total >= 0),
