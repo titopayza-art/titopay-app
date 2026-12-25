@@ -1,5 +1,6 @@
 // MOVE by TicketRoom and transport extras, MV1-MV5:
-//   MV1 /move shows the hero, run clubs, active events, safety tips and the first-run guide, light and dark
+//   MV1 /move shows the hero, run clubs, active events, safety tips and the first-run guide, light and dark;
+//       "Use my location" lists what is nearest within the chosen distance
 //   MV2 MOVE alerts: signed out is refused; a customer turns them on and off
 //   MV3 a new public run club or sport event is emailed once to everyone with alerts on; a private one is not
 //   MV4 the unsubscribe link in that email stops the alerts
@@ -55,6 +56,15 @@ const mails = (to, like) => sql(DATA, "SELECT subject, body FROM message_outbox 
         for (const want of ["MOVE by TicketRoom", "Run clubs", "Races, rides and active sport", "Move safely", "Share your route", "Your first run club", "Get MOVE alerts"]) assert(txt.toLowerCase().includes(want.toLowerCase()), `${scheme}: missing "${want}"`);
         assert(/[—!]/.test(txt) === false, `${scheme}: dash or exclamation in the copy`);
         assert(await p.locator('header a[href="/move"]').count() >= 1, `${scheme}: MOVE in the menu`);
+        // Near me: with location shared (Cape Town), both lists ask for events nearest first within the distance.
+        const asked = [];
+        p.on("request", (q) => { if (q.url().includes("/api/public/events?")) asked.push(q.url()); });
+        await ctx.grantPermissions(["geolocation"]); await ctx.setGeolocation({ latitude: -33.92, longitude: 18.42 });
+        await p.locator("[data-move-km]").selectOption("50");
+        await p.locator("[data-move-near]").click();
+        await p.getByText("within 50 km of you", { exact: false }).waitFor({ timeout: 8000 });
+        await p.waitForTimeout(600);
+        assert(asked.some((u) => /format=run_club&near=-33\.920,18\.420&km=50&sort=distance/.test(u)) && asked.some((u) => /category=sport&near=-33\.920,18\.420&km=50/.test(u)), `near requests: ${asked.join(" ")}`);
         assert(!errors.length, errors.join("; "));
         await ctx.close();
       }

@@ -2708,3 +2708,7 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .move-steps strong { color: var(--ink); }
 .move-steps li::marker { color: var(--amber-700); font-weight: 700; }
 .move-org { align-items: flex-start; }
+.move-near { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
+.move-near-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 240px; }
+.move-near .row { gap: 8px; flex-wrap: wrap; }
+.move-km { width: auto; min-height: 40px; }

@@ -1497,6 +1497,9 @@ async function movePage() {
       <div class="row"><button type="button" class="btn btn-primary" data-move-sub>Get MOVE alerts</button><a class="btn btn-outline-light" href="#run-clubs">See run clubs</a></div>
       <p class="move-sub-note small" data-move-note hidden></p></div></section>
     <section class="section"><div class="wrap stack-lg">
+      <div class="card flat move-near"><div class="move-near-text"><strong>Near you</strong><span class="small muted" data-near-note>Share your location to see the closest run clubs, races and sport first.</span></div>
+        <div class="row"><select class="move-km" data-move-km aria-label="Distance from you"><option value="10">Within 10 km</option><option value="25" selected>Within 25 km</option><option value="50">Within 50 km</option><option value="100">Within 100 km</option></select>
+        <button type="button" class="btn btn-dark btn-sm" data-move-near>Use my location</button></div></div>
       <section class="stack" id="run-clubs" aria-labelledby="move-clubs-h"><div class="move-head"><div><span class="cat-label">Weekly and daily</span><h2 id="move-clubs-h">Run clubs</h2></div><a class="btn btn-ghost btn-sm" href="/?format=run_club#grid">See all</a></div>
         <div class="event-grid" data-move-clubs>${spinner()}</div></section>
       <section class="stack" aria-labelledby="move-active-h"><div class="move-head"><div><span class="cat-label">Cycling, races and sport</span><h2 id="move-active-h">Races, rides and active sport</h2></div><a class="btn btn-ghost btn-sm" href="/?category=sport#grid">See all</a></div>
@@ -1530,8 +1533,28 @@ async function movePage() {
       render(box, list.length ? html`${list.map(card)}` : html`<div class="empty-filters">${empty(none)}</div>`);
     } catch { render(box, html`<div class="empty-filters">${empty("These could not load. Pull down or refresh to try again.")}</div>`); }
   };
-  fill("[data-move-clubs]", "format=run_club", "No run clubs listed yet. Turn on alerts and we will email you when one opens.");
-  fill("[data-move-active]", "category=sport", "No races or active events listed right now. Turn on alerts and we will email you when one is.");
+  // Near me: the browser's location, nearest first within the chosen distance. Kept for this visit only.
+  let here = null;
+  try { here = JSON.parse(sessionStorage.getItem("tr_move_here") || "null"); } catch { here = null; }
+  const load = () => {
+    const km = $("[data-move-km]").value;
+    const near = here ? `&near=${here[0].toFixed(3)},${here[1].toFixed(3)}&km=${km}&sort=distance` : "";
+    $("[data-near-note]").textContent = here ? `Showing what is within ${km} km of you, closest first.` : "Share your location to see the closest run clubs, races and sport first.";
+    $("[data-move-near]").textContent = here ? "Update my location" : "Use my location";
+    fill("[data-move-clubs]", "format=run_club" + near, here ? `No run clubs within ${km} km. Try a bigger distance.` : "No run clubs listed yet. Turn on alerts and we will email you when one opens.");
+    fill("[data-move-active]", "category=sport" + near, here ? `No races or active events within ${km} km. Try a bigger distance.` : "No races or active events listed right now. Turn on alerts and we will email you when one is.");
+  };
+  $("[data-move-km]").addEventListener("change", load);
+  $("[data-move-near]").addEventListener("click", () => {
+    if (!navigator.geolocation) { toast("This browser cannot share a location. Browse all events below.", "bad"); return; }
+    const b = $("[data-move-near]"); b.disabled = true; b.textContent = "Finding you";
+    navigator.geolocation.getCurrentPosition((pos) => {
+      here = [pos.coords.latitude, pos.coords.longitude];
+      try { sessionStorage.setItem("tr_move_here", JSON.stringify(here)); } catch { /* this visit only */ }
+      b.disabled = false; load();
+    }, () => { b.disabled = false; load(); toast("Location is off. Allow it for this site in your settings, or browse all events below.", "bad"); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  });
+  load();
   // MOVE alerts: one tap when signed in; signed out, sign in first.
   const btn = $("[data-move-sub]"), note = $("[data-move-note]");
   const show = (on) => { btn.textContent = on ? "Alerts on: stop them" : "Get MOVE alerts"; btn.dataset.on = on ? "1" : ""; note.hidden = !on; note.textContent = on ? "We will email you when a new run club, race or active event is listed on MOVE." : ""; };
