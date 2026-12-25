@@ -1504,6 +1504,10 @@ async function movePage() {
         <div class="event-grid" data-move-clubs>${spinner()}</div></section>
       <section class="stack" aria-labelledby="move-active-h"><div class="move-head"><div><span class="cat-label">Cycling, races and sport</span><h2 id="move-active-h">Races, rides and active sport</h2></div><a class="btn btn-ghost btn-sm" href="/?category=sport#grid">See all</a></div>
         <div class="event-grid" data-move-active>${spinner()}</div></section>
+      <section class="move-banner" aria-labelledby="move-list-h"><img src="/assets/move-runners.jpg" alt="" width="1024" height="452" loading="lazy" decoding="async">
+        <div class="move-banner-text"><span class="cat-label">For organisers</span><h2 id="move-list-h">List your MOVE event today</h2>
+          <p>Sell entries, give every runner a race number, scan finishers for medals and download your participant list, all from the organiser portal.</p>
+          <div class="row"><a class="btn btn-primary" href="/organisers">Open the organiser portal</a><a class="btn btn-ghost-light" href="/sell">How it works</a></div></div></section>
       <section class="stack" id="move-safety" aria-labelledby="move-safety-h"><div><span class="cat-label">Safety</span><h2 id="move-safety-h">Move safely</h2>
         <p class="muted mb-0">A few habits that keep a run or ride a good one, whatever your pace.</p></div>
         <div class="move-tips">
@@ -1523,7 +1527,6 @@ async function movePage() {
           <li><strong>Bring the basics.</strong> Comfortable shoes, water, your phone with your ticket, and something warm for after.</li>
           <li><strong>Run at a talking pace.</strong> If you can chat, you are at the right speed. Nobody gets left behind.</li>
         </ol></section>
-      <section class="card flat stack move-org"><h2 class="mb-0">Run a club, race or active event?</h2><p class="muted mb-0">List it on TicketRoom and it appears on MOVE.</p><div class="row"><a class="btn btn-dark" href="/sell">List your event</a></div></section>
     </div></section>`);
   const fill = async (sel, query, none) => {
     const box = $(sel);

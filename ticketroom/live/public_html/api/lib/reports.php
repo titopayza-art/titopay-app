@@ -27,6 +27,7 @@ function rep_rand(int $cents): string { return number_format($cents / 100, 2, '.
 function rep_time(?string $iso): string { return $iso ? gmdate('Y-m-d H:i', (int) to_unix($iso) + 7200) : ''; }
 
 const REPORT_KINDS = [
+    'participants' => 'Participants',
     'sales' => 'Sales by ticket type',
     'daily' => 'Daily sales',
     'orders' => 'Orders',
@@ -86,6 +87,16 @@ function org_event_report(array $event, string $kind): array
                 while ($t = $st->fetch(PDO::FETCH_ASSOC)) yield [$t['code'], $t['type'], $t['holder_name'], $t['seat_label'], $t['status'] === 'used' ? 'Checked in' : ($t['status'] === 'valid' ? 'Not yet' : ucfirst((string) $t['status'])), rep_time($t['admitted_at']), $t['reference']];
             })();
             return [$name('check-ins'), rep_csv(['Ticket code', 'Ticket type', 'Holder', 'Seat', 'Check-in', 'Checked in at', 'Order'], $gen)];
+        case 'participants':
+            // Run clubs, races and sport: one line per entry, for results and timing.
+            $st = q("SELECT t.race_no, t.holder_name, o.buyer_name, o.buyer_email, o.buyer_phone, tt.name AS type, t.visit_at, t.status, t.admitted_at, t.medal_at, o.reference
+                       FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id
+                      WHERE t.event_id = ? AND t.test = 0 AND t.status IN ('valid','used') ORDER BY t.race_no IS NULL, t.race_no, t.holder_name", [$id]);
+            $gen = (function () use ($st) {
+                while ($t = $st->fetch(PDO::FETCH_ASSOC)) yield [$t['race_no'] ?? '', $t['holder_name'], $t['buyer_name'], $t['buyer_email'], $t['buyer_phone'], $t['type'], $t['visit_at'] ? substr($t['visit_at'], 0, 10) : '',
+                    $t['status'] === 'used' ? 'Yes' : 'No', rep_time($t['admitted_at']), $t['medal_at'] ? 'Yes' : 'No', rep_time($t['medal_at']), $t['reference']];
+            })();
+            return [$name('participants'), rep_csv(['Race number', 'Participant', 'Booked by', 'Email', 'Phone', 'Ticket type', 'Session date', 'Checked in', 'Checked in at', 'Medal', 'Medal given at', 'Order'], $gen)];
         case 'marketing':
             $rows = [];
             foreach (rows("SELECT l.label, l.code, l.clicks, (SELECT COUNT(*) FROM orders o WHERE o.tracking_link_id = l.id AND o.status IN " . REPORT_PAID . " AND o.test = 0) AS orders,

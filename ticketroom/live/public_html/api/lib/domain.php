@@ -575,6 +575,13 @@ function fulfil_order(string $orderId): array
     $guests = [];
     foreach (json_decode((string) ($order['attendees'] ?? ''), true) ?: [] as $a) $guests[$a['ticketTypeId']][] = $a;
     $sendOn = [];
+    // Race numbers (run clubs, races): one block of numbers per order, taken
+    // from the event's counter in this transaction, so no two entries share one.
+    $race = null;
+    $count = array_sum(array_map(fn($it) => (int) $it['quantity'], $items));
+    if ($count > 0 && !(int) ($order['test'] ?? 0) && affected('UPDATE events SET race_next = race_next + ? WHERE id = ? AND race_next IS NOT NULL', [$count, $order['event_id']]) > 0) {
+        $race = (int) val('SELECT race_next FROM events WHERE id = ?', [$order['event_id']]) - $count;
+    }
     foreach ($items as $it) {
         for ($i = 0; $i < $it['quantity']; $i++) {
             // A seated ticket takes the seat held for it (or the best one still open).
@@ -586,7 +593,7 @@ function fulfil_order(string $orderId): array
             insert('tickets', ['id' => $tid, 'code' => new_pass_code(), 'qr_version' => 1, 'order_id' => $orderId, 'order_item_id' => $it['id'], 'event_id' => $order['event_id'],
                 'ticket_type_id' => $it['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $guest['fullName'] ?? $order['buyer_name'], 'price_cents' => $it['unit_price_cents'],
                 'fee_cents' => $it['unit_fee_cents'], 'status' => 'valid', 'test' => (int) ($order['test'] ?? 0), 'created_at' => $now, 'updated_at' => $now,
-                'seat_id' => $seat['id'] ?? null, 'seat_label' => $seat ? seat_label($seat) : null] + $visitCols);
+                'seat_id' => $seat['id'] ?? null, 'seat_label' => $seat ? seat_label($seat) : null, 'race_no' => $race !== null ? $race++ : null] + $visitCols);
             if ($seat) { seat_sold($seat, $orderId, $tid); $seatLabels[] = seat_label($seat); }
             $n++;
         }
@@ -829,7 +836,7 @@ const PASS_AFTER_H = 24;
 
 function tickets_for_user(string $userId): array
 {
-    $list = rows("SELECT t.id, t.code, t.status, t.revoked_reason, t.holder_name, t.admitted_at, t.qr_version, t.price_cents, t.test, t.order_id, t.ticket_type_id, t.seat_label, e.resale_enabled, e.doors_open_at, t.visit_at,
+    $list = rows("SELECT t.id, t.code, t.status, t.revoked_reason, t.holder_name, t.admitted_at, t.qr_version, t.price_cents, t.test, t.order_id, t.ticket_type_id, t.seat_label, CASE WHEN e.race_next IS NOT NULL THEN t.race_no END AS race_no, e.resale_enabled, e.doors_open_at, t.visit_at,
                          tt.name AS ticket_type, tt.kind AS ticket_kind, tt.admits, e.id AS event_id, e.ref AS event_ref, e.title, e.slug, e.venue_name, e.city,
                          COALESCE(t.visit_starts_at, e.starts_at) AS starts_at, COALESCE(t.visit_ends_at, e.ends_at) AS ends_at,
                          e.status AS event_status, e.transfers_enabled, e.image_upload_id, e.category, e.is_test AS test_event, o.reference AS order_reference,
@@ -937,8 +944,9 @@ function admit_scan(array $staff, array $b): array
         $r = admit_decide($staff, $b, $logged);
         // The gate also sees the seat and the extras bought with the ticket.
         if ($logged && $logged['ticket'] && in_array($r['outcome'] ?? '', ['admitted', 'already_used'], true)) {
-            $t = row('SELECT order_id, seat_label FROM tickets WHERE id = ?', [$logged['ticket']]);
+            $t = row('SELECT t.order_id, t.seat_label, t.race_no, e.race_next FROM tickets t JOIN events e ON e.id = t.event_id WHERE t.id = ?', [$logged['ticket']]);
             if ($t['seat_label']) $r['seat'] = $t['seat_label'];
+            if ($t['race_no'] !== null && $t['race_next'] !== null) $r['raceNo'] = (int) $t['race_no'];
             $x = order_addon_list($t['order_id']);
             if ($x) { $r['extras'] = $x; $r['orderId'] = $t['order_id']; }
         }

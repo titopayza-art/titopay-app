@@ -296,6 +296,8 @@ CREATE TABLE events (
   -- Upgrade 75: a private event opens only from its link (an address with a
   -- long random part) and is left out of every public list.
   is_private                INTEGER NOT NULL DEFAULT 0,
+  -- Upgrade 83: race numbers (NULL = off; else the next number to give).
+  race_next      INTEGER,
   CHECK (ends_at > starts_at)
 );
 CREATE INDEX events_test_idx ON events (is_test, ends_at);
@@ -535,6 +537,10 @@ CREATE TABLE tickets (
   -- Upgrade 56: the reserved seat, and its label as printed ("Stalls, row C, seat 12").
   seat_id        TEXT,
   seat_label     TEXT,
+  -- Upgrade 83: the entry's race number, and the medal given at the finish.
+  race_no        INTEGER,
+  medal_at       TEXT,
+  medal_by       TEXT,
   CHECK (status <> 'used' OR admitted_at IS NOT NULL)
 );
 CREATE INDEX tickets_owner_idx ON tickets (owner_user_id);

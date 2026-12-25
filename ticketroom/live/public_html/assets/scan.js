@@ -46,7 +46,7 @@ function start(ev) {
   if (!ev.can_scan && ev.can_sell_tickets) return boxOfficeApp(main, ev.id, { onBack: () => { localStorage.removeItem("tr_scan_event"); pickEvent(); }, backLabel: "Change event" });
   mode = ev.can_scan ? "gate" : "desk";
   // The tools this person has at this event; tabs only when there is a choice.
-  const tools = [ev.can_scan ? html`<button role="tab" aria-selected="${mode === "gate"}" data-mode="gate">Gate</button>` : "", ev.can_manage_tags ? html`<button role="tab" aria-selected="${mode === "desk"}" data-mode="desk">Tag desk</button>` : "",
+  const tools = [ev.can_scan ? html`<button role="tab" aria-selected="${mode === "gate"}" data-mode="gate">Gate</button>` : "", ev.can_scan && ev.medals ? html`<button role="tab" aria-selected="false" data-mode="medal">Medals</button>` : "", ev.can_manage_tags ? html`<button role="tab" aria-selected="${mode === "desk"}" data-mode="desk">Tag desk</button>` : "",
     DESK && ev.can_manage_tags && ev.cashless_enabled ? html`<button role="tab" aria-selected="false" data-topup>Top-up desk</button>` : "", ev.can_sell_tickets ? html`<button role="tab" aria-selected="false" data-boxoffice>Box office</button>` : ""].filter(Boolean);
   // On a phone the scanner is a full-screen tool: a slim bar with the event, the
   // counts under it, one big Scan button, and the camera over the whole screen.
@@ -138,7 +138,7 @@ function drawOffline() {
 }
 const fmtClock = (iso) => (iso ? fmtTime(iso) : ""); // South African time, whatever the phone is set to
 
-function idle() { verdict("idle", mode === "gate" ? "READY" : deskTicket ? "SCAN TAG" : "SCAN TICKET", mode === "gate" ? "Point the camera at a ticket QR code" : deskTicket ? "Now scan or tap the wristband / card / QR tag" : "Scan the attendee's ticket QR first"); }
+function idle() { if (mode === "medal") return verdict("idle", "MEDALS", "Scan each finisher's ticket to give a medal"); verdict("idle", mode === "gate" ? "READY" : deskTicket ? "SCAN TAG" : "SCAN TICKET", mode === "gate" ? "Point the camera at a ticket QR code" : deskTicket ? "Now scan or tap the wristband / card / QR tag" : "Scan the attendee's ticket QR first"); }
 function verdict(kind, big, sub = "") { const v = $("#verdict"); v.className = `verdict ${kind}`; render(v, html`<div class="big">${big}</div>${sub ? html`<div>${sub}</div>` : ""}`); }
 
 function drawDesk() {
@@ -152,6 +152,7 @@ const isTicket = (v) => /^T[RP]1\./.test(v) || /^[2-9A-HJ-NP-TV-Z]{10}$/i.test(v
 
 async function handle(value, fromNfc = false) {
   if (mode === "desk") return desk(value, fromNfc);
+  if (mode === "medal") return medal(value);
   drawExtras(null);
   const body = { eventId: EVENT.id, gate: localStorage.getItem("tr_gate") || undefined };
   if (!fromNfc && isTicket(value)) body.payload = value; else body.tagInput = value;
@@ -173,11 +174,28 @@ async function handle(value, fromNfc = false) {
   refresh();
 }
 
+// The finish line: one medal per entry. Needs a connection (no offline medals).
+async function medal(value) {
+  drawExtras(null);
+  if (!isTicket(value)) { result("no", "NOT A TICKET", "Scan the ticket QR code to give a medal."); beep(false); return; }
+  try {
+    const r = await post("/api/staff/medal", { eventId: EVENT.id, payload: value }, { timeoutMs: 6000 });
+    const ok = r.outcome === "medal", again = r.outcome === "medal_given";
+    result(ok ? "ok" : again ? "warn" : "no", ok ? "GIVE MEDAL" : again ? "MEDAL ALREADY GIVEN" : (VERDICT[r.outcome] || ["no", "NOT VALID"])[1],
+      [r.raceNo != null ? `Race number ${r.raceNo}` : "", r.holderName, r.ticketType, again && r.medalAt ? `given at ${fmtTime(r.medalAt)}` : "", ok && r.medals ? `${r.medals} medals given` : "", !ok && !again ? r.message : ""].filter(Boolean).join(" · "));
+    beep(ok);
+    setNet(true);
+  } catch (err) {
+    if (unreachable(err)) { setNet(false); result("warn", "NO CONNECTION", "Medals need a connection. Scan again when the phone is back online."); }
+    else result("no", "ERROR", err.message);
+    beep(false);
+  }
+}
 function show(r) {
   const [kind, word] = VERDICT[r.outcome] || ["no", r.outcome];
   // A couple or table ticket lets several people in: say so in big letters.
   const big = r.outcome === "admitted" && r.admits > 1 ? `ADMIT ${r.admits}` : r.outcome === "admitted" && r.pass ? "PASS OK" : word;
-  result(kind, r.offline ? `${big} (OFFLINE)` : big, [r.testEvent ? "TEST EVENT" : "", r.holderName, r.ticketType, r.seat ? `Seat: ${r.seat}` : "", r.outcome === "already_used" && r.admittedAt ? `first scanned at ${fmtTime(r.admittedAt)}` : r.outcome !== "admitted" ? r.message : "",
+  result(kind, r.offline ? `${big} (OFFLINE)` : big, [r.testEvent ? "TEST EVENT" : "", r.raceNo != null ? `Race number ${r.raceNo}` : "", r.holderName, r.ticketType, r.seat ? `Seat: ${r.seat}` : "", r.outcome === "already_used" && r.admittedAt ? `first scanned at ${fmtTime(r.admittedAt)}` : r.outcome !== "admitted" ? r.message : "",
     ["admitted", "already_used"].includes(r.outcome) ? ageRule(r.ageRestriction) : ""].filter(Boolean).join(" · "));
   beep(r.outcome === "admitted");
   drawExtras(r);

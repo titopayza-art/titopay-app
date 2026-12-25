@@ -558,7 +558,7 @@ function resale_payment_confirmed(array $order, array $p): void
     q("UPDATE tickets SET status = 'revoked', revoked_reason = 'resold', updated_at = ? WHERE id = ?", [$now, $t['id']]);
     q("UPDATE ticket_transfers SET status = 'cancelled', completed_at = ? WHERE ticket_id = ? AND status = 'pending'", [$now, $t['id']]);
     $item = row('SELECT * FROM order_items WHERE order_id = ?', [$order['id']]);
-    $new = insert('tickets', ['id' => uuid(), 'code' => new_pass_code(), 'qr_version' => 1, 'order_id' => $order['id'], 'order_item_id' => $item['id'], 'event_id' => $order['event_id'],
+    $new = insert('tickets', ['id' => uuid(), 'code' => new_pass_code(), 'qr_version' => 1, 'order_id' => $order['id'], 'order_item_id' => $item['id'], 'event_id' => $order['event_id'], 'race_no' => $t['race_no'] ?? null,
         'ticket_type_id' => $item['ticket_type_id'], 'owner_user_id' => $order['user_id'], 'holder_name' => $order['buyer_name'], 'price_cents' => $price, 'fee_cents' => (int) $item['unit_fee_cents'],
         'status' => 'valid', 'test' => $test ? 1 : 0, 'created_at' => $now, 'updated_at' => $now, 'seat_id' => $t['seat_id'] ?? null, 'seat_label' => $t['seat_label'] ?? null,
         'visit_at' => $t['visit_at'] ?? null, 'visit_starts_at' => $t['visit_starts_at'] ?? null, 'visit_ends_at' => $t['visit_ends_at'] ?? null]);

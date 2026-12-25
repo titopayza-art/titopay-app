@@ -1,10 +1,14 @@
-// MOVE by TicketRoom and transport extras, MV1-MV5:
+// MOVE by TicketRoom, race day tools and transport extras, MV1-MV9:
 //   MV1 /move shows the hero, run clubs, active events, safety tips and the first-run guide, light and dark;
 //       "Use my location" lists what is nearest within the chosen distance
 //   MV2 MOVE alerts: signed out is refused; a customer turns them on and off
 //   MV3 a new public run club or sport event is emailed once to everyone with alerts on; a private one is not
 //   MV4 the unsubscribe link in that email stops the alerts
 //   MV5 organisers sell park and ride and bus or shuttle seats as extras
+//   MV6 race numbers: entries sold before are numbered in booking order; new orders take the next numbers; the gate shows them; off hides them and keeps them
+//   MV7 medals: scanning a ticket in Medals mode gives one medal; a second scan says when; other events and unknown codes are refused
+//   MV8 the participant list has race number, contact details, check-in and medal times
+//   MV9 proposals: run clubs, races and active events, with MOVE, race numbers and medals
 //
 //   node tests/move.js <dir from serve.sh> [port]
 const path = require("path");
@@ -113,6 +117,71 @@ const mails = (to, like) => sql(DATA, "SELECT subject, body FROM message_outbox 
     }
     const list = await org.call("GET", url);
     assert(list.kinds.park_ride === "Park and ride" && list.kinds.bus === "Bus or shuttle", js(list.kinds));
+  });
+
+  // A paid sport event of the seeded organiser; orders count as real (not test mode) so they get race numbers.
+  const org = new Client(BASE, DATA); await org.login(SEED.organiser.email, SEED.organiser.password, "organiser");
+  const ev = php(`$ev = tm_event(); q("UPDATE events SET category = 'sport', starts_at = ?, ends_at = ? WHERE id = ?", [iso_in(600), iso_in(5 * 3600), $ev['id']]); tm_out(row('SELECT * FROM events WHERE id = ?', [$ev['id']]) + ['ticketTypeId' => $ev['ticketTypeId']]);`);
+  const buy = (n) => php(`$o = tm_order(json_decode(${js(js(ev))}, true), ${n}); tm_start($o); q('UPDATE orders SET test = 0 WHERE id = ?', [$o['id']]); q('UPDATE payments SET environment = ? WHERE order_id = ?', ['live', $o['id']]); tm_pay($o); q('UPDATE tickets SET test = 0 WHERE order_id = ?', [$o['id']]);
+    tm_out(rows('SELECT code, qr_version, race_no FROM tickets WHERE order_id = ? ORDER BY race_no, created_at', [$o['id']]));`);
+  const raceUrl = `/api/organiser/${SEED.organiser.orgId}/events/${ev.id}/race-numbers`;
+  const payload = (t) => php(`tm_out(qr_payload(['code' => ${js(t.code)}, 'qr_version' => ${Number(t.qr_version)}]));`);
+  let first = [], later = [];
+
+  await test("MV6 race numbers: booking order, next numbers for new orders, shown at the gate, off hides and keeps them", async () => {
+    first = buy(2);
+    assert(first.length === 2 && first.every((t) => t.race_no === null), `no numbers while off: ${js(first)}`);
+    let st = await org.call("PUT", raceUrl, { on: true, start: 100 });
+    assert(st.on && st.numbered === 2 && st.next === 102, `on: ${js(st)}`);
+    first = sql(DATA, "SELECT code, qr_version, race_no FROM tickets WHERE event_id = ? ORDER BY race_no", [ev.id]);
+    assert(first.map((t) => Number(t.race_no)).join() === "100,101", `numbered in booking order: ${js(first)}`);
+    later = buy(3);
+    assert(later.map((t) => Number(t.race_no)).join() === "102,103,104", `new order takes the next numbers: ${js(later)}`);
+    st = await org.call("GET", raceUrl);
+    assert(st.entries === 5 && st.numbered === 5 && st.next === 105, `state: ${js(st)}`);
+    const gate = await org.call("POST", "/api/staff/scan", { eventId: ev.id, payload: payload(first[0]) });
+    assert(gate.outcome === "admitted" && gate.raceNo === 100, `gate: ${js(gate)}`);
+    st = await org.call("PUT", raceUrl, { on: false });
+    assert(!st.on && st.numbered === 5, `off keeps the numbers: ${js(st)}`);
+    const gate2 = await org.call("POST", "/api/staff/scan", { eventId: ev.id, payload: payload(later[0]) });
+    assert(gate2.outcome === "admitted" && gate2.raceNo === undefined, `off hides it at the gate: ${js(gate2)}`);
+    const none = buy(1);
+    assert(none[0].race_no === null, "no number for an order while off");
+    st = await org.call("PUT", raceUrl, { on: true, start: 1 });
+    assert(st.on && st.numbered === 6 && st.next === 106, `back on: continues after the highest: ${js(st)}`);
+    assert(await status(new Client(BASE, DATA).call("GET", raceUrl)) === 401, "signed out is refused");
+  });
+
+  await test("MV7 medals: one per entry, a second scan says when, other events and unknown codes refused", async () => {
+    const m1 = await org.call("POST", "/api/staff/medal", { eventId: ev.id, payload: payload(first[1]) });
+    assert(m1.outcome === "medal" && m1.raceNo === 101 && m1.medals === 1 && m1.holderName, `first: ${js(m1)}`);
+    const m2 = await org.call("POST", "/api/staff/medal", { eventId: ev.id, payload: payload(first[1]) });
+    assert(m2.outcome === "medal_given" && m2.medalAt, `again: ${js(m2)}`);
+    const other = await org.call("POST", "/api/staff/medal", { eventId: SEED.events.paid.id, payload: payload(first[0]) });
+    assert(other.outcome === "wrong_event", `other event: ${js(other)}`);
+    const bad = await org.call("POST", "/api/staff/medal", { eventId: ev.id, payload: "ZZZZZZZZZZ" });
+    assert(bad.outcome === "invalid", `unknown: ${js(bad)}`);
+    assert([403, 404].includes(await status(cust.call("POST", "/api/staff/medal", { eventId: ev.id, payload: payload(first[0]) }))), "a customer cannot give medals");
+    const st = await org.call("GET", raceUrl);
+    assert(st.medals === 1, `count: ${js(st)}`);
+    const staffEv = (await org.call("GET", "/api/staff/events")).events.find((e) => e.id === ev.id);
+    assert(staffEv && Number(staffEv.medals) === 1, `the scanner offers Medals for a sport event: ${js(staffEv)}`);
+  });
+
+  await test("MV8 the participant list: race number, contact details, check-in and medal times", async () => {
+    const r = php(`[$f, $csv] = org_event_report(row('SELECT * FROM events WHERE id = ?', [${js(ev.id)}]), 'participants'); tm_out(['file' => $f, 'csv' => is_string($csv) ? $csv : implode('', iterator_to_array($csv))]);`);
+    const lines = r.csv.trim().split(/\r?\n/).map((l) => l.replace(/"/g, ""));
+    assert(/participants/.test(r.file) && lines[0].startsWith("Race number,Participant,Booked by,Email,Phone,Ticket type"), `header: ${lines[0]}`);
+    assert(lines.length === 7, `6 entries: ${lines.length - 1}`);
+    assert(/^100,/.test(lines[1]) && /,Yes,/.test(lines[1]) && /^101,.*,Yes,\d{4}-\d\d-\d\d \d\d:\d\d,/.test(lines[2]), `rows: ${lines.slice(1, 3).join(" | ")}`);
+  });
+
+  await test("MV9 proposals: run clubs, races and active events with MOVE, race numbers and medals", async () => {
+    const r = php(`$s = PROPOSAL_SEGMENTS['active']; tm_out(['label' => $s['label'], 'ok' => count(array_filter($s['benefits'], fn($k) => isset(PROPOSAL_BENEFITS[$k]))) === count($s['benefits']), 'b' => $s['benefits'],
+      'pub' => proposal_public(['segment' => 'active', 'benefits_json' => json_encode($s['benefits']), 'sent_by' => null, 'company' => 'Sunrise Runners', 'contact_name' => 'Thando', 'ref' => 'PR-TEST01', 'message' => null, 'terms' => null, 'status' => 'sent', 'email' => 'a@example.com', 'id' => uuid(), 'link_version' => 1, 'created_at' => now_iso(), 'updated_at' => now_iso(), 'sent_at' => now_iso(), 'viewed_at' => null, 'responded_at' => null])]);`);
+    assert(r.label === "Run clubs, races and active events" && r.ok && ["move", "racenos", "medals"].every((k) => r.b.includes(k)), js(r).slice(0, 300));
+    const txt = JSON.stringify(r.pub);
+    assert(/Race day needs/.test(txt) && /Listed on MOVE/.test(txt) && /Race numbers/.test(txt) && /Medals and your data/.test(txt), txt.slice(0, 400));
   });
 
   console.log(`\n${passes} passed, ${failures} failed`);

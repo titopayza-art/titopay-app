@@ -23,6 +23,9 @@ const PROPOSAL_BENEFITS = [
     'safety' => ['icon' => 'shield', 'title' => 'One ticket, one person', 'text' => 'Ticket transfers cancel the old QR code, so one ticket can never get two people in. Waitlists and fair resale at face value when you sell out.'],
     'refunds' => ['icon' => 'receipt', 'title' => 'Refunds with controls', 'text' => 'Refunds need two approvals and leave a full audit trail.'],
     'insight' => ['icon' => 'chart', 'title' => 'Know what works', 'text' => 'A live dashboard of bookings and sales, and tracking links that show whether Instagram or WhatsApp brought people in.'],
+    'move' => ['icon' => 'megaphone', 'title' => 'Listed on MOVE', 'text' => 'Run clubs, races and rides appear on MOVE by TicketRoom, where active people look for their next event and can ask to be emailed when a new one is listed.'],
+    'racenos' => ['icon' => 'ticket', 'title' => 'Race numbers', 'text' => 'Every entry gets its own race number, shown on the ticket and at the gate. Entries already sold are numbered in the order they were booked.'],
+    'medals' => ['icon' => 'scan', 'title' => 'Medals and your data', 'text' => 'Scan each finisher\'s ticket to give one medal per entry, then download every participant with race number, contact details, check-in and medal times.'],
     'local' => ['icon' => 'pin', 'title' => 'Built in South Africa', 'text' => 'A South African ticketing company, 100% Black-owned and youth-owned, built for South African events.'],
 ];
 // The kinds of events a company runs: a first line for the proposal and the
@@ -34,6 +37,7 @@ const PROPOSAL_SEGMENTS = [
     'education' => ['label' => 'Schools and universities', 'intro' => 'School and campus events need booking that parents and students find easy, and a clear record of who came.', 'benefits' => ['free', 'tickets', 'door', 'team', 'refunds', 'local']],
     'community' => ['label' => 'Churches and community groups', 'intro' => 'Community events run on volunteers, so the tools have to be simple, and free events have to stay free.', 'benefits' => ['free', 'page', 'door', 'team', 'promote', 'local']],
     'sport' => ['label' => 'Sport clubs and tournaments', 'intro' => 'Match days need gates that move, a box office for walk-ups and safe payment at the food stalls.', 'benefits' => ['tickets', 'door', 'boxoffice', 'cashless', 'safety', 'payouts']],
+    'active' => ['label' => 'Run clubs, races and active events', 'intro' => 'Race day needs entries that are easy to book, a race number for every runner, a medal for every finisher and a clean list of who took part.', 'benefits' => ['move', 'racenos', 'medals', 'tickets', 'door', 'payouts']],
     'arts' => ['label' => 'Theatre, comedy and the arts', 'intro' => 'A good run needs a page worth sharing, steady sales and a door that starts the show on time.', 'benefits' => ['page', 'tickets', 'promote', 'door', 'insight', 'safety']],
     'other' => ['label' => 'Other events', 'intro' => 'Whatever the event, you need people to find it, book it and get in without a queue.', 'benefits' => ['tickets', 'page', 'door', 'payouts', 'promote', 'safety']],
 ];

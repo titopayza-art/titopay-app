@@ -51,6 +51,8 @@ const STYLE = html`<style>
   .cal-c { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 10px 0; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 44px; }
   .cal-c strong { color: var(--t-navy-800); white-space: nowrap; }
   .cal-c .what { overflow-wrap: anywhere; }
+  .cal-coming { container-type: inline-size; }
+  @container (max-width: 300px) { .cal-c { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
   .cal-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
   .cal-mo { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; text-align: left; font: inherit; color: inherit; background: var(--card); display: grid; gap: 1px; cursor: pointer; min-height: 44px; }
   .cal-mo .tiny { color: var(--muted); }

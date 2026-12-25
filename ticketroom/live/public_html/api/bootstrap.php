@@ -252,7 +252,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 82;
+const SCHEMA_VERSION = 83;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -695,6 +695,16 @@ const UPGRADES = [
     // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
     // indexed (it holds a 24-character time; nothing is cut).
     // MOVE by TicketRoom: run club alerts (routes/move.php).
+    83 => [
+        'ALTER TABLE events ADD COLUMN race_next INTEGER',
+        'ALTER TABLE tickets ADD COLUMN race_no INTEGER',
+        'ALTER TABLE tickets ADD COLUMN medal_at TEXT',
+        'ALTER TABLE tickets ADD COLUMN medal_by TEXT',
+        'mysql' => [
+            'ALTER TABLE events ADD COLUMN race_next BIGINT NULL',
+            'ALTER TABLE tickets ADD COLUMN race_no BIGINT NULL, ADD COLUMN medal_at VARCHAR(40) NULL, ADD COLUMN medal_by VARCHAR(64) NULL',
+        ],
+    ],
     82 => [
         'CREATE TABLE IF NOT EXISTS move_subscribers (user_id TEXT PRIMARY KEY REFERENCES users(id), created_at TEXT NOT NULL)',
         'CREATE TABLE IF NOT EXISTS move_sent (event_id TEXT PRIMARY KEY REFERENCES events(id), sent_at TEXT NOT NULL)',

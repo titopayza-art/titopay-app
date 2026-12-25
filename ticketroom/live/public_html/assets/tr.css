@@ -2712,3 +2712,21 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .move-near-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 240px; }
 .move-near .row { gap: 8px; flex-wrap: wrap; }
 .move-km { width: auto; min-height: 40px; }
+
+/* MOVE: the organiser banner with the runners photo. */
+.move-banner { position: relative; overflow: hidden; border-radius: 20px; background: #0B1D3F; color: #FFFFFF; min-height: 300px; display: grid; align-items: end; }
+.move-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 40%; }
+.move-banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11, 29, 63, .5) 0%, rgba(11, 29, 63, .78) 40%, rgba(11, 29, 63, .96) 100%); }
+.move-banner-text { position: relative; z-index: 1; padding: clamp(20px, 4vw, 40px); display: grid; gap: 10px; max-width: 640px; }
+.move-banner-text h2 { margin: 0; color: #FFFFFF; font-size: clamp(1.7rem, 4.6vw, 2.6rem); font-weight: 900; font-style: italic; letter-spacing: -.02em; line-height: 1.05; }
+.move-banner-text p { margin: 0; color: rgba(255, 255, 255, .9); }
+.move-banner-text .cat-label { color: #F2A93B; }
+.move-banner .row { gap: 10px; flex-wrap: wrap; }
+.btn-ghost-light { background: transparent; color: #FFFFFF; border: 1px solid rgba(255, 255, 255, .55); }
+.btn-ghost-light:hover { background: rgba(255, 255, 255, .1); color: #FFFFFF; }
+@media (min-width: 820px) { .move-banner { min-height: 360px; align-items: center; } .move-banner::after { background: linear-gradient(90deg, rgba(11, 29, 63, .95) 0%, rgba(11, 29, 63, .8) 38%, rgba(11, 29, 63, .1) 75%); } }
+/* Organiser race day tab. */
+.race-day { display: grid; gap: 16px; }
+.race-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.race-form label { display: grid; gap: 4px; font-size: .9rem; font-weight: 600; }
+.race-form input { width: 150px; }

@@ -405,7 +405,7 @@ function newEvent() {
 }
 
 // ---------------- event workspace ----------------
-const TABS = [["", "Overview"], ["tickets", "Tickets & pricing"], ["extras", "Extras"], ["seating", "Seat map"], ["box-office", "Box office"], ["promos", "Promos & links"], ["promote", "Promote"], ["orders", "Orders"], ["attendees", "Attendees"], ["reports", "Reports"], ["staff", "Gate staff"], ["devices", "Devices"], ["team", "Team activity"], ["passes", "Gate passes"], ["vendors", "Vendors & POS"], ["wristbands", "Wristbands & desk"], ["checks", "Permits & checks"], ["details", "Details"]];
+const TABS = [["", "Overview"], ["tickets", "Tickets & pricing"], ["extras", "Extras"], ["seating", "Seat map"], ["box-office", "Box office"], ["promos", "Promos & links"], ["promote", "Promote"], ["orders", "Orders"], ["attendees", "Attendees"], ["race-day", "Race day"], ["reports", "Reports"], ["staff", "Gate staff"], ["devices", "Devices"], ["team", "Team activity"], ["passes", "Gate passes"], ["vendors", "Vendors & POS"], ["wristbands", "Wristbands & desk"], ["checks", "Permits & checks"], ["details", "Details"]];
 
 async function eventWorkspace({ id, tab = "", vendor, section }) {
   const d = await get(`${base()}/events/${id}`);
@@ -420,7 +420,7 @@ async function eventWorkspace({ id, tab = "", vendor, section }) {
     ${e.status === "pending_approval" ? html`<p class="callout">Waiting to be published. TicketRoom checks new events, usually within one business day, and emails you when it is live. <button class="btn-link" data-preview>Preview it</button></p>` : ""}
     ${e.status === "draft" && e.status_reason ? html`<p class="callout warn"><strong>Changes requested:</strong> ${e.status_reason}</p>` : ""}
     ${e.cancellation_requested_at && e.status !== "cancelled" ? html`<p class="callout warn">Cancellation requested: ${e.cancellation_reason}. TicketRoom will cancel the event and refund buyers.</p>` : ""}
-    <div class="tabs" role="tablist">${TABS.filter(([k]) => (k !== "vendors" || FEATURES.cashless) && (k !== "wristbands" || (FEATURES.cashless && (FEATURES.tagRegistry || FEATURES.cashDesk))) && (k !== "promote" || FEATURES.promote) && (k !== "box-office" || can("owner", "manager")) && (k !== "team" || can("owner", "manager", "finance"))).map(([k, l]) => html`<a href="#/events/${id}${k ? "/" + k : ""}" role="tab" aria-selected="${tab === k}">${l}</a>`)}</div>
+    <div class="tabs" role="tablist">${TABS.filter(([k]) => (k !== "vendors" || FEATURES.cashless) && (k !== "wristbands" || (FEATURES.cashless && (FEATURES.tagRegistry || FEATURES.cashDesk))) && (k !== "promote" || FEATURES.promote) && (k !== "box-office" || can("owner", "manager")) && (k !== "team" || can("owner", "manager", "finance")) && (k !== "race-day" || e.format === "run_club" || e.category === "sport")).map(([k, l]) => html`<a href="#/events/${id}${k ? "/" + k : ""}" role="tab" aria-selected="${tab === k}">${l}</a>`)}</div>
     <div id="tab"></div>`);
   $(`[data-duplicate]`)?.addEventListener("click", () => {
     const d = dialog("Use this event as a template", html`<form class="stack" data-template-form>
@@ -477,7 +477,7 @@ async function eventWorkspace({ id, tab = "", vendor, section }) {
     const r = await post(`${base()}/events/${id}/request-cancellation`, { reason }); toast(r.status === "cancelled" ? "Event cancelled." : "Cancellation requested.", "good"); eventWorkspace({ id, tab });
   });
   const el = $("#tab");
-  const fns = { "": overviewTab, tickets: ticketsTab, extras: extrasTab, seating: seatingTab, "box-office": boxOfficeTab, promos: promosTab, reports: reportsTab, promote: promoteTab, orders: ordersTab, attendees: attendeesTab, staff: staffTab, devices: devicesTab, team: teamTab, passes: passesTab, vendors: vendorsTab, wristbands: wristbandsTab, checks: checksTab, details: detailsTab };
+  const fns = { "": overviewTab, tickets: ticketsTab, extras: extrasTab, seating: seatingTab, "box-office": boxOfficeTab, promos: promosTab, reports: reportsTab, "race-day": raceDayTab, promote: promoteTab, orders: ordersTab, attendees: attendeesTab, staff: staffTab, devices: devicesTab, team: teamTab, passes: passesTab, vendors: vendorsTab, wristbands: wristbandsTab, checks: checksTab, details: detailsTab };
   render(el, spinner());
   await fns[tab](el, d, () => eventWorkspace({ id, tab, vendor, section }), { vendor, section });
 }
@@ -1021,6 +1021,29 @@ const REPORTS = [
   ["checkins", "Check-ins", "Every ticket with its holder and when it was scanned at the gate."],
   ["marketing", "Promo codes and tracking links", "Clicks, orders and sales per tracking link, and use of every code."],
 ];
+// Race day (run clubs, races and sport): race numbers, medals at the finish, the participant list.
+async function raceDayTab(el, d) {
+  const r = await get(`${base()}/events/${d.event.id}/race-numbers`);
+  const manage = can("owner", "manager");
+  render(el, html`<div class="race-day">
+    <section class="card"><div class="card-title"><h3>Race numbers</h3><span class="badge ${r.on ? "good" : ""}">${r.on ? "On" : "Off"}</span></div>
+      <p class="small muted">Give every entry its own number. It shows on the ticket, on the scanner and in the participant list. Entries already sold are numbered in the order they were booked.</p>
+      ${r.on ? html`<p><strong>${r.numbered}</strong> ${r.numbered === 1 ? "entry" : "entries"} numbered. The next entry gets number <strong>${r.next}</strong>.</p>` : ""}
+      ${manage ? html`<form class="race-form" data-race><label>${r.on ? "Next number" : "First number"}<input type="number" name="start" min="1" max="999999" inputmode="numeric" value="${r.next || 1}"></label>
+        <button class="btn btn-dark btn-sm">${r.on ? "Save" : "Turn on race numbers"}</button>${r.on ? html`<button type="button" class="btn btn-ghost btn-sm" data-race-off>Turn off</button>` : ""}</form>` : ""}
+    </section>
+    <section class="card"><div class="card-title"><h3>Medals at the finish</h3></div>
+      <p class="small muted">Open the scanner on any phone, choose Medals and scan each finisher's ticket. Each entry gets one medal, so nobody collects twice.</p>
+      <p><strong>${r.medals}</strong> of <strong>${r.entries}</strong> ${r.entries === 1 ? "entry has" : "entries have"} a medal.</p>
+      <a class="btn btn-ghost btn-sm" href="/scan">Open the scanner</a></section>
+    <section class="card"><div class="card-title"><h3>Participant list</h3></div>
+      <p class="small muted">Race numbers, names, email and phone, ticket type, check-in and medal times, as a spreadsheet for results and timing.</p>
+      <a class="btn btn-ghost btn-sm" href="${base()}/events/${d.event.id}/reports/participants.csv" download>Download participants</a></section>
+  </div>`);
+  const save = async (body, msg) => { try { await put(`${base()}/events/${d.event.id}/race-numbers`, body); toast(msg, "good"); raceDayTab(el, d); } catch (err) { toast(err.message, "bad"); } };
+  el.querySelector("[data-race]")?.addEventListener("submit", (ev) => { ev.preventDefault(); save({ on: true, start: Number(ev.target.start.value) || 1 }, "Race numbers are on."); });
+  el.querySelector("[data-race-off]")?.addEventListener("click", () => save({ on: false }, "Race numbers are off. Numbers already given are kept."));
+}
 async function reportsTab(el, d) {
   const { organiser: o } = await get(`${base()}`);
   const url = (k) => `${base()}/events/${d.event.id}/reports/${k}.csv`;
