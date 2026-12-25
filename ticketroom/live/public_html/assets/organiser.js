@@ -101,6 +101,7 @@ const GUIDE = [
     ["image", "Make a poster", "Once your event is published, free poster templates and a 12 second story video fill in its details for you.", "#/posters", "Poster templates"],
     ["file", "Write to sponsors and venues", "Ready-written letters on your own letterhead, and a two-page business profile built from your events.", "#/letters", "Letter templates"],
     ["send", "Email your followers", "People who follow you or asked to hear from you get your news.", "#/marketing", "Marketing"],
+    ["tag", "Sell extras", "Parking, park and ride, bus or shuttle seats, merchandise and more, on the event's Extras tab, bought with the tickets and handed over at the gate."],
     ["bell", "Collect interest early", "Turn on pre-registration before sales open, or a waitlist for when tickets sell out. We email people who pre-register when sales open."],
     ["user", "Answer buyers' questions", "Questions from ticket buyers arrive under Customer queries, where you can reply.", "#/queries", "Customer queries", "", "manage"],
   ]],
@@ -108,6 +109,13 @@ const GUIDE = [
     ["user", "Add your gate staff", "On the event's Gate staff tab, add people by email and choose what each person can do: scan tickets, run the wristband desk, or sell at the door."],
     ["scan", "Scan at the gate", "Staff sign in on their phones at ticketroom.co.za/scan. Scanning keeps working without signal and catches tickets used twice."],
     ["list", "Watch it live", "Your event page shows how many people are scanned in. Team activity shows who did what, and when."],
+  ]],
+  ["MOVE: run clubs, races and sport", [
+    ["globe", "Get listed on MOVE", "Choose the Sport category or the run club format, and your event appears on MOVE by TicketRoom, where active people look for their next event. People with MOVE alerts get an email when it is published.", "/move", "See MOVE"],
+    ["ticket", "Give every entry a race number", "On the event's Race day tab, turn on race numbers and choose the first number. Entries already sold are numbered in booking order, and the number shows on the ticket and the scanner."],
+    ["user", "Ask for entry details", "Also on the Race day tab: ask each booking for an emergency contact (next of kin) and an ASA licence number. Runners without a licence choose a temporary licence; sell its fee as an extra. The details are kept encrypted and deleted 30 days after the event."],
+    ["scan", "Medals at the finish", "In the scanner, choose Medals and scan each finisher's ticket. Each entry gets one medal, and a second scan shows when it was given."],
+    ["download", "Download your participants", "Race numbers, contact details, check-in and medal times, ASA licences and emergency contacts, as a spreadsheet for results, timing and medics."],
   ]],
   ["Money", [
     ["card", "Add your bank details", "Needed to be paid for paid tickets. Free events are listed at no cost.", "#/settings", "Settings"],

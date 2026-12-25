@@ -583,7 +583,8 @@ function tpl_text(string $name, array $a): array
                     . "5. Submit it for approval. Once it is live, changes to the name, date or venue come to us first, so ticket holders are never caught out.\n"
                     . "6. Share your event link, make a free poster under Poster templates, and email your followers under Marketing.\n"
                     . "7. Before the day, add your gate staff on the event's Gate staff tab. They scan at $B/scan, even without signal.\n"
-                    . "8. To be paid for paid tickets, add your bank details under Settings. Free events are listed at no cost.\n\n"
+                    . "8. To be paid for paid tickets, add your bank details under Settings. Free events are listed at no cost.\n"
+                    . "9. Run clubs, races and sport events appear on MOVE by TicketRoom ($B/move). The event's Race day tab gives you race numbers, emergency contacts and ASA licences at checkout, medals scanned at the finish and a participant download.\n\n"
                     . "The full guide, with a link to each step, is in your portal: $B/organisers#/guide\n\n"
                     . "If you'd like a hand setting up your first event, ask us to call you at $B/contact." . FOOTER];
         case 'organiserApproved':
