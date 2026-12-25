@@ -2713,18 +2713,34 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .move-near .row { gap: 8px; flex-wrap: wrap; }
 .move-km { width: auto; min-height: 40px; }
 
-/* MOVE: the organiser banner with the runners photo. */
-.move-banner { position: relative; overflow: hidden; border-radius: 20px; background: #0B1D3F; color: #FFFFFF; min-height: 300px; display: grid; align-items: end; }
-.move-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 40%; }
-.move-banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11, 29, 63, .5) 0%, rgba(11, 29, 63, .78) 40%, rgba(11, 29, 63, .96) 100%); }
-.move-banner-text { position: relative; z-index: 1; padding: clamp(20px, 4vw, 40px); display: grid; gap: 10px; max-width: 640px; }
-.move-banner-text h2 { margin: 0; color: #FFFFFF; font-size: clamp(1.7rem, 4.6vw, 2.6rem); font-weight: 900; font-style: italic; letter-spacing: -.02em; line-height: 1.05; }
-.move-banner-text p { margin: 0; color: rgba(255, 255, 255, .9); }
-.move-banner-text .cat-label { color: #F2A93B; }
-.move-banner .row { gap: 10px; flex-wrap: wrap; }
-.btn-ghost-light { background: transparent; color: #FFFFFF; border: 1px solid rgba(255, 255, 255, .55); }
-.btn-ghost-light:hover { background: rgba(255, 255, 255, .1); color: #FFFFFF; }
-@media (min-width: 820px) { .move-banner { min-height: 360px; align-items: center; } .move-banner::after { background: linear-gradient(90deg, rgba(11, 29, 63, .95) 0%, rgba(11, 29, 63, .8) 38%, rgba(11, 29, 63, .1) 75%); } }
+/* MOVE: the organiser pass, drawn like a TicketRoom ticket (photo, tear line, stub). */
+.move-pass { --tk-bg: var(--surface); position: relative; overflow: hidden; display: grid; border-radius: 24px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 2px 4px rgba(11, 29, 63, .05), 0 18px 40px rgba(11, 29, 63, .10); }
+.mp-main { position: relative; overflow: hidden; min-height: 250px; display: grid; align-items: end; background: #0B1D3F; color: #FFFFFF; }
+.mp-main img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 40%; }
+.mp-main::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11, 29, 63, .15) 0%, rgba(11, 29, 63, .55) 45%, rgba(11, 29, 63, .95) 100%); }
+.mp-text { position: relative; z-index: 1; padding: 22px 24px; display: grid; gap: 8px; }
+.mp-eyebrow { font-size: .76rem; font-weight: 800; letter-spacing: .28em; text-transform: uppercase; color: #F2A93B; }
+.mp-text h2 { margin: 0; color: #FFFFFF; font-size: clamp(1.7rem, 4.6vw, 2.5rem); font-weight: 900; font-style: italic; letter-spacing: -.02em; line-height: 1.05; }
+.mp-text p { margin: 0; color: rgba(255, 255, 255, .9); }
+.mp-perf { position: relative; height: 32px; }
+.mp-perf::before { content: ""; position: absolute; left: 28px; right: 28px; top: 50%; border-top: 2px dashed var(--input-line); }
+.mp-perf::after { content: ""; position: absolute; top: 0; bottom: 0; left: -17px; right: -17px; background: radial-gradient(circle at 17px 50%, var(--tk-bg) 15px, var(--line) 15.5px 16.5px, transparent 17px), radial-gradient(circle at calc(100% - 17px) 50%, var(--tk-bg) 15px, var(--line) 15.5px 16.5px, transparent 17px); }
+.mp-stub { padding: 0 24px 22px; display: grid; gap: 14px; align-content: center; }
+.mp-rows { margin: 0; display: grid; gap: 8px; }
+.mp-rows div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.mp-rows dt { color: var(--muted); font-weight: 600; }
+.mp-rows dd { margin: 0; font-weight: 700; text-align: right; color: var(--ink); }
+.mp-link { justify-self: center; font-weight: 700; color: var(--t-navy-800); }
+@media (min-width: 820px) {
+  .move-pass { grid-template-columns: minmax(0, 1.7fr) 32px minmax(260px, 1fr); }
+  .mp-main { min-height: 330px; align-items: center; }
+  .mp-main::after { background: linear-gradient(90deg, rgba(11, 29, 63, .95) 0%, rgba(11, 29, 63, .75) 45%, rgba(11, 29, 63, .15) 100%); }
+  .mp-text { padding: 32px 36px; max-width: 560px; }
+  .mp-perf { height: auto; }
+  .mp-perf::before { left: 50%; right: auto; top: 28px; bottom: 28px; border-top: 0; border-left: 2px dashed var(--input-line); }
+  .mp-perf::after { left: 0; right: 0; top: -17px; bottom: -17px; background: radial-gradient(circle at 50% 17px, var(--tk-bg) 15px, var(--line) 15.5px 16.5px, transparent 17px), radial-gradient(circle at 50% calc(100% - 17px), var(--tk-bg) 15px, var(--line) 15.5px 16.5px, transparent 17px); }
+  .mp-stub { padding: 26px 28px 26px 6px; }
+}
 /* Organiser race day tab. */
 .race-day { display: grid; gap: 16px; }
 .race-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
