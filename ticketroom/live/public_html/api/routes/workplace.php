@@ -14,6 +14,9 @@ const WORK_TOPICS = [
     'conduct' => ['label' => 'Behaviour or safety', 'category' => 'other', 'to' => 'organiser'],
     'other' => ['label' => 'Something else', 'category' => 'other', 'to' => 'organiser'],
 ];
+// Order states in words, for the query text people read.
+const WORK_ORDER_WORDS = ['paid' => 'paid', 'pending_payment' => 'not paid yet', 'partially_refunded' => 'partly refunded', 'refunded' => 'refunded',
+    'cancelled' => 'cancelled', 'expired' => 'expired', 'paid_unfulfilled' => 'paid, tickets not issued yet'];
 const WORK_PAST_DAYS = 2;          // an event stays in the list this long after it ends
 const WORK_THREAD_MAX = 40;        // messages on one query
 
@@ -112,7 +115,7 @@ route('POST', '/api/me/workplace/queries', function () {
     $to = $t['to'];
     $body = $b['message'] . "\n\n" . implode("\n", array_filter([
         !empty($b['customer']) ? 'Customer: ' . $b['customer'] : null,
-        $order ? "Order: {$order['reference']} ({$order['status']}" . ($order['buyer_name'] ? ", booked by {$order['buyer_name']}" : '') . ')' : null,
+        $order ? "Order: {$order['reference']} (" . (WORK_ORDER_WORDS[$order['status']] ?? str_replace('_', ' ', $order['status'])) . ($order['buyer_name'] ? ", booked by {$order['buyer_name']}" : '') . ')' : null,
         "Logged by {$u['fullName']} from the event team.",
     ]));
     // Sent twice (a double tap, a retry on bad signal): the first one stands.

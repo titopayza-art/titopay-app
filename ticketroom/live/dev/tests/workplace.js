@@ -117,7 +117,7 @@ async function signUp(email, name) {
     assert(scan.to === "TicketRoom" && /^SC-/.test(scan.reference), `scan ${js(scan)}`);
     const c1 = one("SELECT * FROM support_cases WHERE reference = ?", [scan.reference]);
     assert(c1.handled_by === "ticketroom" && c1.organiser_id === null && c1.event_id === E.id && c1.source === "staff" && c1.category === "tickets" && c1.user_id === worker.me.id, `case ${js(c1)}`);
-    assert(c1.body.includes(`Order: ${orderRef}`) && c1.body.includes("Customer: Sipho") && c1.body.includes("Lindiwe Worker"), `body ${c1.body}`);
+    assert(c1.body.includes(`Order: ${orderRef} (not paid yet`) && !/pending_payment/.test(c1.body) && c1.body.includes("Customer: Sipho") && c1.body.includes("Lindiwe Worker"), `body ${c1.body}`);
     outbox(DATA, supportTo, new RegExp(`Lindiwe Worker, on the event team at .* needs help with a customer`), { after: since });
     const conduct = await worker.call("POST", "/api/me/workplace/queries", { eventId: E.id, topic: "conduct", message: `A guest will not leave the VIP area ${stamp}.` }, 201);
     const c2 = one("SELECT * FROM support_cases WHERE reference = ?", [conduct.reference]);

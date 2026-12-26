@@ -1,4 +1,4 @@
-// Autopilot (api/lib/autopilot.php): routine admin work by rule, no AI. AP1-AP9:
+// Autopilot (api/lib/autopilot.php): routine admin work by rule, no AI. AP1-AP10:
 //   AP1 off on a local test site; only admins change it; bad modes are refused
 //   AP2 organiser applications: a complete one is approved and emailed; a
 //       missing number and description get one reminder (not two); a match
@@ -14,6 +14,8 @@
 //       admins once a day after 7am; the audit chain still checks out
 //   AP9 in the browser: the page shows what waits and what was done, saves
 //       settings, and fits a phone screen
+//   AP10 support: a question about one event is passed to its organiser; ticket
+//       problems, two events named or no event stay with TicketRoom
 //
 //   node tests/autopilot.js <dir from serve.sh> [port]
 const path = require("path");
@@ -186,6 +188,39 @@ function application({ name, verified = true, phone = null, description = null, 
         assert(mails(c.email, t0).length === 0, "customer emailed: " + c.ref);
       }
       sql(DATA, "UPDATE support_cases SET status = 'closed' WHERE id IN (?, ?)", [rf.id, ch.id]);
+    });
+
+    await test("AP10 support: a question about one event goes to its organiser; ticket problems, two events or no event stay with TicketRoom", async () => {
+      const t1 = new Date(Date.now() - 1000).toISOString();
+      const mk = (category, subject, body, email) => { const id = uid(), ref = `SUP-EV${Math.random().toString(36).slice(2, 7).toUpperCase()}`, at = ago(1);
+        sql(DATA, "INSERT INTO support_cases (id, reference, email, full_name, category, subject, body, status, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+          [id, ref, email || `ev-${stamp}-${Math.random().toString(36).slice(2, 6)}@example.test`, "Ayanda Dlamini", category, subject, body, "open", "web", at, at]); return { id, ref, email: email || one("SELECT email FROM support_cases WHERE id = ?", [id]).email }; };
+      const P = SEED.events.paid, F = SEED.events.free;
+      const ev = mk("other", "Parking", `Hi, is there parking at the venue for ${P.title}? What time do doors open, and what is the dress code?`);
+      const tk = mk("tickets", "My ticket", `I did not receive my ticket for ${P.title}. What time do doors open?`);
+      const two = mk("other", "Two shows", `What time do doors open for ${P.title} and ${F.title}?`);
+      const none = mk("other", "Doors", "What time do the doors open? Can I bring a cooler box?");
+      const orgEmail = one("SELECT contact_email FROM organisers WHERE id = ?", [SEED.organiser.orgId]).contact_email;
+      await run();
+      const c = one("SELECT handled_by, organiser_id, event_id, status FROM support_cases WHERE id = ?", [ev.id]);
+      assert(c.handled_by === "organiser" && c.organiser_id === SEED.organiser.orgId && c.event_id === P.id && c.status === "in_progress", js(c));
+      assert(mails(ev.email, t1).some((m) => /Your question is with/.test(m.subject) && /passed it to them/.test(m.body)), "customer not told");
+      assert(mails(orgEmail, t1).some((m) => m.subject.includes(ev.ref) && /Passed on by Autopilot/.test(m.body)), "organiser not emailed");
+      const log = one("SELECT details FROM audit_log WHERE action = 'autopilot.support_passed' AND entity_id = ?", [ev.id]);
+      assert(log && /can answer it/.test(log.details), js(log));
+      const orgQ = (await (async () => { const o = new Client(BASE, DATA); await o.login(SEED.organiser.email, SEED.organiser.password, "organiser"); return o.call("GET", `/api/organiser/${SEED.organiser.orgId}/queries`); })()).queries;
+      assert(orgQ.some((q) => q.reference === ev.ref && q.handled_by === "organiser"), "organiser cannot see it");
+      for (const x of [tk, two, none]) {
+        const r = one("SELECT handled_by, organiser_id FROM support_cases WHERE id = ?", [x.id]);
+        assert(r.handled_by === "ticketroom" && r.organiser_id === null, `${x.ref} was passed: ${js(r)}`);
+        const p = await planned(x.id);
+        assert(!p || p.decision !== "pass", `${x.ref} planned to pass: ${js(p)}`);
+      }
+      // Run again: nothing is passed twice.
+      const n = Number(Object.values(one("SELECT count(*) AS n FROM audit_log WHERE action = 'autopilot.support_passed'"))[0]);
+      await run();
+      assert(Number(Object.values(one("SELECT count(*) AS n FROM audit_log WHERE action = 'autopilot.support_passed'"))[0]) === n, "passed twice");
+      sql(DATA, "UPDATE support_cases SET status = 'closed' WHERE id IN (?, ?, ?, ?)", [ev.id, tk.id, two.id, none.id]);
     });
 
     await test("AP7 'Only list it' lists without acting; 'Off' leaves the area out", async () => {

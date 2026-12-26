@@ -21,7 +21,7 @@ const AP_AREAS = [
     'events' => ['Events waiting for approval', 'Publishes events that pass the listing checks once the organiser is verified. Sends back events with a date that has passed or no description, with the reason.'],
     'eventChanges' => ['Event change requests', 'Approves changes that do not touch the date, venue, title, prices or refund policy. Those wait for a person.'],
     'detailChanges' => ['Organiser detail changes', 'Approves a new description or logo. A new name, contact email or number waits for a person.'],
-    'support' => ['Support questions', 'Answers ticket, account and wristband questions from the help articles when one clearly fits, and says it is an automatic answer. Refunds, payments and callbacks wait for a person.'],
+    'support' => ['Support questions', 'Answers ticket, account and wristband questions from the help articles when one clearly fits, and says it is an automatic answer. Refunds, payments and callbacks wait for a person. Passes a question about one event (venue, times, parking, line-up, what to bring) to that event\'s organiser to answer, and tells the customer.'],
     'housekeeping' => ['Housekeeping', 'Tries failed emails once more and closes support cases a week after they were resolved.'],
 ];
 const AP_MODES = ['auto', 'ask', 'off'];
@@ -30,6 +30,10 @@ const AP_OFFSITE_RE = '/((?:\+27|\b0)[\s-]?[6-8]\d[\s-]?\d{3}[\s-]?\d{4}\b)|(\b[
 const AP_RISK_RE = '/\b(forex|crypto|bitcoin|investment opportunit\w*|guaranteed returns?|pyramid|ponzi|loan|double your money)\b/i';
 // Support questions that always go to a person, whatever the category.
 const AP_SENSITIVE_RE = '/\b(refund\w*|charged|money back|debit\w*|fraud\w*|scam\w*|stolen|lawyer|attorney|complain\w*|chargeback|police|hacked|consumer commission|ombud\w*)\b/i';
+// What an organiser answers best: the event itself.
+const AP_EVENT_TOPIC_RE = '/\\b(venue|address|directions?|where is|parking|park(?:ing)? ?(?:and|&) ?ride|shuttle|bus|transport|uber|doors?|start(?:s|ing)?|finish(?:es)?|end(?:s)? at|what time|times?|line-?up|artists?|performers?|set times|programme|program|schedule|dress code|wear|bring|allowed|cooler|camping|age limit|under ?18|kids|children|wheelchair|accessib\\w*|food|drinks?|alcohol|smoking|weather|rain|seating|re-?entry|lost (?:and|&) found|lost property|merch\\w*)\\b/i';
+// What only TicketRoom can sort out: tickets, codes, money and accounts.
+const AP_PLATFORM_RE = '/\\b(tickets? (?:not|never) (?:arrived|received|came)|(?:didn|haven|did not|have not)\\W?t? (?:get|got|receive\\w*)|qr|(?<!dress )codes?|scan\\w*|log ?in|sign ?in|password|account|transfer\\w*|resel\\w*|resale|wallet|top ?up|invoice|receipt|pay\\w*|card|booking fee|service fee|email address)\\b/i';
 // Event changes Autopilot may approve on its own. Anything else waits for a person.
 const AP_EVENT_SAFE = ['summary', 'description', 'category', 'doorsOpenAt', 'salesEndAt', 'presaleQueueEnabled', 'waitlistEnabled', 'preregEnabled', 'parkRideInfo', 'parkRideUrl', 'videoUrl',
     'accessibilityInfo', 'transfersEnabled', 'attendeeNamesRequired', 'lineup', 'prohibitedItems', 'ticketGroups', 'ageGroups', 'capacity'];
@@ -174,10 +178,35 @@ function ap_review_case(array $c, array $s, string $cutoff): array
         'organiser' => 'Questions about an organiser need a person.', 'advertising' => 'Advertising enquiries need a person.'];
     if (isset($why[$c['category']])) return ['decision' => 'person', 'reasons' => [$why[$c['category']]]];
     if (preg_match(AP_SENSITIVE_RE, $q)) return ['decision' => 'person', 'reasons' => ['It mentions money, fraud or a complaint.']];
+    // About one event and something only its organiser knows: theirs to answer.
+    if (in_array($c['category'], ['tickets', 'other'], true) && preg_match(AP_EVENT_TOPIC_RE, $q) && !preg_match(AP_PLATFORM_RE, $q) && ($ev = ap_case_event($c, $q))) {
+        $r = ['reasons' => ["It's about {$ev['title']} (venue, times or what to expect), so {$ev['organiser_name']} can answer it."],
+            'organiserId' => $ev['organiser_id'], 'eventId' => $ev['id']];
+        return ['decision' => $c['created_at'] > $cutoff ? 'wait' : 'pass'] + $r;
+    }
     $a = ap_kb_match($q);
     if (!$a) return ['decision' => 'person', 'reasons' => ['No help article clearly answers it.']];
     if ($c['created_at'] > $cutoff) return ['decision' => 'wait', 'reasons' => [], 'article' => $a];
     return ['decision' => 'approve', 'reasons' => ['Answered by the help article "' . $a['question'] . '".'], 'article' => $a];
+}
+// The one event a question is about: named in it, or else the only event the
+// customer has tickets for from the last two weeks on. Null when it isn't clear.
+function ap_case_event(array $c, string $q): ?array
+{
+    static $live = null;
+    $since = iso_in(-14 * 86400);
+    $live ??= rows("SELECT e.id, e.title, e.organiser_id, o.name AS organiser_name FROM events e JOIN organisers o ON o.id = e.organiser_id AND o.status = 'approved'
+                     WHERE e.status IN ('published','completed') AND e.is_test = 0 AND e.ends_at > ?", [$since]);
+    $text = mb_strtolower($q);
+    $named = array_values(array_filter($live, fn($e) => mb_strlen($e['title']) >= 5 && str_contains($text, mb_strtolower($e['title']))));
+    if (count($named) === 1) return $named[0];
+    if ($named) return null;
+    $uid = $c['user_id'] ?: val('SELECT id FROM users WHERE email_key = ?', [email_key($c['email'])]);
+    if (!$uid) return null;
+    $mine = rows("SELECT DISTINCT e.id, e.title, e.organiser_id, org.name AS organiser_name FROM orders o JOIN events e ON e.id = o.event_id
+                    JOIN organisers org ON org.id = e.organiser_id AND org.status = 'approved'
+                   WHERE o.user_id = ? AND o.status IN ('paid','partially_refunded','paid_unfulfilled') AND e.is_test = 0 AND e.ends_at > ? LIMIT 3", [$uid, $since]);
+    return count($mine) === 1 ? $mine[0] : null;
 }
 
 // ---------------------------------------------------------------- the plan
@@ -236,7 +265,7 @@ function autopilot_run(bool $manual = false): array
         $budget = 60; // decisions per run, so one run never takes long
         foreach (autopilot_plan($s) as $it) {
             if ($budget <= 0) break;
-            if (($s['areas'][$it['area']] ?? 'auto') !== 'auto' || !in_array($it['decision'], ['approve', 'send_back', 'chase'], true)) continue;
+            if (($s['areas'][$it['area']] ?? 'auto') !== 'auto' || !in_array($it['decision'], ['approve', 'send_back', 'chase', 'pass'], true)) continue;
             try {
                 $did = ap_act($ap, $it);
                 if ($did) { $done[] = $did; $budget--; unset($errors[$it['id']]); }
@@ -292,6 +321,14 @@ function ap_act(array $ap, array $it): ?string
             adm_org_change_review($ap, $id, ['decision' => 'approve', 'note' => 'Checked by Autopilot.', 'seen' => $r['updated_at']]);
             ap_log('details_approved', "Approved {$it['label']}", $it['reasons'], $it['link'], 'organiser', $r['organiser_id'], $r['organiser_id']);
             return "Approved {$it['label']}";
+        case 'support:pass':
+            $c = sup_case($id);
+            if ($c['status'] !== 'open' || $c['handled_by'] !== 'ticketroom' || val("SELECT 1 FROM support_messages WHERE case_id = ? AND author_kind = 'ticketroom'", [$id])) return null;
+            $org = row("SELECT * FROM organisers WHERE id = ? AND status = 'approved'", [$it['extra']['organiserId']]);
+            if (!$org) return null;
+            sup_transfer($ap, $c, $org, $it['extra']['eventId'], 'Passed on by Autopilot: a question about the event itself.', true);
+            ap_log('support_passed', "Passed {$c['reference']} to {$org['name']}", $it['reasons'], $it['link'], 'support_case', $id, $org['id']);
+            return "Passed {$c['reference']} to {$org['name']}";
         case 'support:approve':
             $c = sup_case($id);
             if ($c['status'] !== 'open') return null;

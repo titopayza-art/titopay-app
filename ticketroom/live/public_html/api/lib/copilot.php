@@ -1035,7 +1035,7 @@ function cop_t_review_queue(array $a, array &$ctx): array
     if (in_array($kind, ['all', 'support'], true)) {
         $out['support'] = array_map(fn($c) => ['reference' => $c['reference'], 'category' => $c['category'], 'subject' => cop_scrub((string) $c['subject']), 'message' => mb_strimwidth(cop_scrub((string) $c['body']), 0, 400, '…'),
             'status' => $c['status'], 'due' => $c['due_at'] ? ai_when($c['due_at']) : null, 'overdue' => $c['due_at'] && $c['due_at'] < now_iso()],
-            rows("SELECT * FROM support_cases WHERE status IN ('open','in_progress') ORDER BY due_at IS NULL, due_at, created_at LIMIT $lim"));
+            rows("SELECT * FROM support_cases WHERE status IN ('open','in_progress') AND COALESCE(handled_by, '') <> 'organiser' ORDER BY due_at IS NULL, due_at, created_at LIMIT $lim"));
         cop_block($ctx, ['type' => 'table', 'title' => 'Open support cases', 'columns' => ['Case', 'Subject', 'Due'], 'rows' => array_map(fn($x) => [$x['reference'], $x['subject'], ($x['due'] ?? '–') . ($x['overdue'] ? ' (overdue)' : '')], $out['support'])]);
     }
     $out['note'] = 'Recommend a decision for each with the reason, then prepare the ones the admin agrees with. Nothing is decided until the admin approves a card.';

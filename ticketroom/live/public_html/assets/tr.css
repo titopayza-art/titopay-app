@@ -2868,3 +2868,6 @@ html.tr-splash::before { content: ""; position: fixed; inset: 0; z-index: 214748
 .wp-q:hover { border-color: var(--line); }
 .wp-q > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .wp-rules div { grid-template-columns: 1fr; gap: 2px; } .wp-actions .btn { flex: 1 1 100%; justify-content: center; } }
+
+/* A badge that may hold a long name (an organiser) wraps inside its cell. */
+.badge.badge-wrap { white-space: normal; max-width: 100%; overflow-wrap: anywhere; text-align: left; }

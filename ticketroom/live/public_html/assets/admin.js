@@ -27,7 +27,7 @@ async function autopilotPage() {
   const s = d.settings, ro = raw(isA() ? "" : "disabled");
   const areaName = Object.fromEntries(d.areas.map((a) => [a.key, a.name]));
   const pick = (...k) => d.plan.filter((i) => k.includes(i.decision));
-  const person = pick("person"), organiser = pick("chase"), fresh = pick("wait"), ready = pick("approve", "send_back");
+  const person = pick("person"), organiser = pick("chase"), fresh = pick("wait"), ready = pick("approve", "send_back", "pass");
   const say = (xs) => xs.map((r) => (/[.?]"?$/.test(r) ? r : `${r}.`)).join(" ");
   const item = (i) => html`<li class="ap-item"><div><a href="${i.link}">${i.label.charAt(0).toUpperCase() + i.label.slice(1)}</a> <span class="tiny muted">${areaName[i.area] || i.area}</span></div>${i.reasons.length ? html`<div class="small muted">${say(i.reasons)}</div>` : ""}</li>`;
   const moneyCount = d.money.reduce((n, m) => n + m.count, 0);
@@ -1357,7 +1357,7 @@ async function support() {
       <td class="small">${c.full_name ? html`<strong>${c.full_name}</strong><br>` : ""}${c.phone ? html`<a href="tel:${c.phone}">${c.phone}</a><br>` : ""}<a href="mailto:${c.email}">${c.email}</a>${c.preferred_time ? html`<div class="tiny muted">best time: ${c.preferred_time}</div>` : ""}</td>
       <td>${c.category}</td><td><strong>${c.subject}</strong><div class="small muted">${c.body.slice(0, 160)}</div></td>
       <td class="small">${c.due_at ? html`${fmtDateTime(c.due_at)}${c.overdue ? html`<div><span class="badge bad">Overdue</span></div>` : ""}` : "–"}</td>
-      <td>${badge(c.status)}${c.handled_by === "organiser" ? html`<div class="tiny"><span class="badge amber plain">With ${c.organiser_name}</span></div>` : ""}${c.assignee ? html`<div class="tiny muted">${c.assignee}</div>` : ""}</td>
+      <td>${badge(c.status)}${c.handled_by === "organiser" ? html`<div class="tiny"><span class="badge amber plain badge-wrap">With ${c.organiser_name}</span></div>` : ""}${c.assignee ? html`<div class="tiny muted">${c.assignee}</div>` : ""}</td>
       <td><button class="btn btn-ghost btn-sm" data-c="${c.id}">Open</button></td></tr>`))}`);
   $$("[data-c]").forEach((b) => b.addEventListener("click", () => supportCase(b.dataset.c)));
 }

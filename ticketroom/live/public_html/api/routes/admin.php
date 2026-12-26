@@ -248,7 +248,7 @@ route('GET', '/api/admin/dashboard', function () {
         'payouts_open' => (int) val("SELECT count(*) FROM payouts WHERE status IN ('requested','approved')"),
         'webhook_problems' => (int) val("SELECT count(*) FROM webhook_events WHERE status IN ('failed','rejected') AND received_at > ?", [iso_in(-7 * 86400)]),
         'recon_exceptions' => (int) val('SELECT count(*) FROM recon_items WHERE resolved = 0'),
-        'support_open' => (int) val("SELECT count(*) FROM support_cases WHERE status IN ('open','in_progress')"),
+        'support_open' => (int) val("SELECT count(*) FROM support_cases WHERE status IN ('open','in_progress') AND COALESCE(handled_by, '') <> 'organiser'"),
         'feedback_new' => (int) val("SELECT count(*) FROM feedback WHERE status = 'new' AND waiting = 0"),
         'poster_changes' => (int) val("SELECT count(*) FROM event_poster_changes WHERE status = 'new'"),
         'organiser_changes' => (int) val("SELECT count(*) FROM organiser_change_requests WHERE status = 'pending'"),

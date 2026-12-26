@@ -55,6 +55,25 @@ function sup_reply(array $u, array $c, string $message, bool $resolve, array $au
         audit('support.replied', ['actor' => $u, 'entityType' => 'support_case', 'entityId' => $c['id']] + ($auditExtra ? ['details' => $auditExtra] : []));
     });
 }
+// Pass a question to the organiser: the case, a note on it, an email to the
+// organiser and (if asked) a line to the customer. Customer care and Autopilot use it.
+function sup_transfer(array $u, array $c, array $org, ?string $eventId, ?string $note, bool $tellCustomer): void
+{
+    tx(function () use ($u, $c, $org, $eventId, $note, $tellCustomer) {
+        $now = now_iso();
+        q("UPDATE support_cases SET organiser_id = ?, event_id = ?, handled_by = 'organiser', transferred_at = ?, status = 'in_progress', assigned_to = COALESCE(assigned_to, ?), updated_at = ? WHERE id = ?",
+            [$org['id'], $eventId, $now, $u['id'], $now, $c['id']]);
+        sup_note($c['id'], $u['id'], 'system', "Passed to {$org['name']}" . (!empty($note) ? ": $note" : '.'));
+        $event = $eventId ? val('SELECT title FROM events WHERE id = ?', [$eventId]) : null;
+        outbox_enqueue(['to' => $org['contact_email']] + tpl('queryForOrganiser', ['organiser' => $org['name'], 'reference' => $c['reference'], 'customer' => $c['full_name'] ?: $c['email'],
+            'event' => $event, 'subject' => $c['subject'], 'body' => $c['body'], 'note' => $note]));
+        if ($tellCustomer) {
+            outbox_enqueue(['to' => $c['email'], 'userId' => $c['user_id']] + tpl('queryPassedOn', ['name' => $c['full_name'], 'organiser' => $org['name'], 'reference' => $c['reference']]));
+            sup_note($c['id'], $u['id'], 'ticketroom', "We've passed your question to {$org['name']}. They'll reply to you by email.", true);
+        }
+        audit('support.transferred', ['actor' => $u, 'entityType' => 'support_case', 'entityId' => $c['id'], 'organiserId' => $org['id']]);
+    });
+}
 // Pass a question to the organiser it belongs to.
 route('POST', '/api/admin/support/:id/transfer', function ($a) {
     $u = adm_admin_or_support();
@@ -64,20 +83,7 @@ route('POST', '/api/admin/support/:id/transfer', function ($a) {
     $org = row("SELECT * FROM organisers WHERE id = ? AND status = 'approved'", [$b['organiserId']]);
     if (!$org) throw not_found('Organiser not found, or not approved.');
     if (!empty($b['eventId']) && !val('SELECT 1 FROM events WHERE id = ? AND organiser_id = ?', [$b['eventId'], $org['id']])) throw bad('That event belongs to another organiser.');
-    tx(function () use ($u, $b, $c, $org) {
-        $now = now_iso();
-        q("UPDATE support_cases SET organiser_id = ?, event_id = ?, handled_by = 'organiser', transferred_at = ?, status = 'in_progress', assigned_to = COALESCE(assigned_to, ?), updated_at = ? WHERE id = ?",
-            [$org['id'], $b['eventId'] ?? null, $now, $u['id'], $now, $c['id']]);
-        sup_note($c['id'], $u['id'], 'system', "Passed to {$org['name']}" . (!empty($b['note']) ? ": {$b['note']}" : '.'));
-        $event = !empty($b['eventId']) ? val('SELECT title FROM events WHERE id = ?', [$b['eventId']]) : null;
-        outbox_enqueue(['to' => $org['contact_email']] + tpl('queryForOrganiser', ['organiser' => $org['name'], 'reference' => $c['reference'], 'customer' => $c['full_name'] ?: $c['email'],
-            'event' => $event, 'subject' => $c['subject'], 'body' => $c['body'], 'note' => $b['note'] ?? null]));
-        if ($b['tellCustomer']) {
-            outbox_enqueue(['to' => $c['email'], 'userId' => $c['user_id']] + tpl('queryPassedOn', ['name' => $c['full_name'], 'organiser' => $org['name'], 'reference' => $c['reference']]));
-            sup_note($c['id'], $u['id'], 'ticketroom', "We've passed your question to {$org['name']}. They'll reply to you by email.", true);
-        }
-        audit('support.transferred', ['actor' => $u, 'entityType' => 'support_case', 'entityId' => $c['id'], 'organiserId' => $org['id']]);
-    });
+    sup_transfer($u, $c, $org, $b['eventId'] ?? null, $b['note'] ?? null, (bool) $b['tellCustomer']);
     return ['case' => sup_case($c['id'])];
 });
 route('POST', '/api/admin/support/:id/take-back', function ($a) {
