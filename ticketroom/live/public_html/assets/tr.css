@@ -1807,6 +1807,64 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .hero-ticket .tk-wrap::before { content: ""; position: absolute; inset: 0; border-radius: 22px; background: var(--amber-500); transform: rotate(-8deg) translate(-14px, 10px); }
 .hero-ticket .ticket { position: relative; box-shadow: 0 20px 44px rgba(3,9,20,.45); --tk-bg: var(--navy-950); }
 .hero-ticket .tk-note { display: none; }
+/* The opening section's tickets take turns (site.js heroSlides): a night out,
+   then MOVE. The arriving ticket slides in turning upright while the card
+   behind it swings out; the one leaving slides off the other way. */
+.hero-slides { display: grid; place-items: center; width: 100%; }
+.hero-slide-banner { justify-self: stretch; }
+.hero-slide { grid-area: 1 / 1; display: grid; place-items: center; color: inherit; text-decoration: none; opacity: 0; visibility: hidden; transform: translateX(36px) rotate(4deg) scale(.94);
+  transition: opacity .6s cubic-bezier(.2, .8, .2, 1), transform .8s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .8s; }
+.hero-slide.is-out { transform: translateX(-36px) rotate(-4deg) scale(.94); }
+.hero-slide.is-on { opacity: 1; visibility: visible; transform: none; transition-delay: .1s, .1s, 0s; }
+.hero-slide-move { cursor: pointer; }
+.hero-slide-move:focus-visible { outline: 3px solid var(--amber-500); outline-offset: 10px; border-radius: 24px; }
+.hero-ticket .tk-wrap::before { transition: transform .9s cubic-bezier(.2, .8, .2, 1) .2s; }
+.hero-slide:not(.is-on) .tk-wrap::before { transform: rotate(-1deg) translate(0, 0); }
+@media (prefers-reduced-motion: no-preference) { .hero-slide.is-on .tk-scale { animation: hero-float 6s ease-in-out infinite; } }
+@keyframes hero-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -8px; } }
+/* The MOVE ticket: the MOVE amber gradient and the slanted heavy type. */
+.ticket-move .tk-head .tk-label { background: linear-gradient(100deg, #FFD98A 0%, #F2A93B 45%, #EC7A2E 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.ticket-move .tk-head h3 { font-style: italic; font-weight: 900; letter-spacing: -.01em; }
+.ticket-move .tk-code { font-style: italic; letter-spacing: .14em; }
+.hero-slide-move .tk-wrap::before { background: linear-gradient(135deg, #FFD98A 0%, #F2A93B 45%, #EC7A2E 100%); }
+/* The MOVE slide: the MOVE page's opening banner in a card (the wordmark,
+   line and buttons use the MOVE page's own classes, sized for the card). On
+   arrival the wordmark sweeps in and the lines rise one after another. */
+.hero-move { box-sizing: border-box; width: min(100%, 440px); container-type: inline-size; padding: 22px 20px 20px; border-radius: 22px; border: 1px solid rgba(255, 255, 255, .1); text-align: left; overflow: hidden; box-shadow: 0 20px 44px rgba(3, 9, 20, .45);
+  background: repeating-linear-gradient(-24deg, rgba(255, 255, 255, .035) 0 2px, transparent 2px 26px), radial-gradient(120% 140% at 100% 0%, rgba(242, 169, 59, .30) 0%, rgba(242, 169, 59, 0) 55%), var(--navy-900); }
+/* The wordmark is sized to the card, so it never runs past its edge. */
+.hero-move .move-big { font-size: clamp(4.4rem, 21vw, 7.25rem); font-size: min(7rem, 26cqi); }
+.hero-move .move-by { margin-top: 6px; font-size: .9rem; }
+.hero-move .move-tag { margin: 14px 0 6px; font-size: clamp(1.3rem, 5.6vw, 1.65rem); }
+.hero-move-lead { margin: 0 0 16px; color: #C8D4EA; font-size: .98rem; line-height: 1.5; }
+.hero-move .row { gap: 8px; flex-wrap: wrap; }
+.hero-move .btn { min-height: 44px; padding: 10px 14px; font-size: .95rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-slide.is-on .hero-move .move-big { animation: move-sweep .9s cubic-bezier(.2, .8, .2, 1) .15s both; }
+  .hero-slide.is-on .hero-move > :not(.move-word) { animation: move-rise .7s cubic-bezier(.2, .8, .2, 1) both; }
+  .hero-slide.is-on .hero-move > .move-tag { animation-delay: .35s; }
+  .hero-slide.is-on .hero-move > .hero-move-lead { animation-delay: .45s; }
+  .hero-slide.is-on .hero-move > .row { animation-delay: .55s; }
+}
+@keyframes move-sweep { from { opacity: 0; translate: -40px 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes move-rise { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: 0 0; } }
+/* The dots: the current one is a bar that fills until the next ticket. Each
+   is 40px tall to tap, though the bar drawn inside is 8px. */
+.hero-dots { display: flex; justify-content: center; margin-top: 8px; }
+.hero-dot { position: relative; width: 32px; height: 40px; padding: 0; border: 0; background: none; cursor: pointer; transition: width .35s ease; }
+.hero-dot[aria-pressed="true"] { width: 54px; }
+.hero-dot::before, .hero-dot::after { content: ""; position: absolute; left: 12px; right: 12px; top: 50%; height: 8px; margin-top: -4px; border-radius: 999px; background: rgba(255, 255, 255, .3); }
+.hero-dot::after { background: var(--amber-500); transform: scaleX(0); transform-origin: left center; }
+.hero-dot[aria-pressed="true"]::after { transform: scaleX(1); }
+.hero-dot.is-run::after { animation: hero-dot 6s linear both; }
+.hero-ticket.is-held .hero-dot.is-run::after { animation-play-state: paused; }
+.hero-dot:focus-visible { outline: 2px solid var(--amber-500); outline-offset: 0; border-radius: 999px; }
+@keyframes hero-dot { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .hero-slide, .hero-slide.is-out { transform: none; transition: opacity .2s linear, visibility 0s linear .2s; }
+  .hero-slide.is-on { transition-delay: 0s; }
+  .hero-ticket .tk-wrap::before { transition: none; }
+}
 /* Phones: one sample ticket only. It sits in the opening section, unless
    featured events fill the top; then it shows in "This is what you get". */
 @media (max-width: 999px) {

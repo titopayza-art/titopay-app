@@ -68,7 +68,12 @@ for (const type of ["pageswap", "pagereveal"]) {
 }
 // An answer vt.js already asked for, used once.
 const earlyAnswer = (k) => { const e = self.__trEarly, p = e?.[k]; if (p) e[k] = null; return p || null; };
-export const appConfig = () => (configPromise ||= earlyAnswer("config") || fetch("/api/config", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+// A failed answer is not kept: it is asked for once more at once, and if that
+// fails too, again the next time it is needed. So a moment's network hiccup
+// does not hide Sign in with Google (or the bot check) until a full reload.
+const askConfig = () => fetch("/api/config", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+export const appConfig = () => (configPromise ||= Promise.resolve(earlyAnswer("config")).then((j) => j || askConfig())
+  .then((j) => { if (j) return j; configPromise = null; featurePromise = null; return {}; }));
 export function features() {
   featurePromise ||= appConfig().then((c) => ({ ...ALL_FEATURES, ...(c.features || {}) }));
   return featurePromise;

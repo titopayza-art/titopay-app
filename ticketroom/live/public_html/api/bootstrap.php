@@ -1142,9 +1142,25 @@ function tr_upgrade(): void
     flock($lock, LOCK_EX);
     try {
         if ((string) val("SELECT value FROM meta WHERE key = 'upgrades_done'") === $want) return;
-        try { backup_take('before-upgrade'); }
-        catch (Throwable $e) { error_log('[ticketroom] backup before upgrade failed: ' . $e->getMessage()); }
-        tr_upgrade_run($want);
+        // A copy before every upgrade. The mark only lives while an upgrade
+        // keeps failing (every visit retries it), so then one copy an hour is
+        // taken instead of one per visit; a finished upgrade removes it.
+        $mark = data_dir() . '/.upgrade-backup';
+        if (!is_file($mark) || filemtime($mark) < time() - 3600) {
+            try { backup_take('before-upgrade'); @touch($mark); }
+            catch (Throwable $e) { error_log('[ticketroom] backup before upgrade failed: ' . $e->getMessage()); }
+        }
+        // A failed upgrade leaves a plain note in the private data folder
+        // (upgrade-error.txt), so the owner can see it in the hosting file
+        // manager; the next successful upgrade removes it.
+        $note = data_dir() . '/upgrade-error.txt';
+        try { tr_upgrade_run($want); }
+        catch (Throwable $e) {
+            @file_put_contents($note, gmdate('Y-m-d H:i:s') . " UTC\nTicketRoom could not finish a database upgrade, so nothing was changed and the site answers with an error until it can.\n" . get_class($e) . ': ' . $e->getMessage() . "\n");
+            throw $e;
+        }
+        if (is_file($note)) @unlink($note);
+        if (is_file($mark)) @unlink($mark);
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);
@@ -1157,7 +1173,12 @@ function tr_upgrade_run(string $want): void
         $doneRaw = val("SELECT value FROM meta WHERE key = 'upgrades_done'");
         // First run with this tracking: everything up to the stored version is done.
         $done = $doneRaw === null ? array_values(array_filter(array_keys(UPGRADES), fn($v) => $v <= $have)) : array_map('intval', array_filter(explode(',', (string) $doneRaw), 'strlen'));
-        foreach (UPGRADES as $v => $steps) {
+        // Lowest number first, whatever order they are written in above: a
+        // later upgrade can need an earlier one (87 adds a column to the
+        // table 86 creates), and a site can be several upgrades behind.
+        $all = UPGRADES;
+        ksort($all, SORT_NUMERIC);
+        foreach ($all as $v => $steps) {
             if (in_array($v, $done, true)) continue;
             // MySQL: schema.mysql.sql already holds every upgrade up to
             // MYSQL_SCHEMA_BASE. Later upgrades give their MySQL statements as

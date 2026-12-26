@@ -177,6 +177,89 @@ function sampleTicket() {
           <div class="tk-foot"><span class="tk-label">Ticket code</span><span class="tk-code">TICKETROOM</span><p class="tk-note">Sample ticket. Yours shows your event, your name and your own code.</p></div>
         </article></div></div>`;
 }
+// The MOVE sample ticket (home page slideshow): the same ticket design, for a
+// run club or race, with the race number where the code usually is.
+function moveTicket() {
+  return html`<div class="tk-scale"><div class="tk-wrap"><article class="ticket ticket-sample ticket-move" aria-label="Sample MOVE ticket">
+          <header class="tk-head"><span class="tk-label">MOVE by TicketRoom</span><h3>Your next run</h3><p class="tk-when">Run clubs, races and rides</p><p class="tk-where">Across South Africa</p></header>
+          <div class="tk-body"><dl class="tk-rows"><div><dt>Entry</dt><dd>10 km run</dd></div><div><dt>Holder</dt><dd>You</dd></div><div><dt>Order</dt><dd class="mono">TR-MOVE</dd></div></dl>
+            <div class="t-qr"><img src="/assets/sample-ticket-qr.svg" alt="Sample QR code" width="220" height="220" loading="lazy"></div>
+            <p class="tk-scan">Scan at the start</p></div>
+          <div class="tk-perf" aria-hidden="true"></div>
+          <div class="tk-foot"><span class="tk-label">Race number</span><span class="tk-code">1024</span><p class="tk-note">Sample ticket. Yours shows your event, your name and your own race number.</p></div>
+        </article></div></div>`;
+}
+// The MOVE banner (home page slideshow): the MOVE page's opening, in a card,
+// with the same two buttons.
+function moveBanner() {
+  return html`<div class="hero-move">
+          <p class="move-word" aria-label="MOVE by TicketRoom"><span class="move-big" aria-hidden="true">MOVE</span><span class="move-by" aria-hidden="true">by TicketRoom</span></p>
+          <p class="move-tag">Run, ride and play <b>together</b></p>
+          <p class="hero-move-lead">Run clubs, cycle races, trail runs and active sport in one place. Join a group, find your next race, and get an email when something new is listed.</p>
+          <div class="row"><button type="button" class="btn btn-primary" data-move-sub>Get MOVE alerts</button><a class="btn btn-outline-light" href="/move#run-clubs">See run clubs</a></div>
+        </div>`;
+}
+// MOVE alerts button (the MOVE page and the home page MOVE slide): one tap
+// when signed in; signed out, sign in first.
+async function wireMoveAlerts(btn, note) {
+  if (!btn) return;
+  const show = (on) => {
+    btn.textContent = on ? "Alerts on: stop them" : "Get MOVE alerts"; btn.dataset.on = on ? "1" : "";
+    if (note) { note.hidden = !on; note.textContent = on ? "We will email you when a new run club, race or active event is listed on MOVE." : ""; }
+  };
+  btn.addEventListener("click", async () => {
+    if (!(await me().catch(() => null))) { authDialog("signin", { reason: "Sign in to get an email when something new is listed on MOVE.", onDone: () => location.reload() }); return; }
+    btn.disabled = true;
+    try { show((btn.dataset.on ? await del("/api/me/move") : await post("/api/me/move", {})).subscribed); toast(btn.dataset.on ? "MOVE alerts are on." : "MOVE alerts are off.", "good"); }
+    catch (e) { toast(e.message || "Could not save. Try again.", "bad"); }
+    btn.disabled = false;
+  });
+  const user = await me().catch(() => null);
+  if (user) { try { show((await get("/api/me/move")).subscribed); } catch { /* the button still works */ } }
+}
+// The opening section takes turns: a night-out ticket, the MOVE banner, then a MOVE ticket. Every 6
+// seconds, paused while a finger or pointer is on them, while the page is in
+// the background or scrolled past, and not at all for people who turn motion off.
+function heroSlides(root) {
+  const box = root.querySelector("[data-hero-slides]");
+  if (!box) return;
+  const slides = [...box.querySelectorAll("[data-slide]")], dots = [...box.querySelectorAll("[data-go]")];
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let at = 0, timer = 0, held = false, seen = true;
+  const show = (i) => {
+    const prev = at; at = (i + slides.length) % slides.length;
+    slides.forEach((el, k) => {
+      const on = k === at;
+      el.classList.toggle("is-on", on);
+      el.classList.toggle("is-out", !on && k === prev && prev !== at);
+      el.setAttribute("aria-hidden", String(!on));
+      el.inert = !on;
+      if (el.tagName === "A") el.tabIndex = on ? 0 : -1;
+    });
+    dots.forEach((d, k) => { d.setAttribute("aria-pressed", String(k === at)); d.classList.remove("is-run"); });
+    run();
+  };
+  const run = () => {
+    clearTimeout(timer);
+    if (still || held || !seen || document.hidden || !box.isConnected) return;
+    const d = dots[at]; void d.offsetWidth; d.classList.add("is-run");
+    timer = setTimeout(() => show(at + 1), 6000);
+  };
+  const hold = (on) => { held = on; box.classList.toggle("is-held", on); if (!on) run(); else clearTimeout(timer); };
+  dots.forEach((d) => d.addEventListener("click", () => show(Number(d.dataset.go))));
+  box.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") hold(true); });
+  box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hold(false); });
+  box.addEventListener("focusin", () => hold(true));
+  box.addEventListener("focusout", (e) => { if (!box.contains(e.relatedTarget)) hold(false); });
+  // A sideways swipe changes ticket; a tap still opens MOVE.
+  let x0 = null, swiped = false;
+  box.addEventListener("pointerdown", (e) => { x0 = e.clientX; swiped = false; });
+  box.addEventListener("pointerup", (e) => { if (x0 === null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 40) { swiped = true; show(at + (dx < 0 ? 1 : -1)); } });
+  box.addEventListener("click", (e) => { if (swiped) { e.preventDefault(); swiped = false; } }, true);
+  document.addEventListener("visibilitychange", run);
+  if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }).observe(box);
+  show(0);
+}
 // The sample tickets are drawn at full size and scaled down with a transform
 // (not CSS zoom, which iPad Safari can ignore). The box around each one takes
 // the scaled size, so it needs the ticket's real height, which changes with
@@ -228,7 +311,18 @@ async function home() {
         <div class="feature-rail" id="featured" aria-label="Featured events" hidden></div>
       </div>
       <div class="hero-pick-slot" id="hero-pick" hidden></div>
-      <div class="hero-ticket" aria-hidden="true">${sampleTicket()}</div>
+      <div class="hero-ticket" data-hero-slides>
+        <div class="hero-slides">
+          <div class="hero-slide is-on" data-slide="0" aria-hidden="false">${sampleTicket()}</div>
+          <div class="hero-slide hero-slide-banner" data-slide="1" aria-hidden="true" inert>${moveBanner()}</div>
+          <a class="hero-slide hero-slide-move" data-slide="2" href="/move" aria-hidden="true" tabindex="-1" inert aria-label="MOVE by TicketRoom: run clubs, races, rides and active sport">${moveTicket()}</a>
+        </div>
+        <div class="hero-dots" role="group" aria-label="Night out and MOVE">
+          <button type="button" class="hero-dot" data-go="0" aria-label="Night out ticket" aria-pressed="true"></button>
+          <button type="button" class="hero-dot" data-go="1" aria-label="MOVE by TicketRoom" aria-pressed="false"></button>
+          <button type="button" class="hero-dot" data-go="2" aria-label="MOVE ticket" aria-pressed="false"></button>
+        </div>
+      </div>
     </div></section>
     <section class="section pt-0 hidden" id="recently-viewed"><div class="wrap"><div class="row between"><h2 class="mb-0">Recently viewed</h2><button type="button" class="btn btn-link small" data-clear-recent>Clear history</button></div><div class="event-grid mt" id="recently-viewed-grid"></div></div></section>
     <section class="section" id="events"><div class="wrap">
@@ -279,6 +373,8 @@ async function home() {
         <a class="promo-partner" href="/partners">Venue or brand? <span>Partner with us ${svgIcon("arrow", 16)}</span></a></div>
     </div></div></section>`);
   fitSamples(main);
+  heroSlides(main);
+  wireMoveAlerts(main.querySelector(".hero-move [data-move-sub]"));
 
   const syncQuick = () => {
     $$("[data-when]").forEach((x) => x.setAttribute("aria-pressed", String(state.when === x.dataset.when && !state.from && !state.to)));
@@ -1693,17 +1789,7 @@ async function movePage() {
   });
   load();
   // MOVE alerts: one tap when signed in; signed out, sign in first.
-  const btn = $("[data-move-sub]"), note = $("[data-move-note]");
-  const show = (on) => { btn.textContent = on ? "Alerts on: stop them" : "Get MOVE alerts"; btn.dataset.on = on ? "1" : ""; note.hidden = !on; note.textContent = on ? "We will email you when a new run club, race or active event is listed on MOVE." : ""; };
-  const user = await me().catch(() => null);
-  if (user) { try { show((await get("/api/me/move")).subscribed); } catch { /* the button still works */ } }
-  btn.addEventListener("click", async () => {
-    if (!(await me().catch(() => null))) { authDialog("signin", { reason: "Sign in to get an email when something new is listed on MOVE.", onDone: () => location.reload() }); return; }
-    btn.disabled = true;
-    try { show((btn.dataset.on ? await del("/api/me/move") : await post("/api/me/move", {})).subscribed); toast(btn.dataset.on ? "MOVE alerts are on." : "MOVE alerts are off.", "good"); }
-    catch (e) { toast(e.message || "Could not save. Try again.", "bad"); }
-    btn.disabled = false;
-  });
+  await wireMoveAlerts($("[data-move-sub]"), $("[data-move-note]"));
 }
 
 async function safetyPage() {

@@ -1,4 +1,4 @@
-// MOVE by TicketRoom, race day tools and transport extras, MV1-MV11:
+// MOVE by TicketRoom, race day tools and transport extras, MV1-MV12:
 //   MV1 /move shows the hero, run clubs, active events, safety tips and the first-run guide, light and dark;
 //       "Use my location" lists what is nearest within the chosen distance
 //   MV2 MOVE alerts: signed out is refused; a customer turns them on and off
@@ -12,6 +12,7 @@
 //   MV10 entry details: with the switches on, a booking needs an emergency contact and an ASA licence (or a temporary
 //        licence); stored encrypted; the download shows emergency contacts to owners and managers only; door sales are not asked
 //   MV11 entry details are cleared 30 days after the event
+//   MV12 home page slideshow: night-out ticket, MOVE banner, MOVE ticket
 //
 //   node tests/move.js <dir from serve.sh> [port]
 const path = require("path");
@@ -223,6 +224,36 @@ const mails = (to, like) => sql(DATA, "SELECT subject, body FROM message_outbox 
     const r = php(`q('UPDATE events SET starts_at = ?, ends_at = ? WHERE id = ?', [iso_in(-41 * 86400), iso_in(-40 * 86400), ${js(ev.id)}]); $n = entry_details_prune();
       tm_out(['n' => $n, 'left' => (int) val('SELECT COUNT(*) FROM orders WHERE event_id = ? AND entry_details IS NOT NULL', [${js(ev.id)}]), 'other' => (int) val('SELECT COUNT(*) FROM orders WHERE id = ?', [${js(entryOrder || "")}])]);`);
     assert(r.n >= 2 && r.left === 0 && r.other === 1, `prune: ${js(r)}`);
+  });
+
+  await test("MV12 home page slideshow: night-out ticket, MOVE banner, MOVE ticket; banner buttons work; dots choose; no movement when motion is turned off", async () => {
+    const browser = await chromium.launch(process.env.TR_CHROME ? { executablePath: process.env.TR_CHROME } : {});
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      await page.goto(BASE + "/", { waitUntil: "networkidle" });
+      const on = () => page.locator(".hero-slide.is-on").getAttribute("data-slide");
+      assert(await page.locator("[data-hero-slides]").isVisible(), "no slideshow in the opening section");
+      assert(await on() === "0", "does not start on the night-out ticket");
+      await page.waitForTimeout(6800);
+      assert(await on() === "1", "the MOVE banner did not come up after 6 seconds");
+      const banner = page.locator(".hero-move");
+      const words = await banner.innerText();
+      assert(/MOVE/.test(words) && /Run, ride and play together/.test(words.replace(/\s+/g, " ")) && await banner.locator('a[href="/move#run-clubs"]').isVisible(), `banner words or link wrong: ${words}`);
+      assert(!(await page.locator('.hero-slide[data-slide="0"]').evaluate((el) => el.inert === false)), "the hidden night-out slide can still be tabbed into");
+      await banner.getByRole("button", { name: "Get MOVE alerts" }).click();
+      await page.getByRole("dialog").waitFor({ timeout: 5000 });
+      assert(/Sign in to get an email when something new is listed on MOVE/.test(await page.getByRole("dialog").innerText()), "signed out, Get MOVE alerts did not ask to sign in");
+      await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      await page.locator('.hero-dot[data-go="0"]').click();
+      assert(await on() === "0" && await page.locator('.hero-dot[data-go="0"]').getAttribute("aria-pressed") === "true", "the first dot does not bring the night-out ticket back");
+      await page.locator('.hero-dot[data-go="2"]').click(); await page.waitForTimeout(900);
+      const move = page.locator(".hero-slide-move");
+      assert(await move.getAttribute("href") === "/move" && /Your next run/.test(await move.innerText()) && /1024/.test(await move.innerText()), "MOVE ticket: link or words wrong");
+      await Promise.all([page.waitForURL(/\/move$/), move.click()]);
+      const still = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+      await still.goto(BASE + "/", { waitUntil: "networkidle" }); await still.waitForTimeout(6800);
+      assert(await still.locator(".hero-slide.is-on").getAttribute("data-slide") === "0", "moved on by itself with motion turned off");
+    } finally { await browser.close(); }
   });
 
   console.log(`\n${passes} passed, ${failures} failed`);

@@ -31,7 +31,7 @@ addEventListener("unhandledrejection", (e) => {
 // it needs them (appConfig and siteInfo) instead of asking again.
 if (!/^\/(scan|sim)(\/|$)/.test(location.pathname)) {
   const early = (u) => fetch(u, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  self.__trEarly = { config: early("/api/config").then((j) => j || {}), site: early("/api/site") };
+  self.__trEarly = { config: early("/api/config"), site: early("/api/site") };
 }
 // Splash: the doors of the room open onto the page (tr.css .trs). The first page
 // of a visit gets the full show (about 1.5 seconds). Every later page load shows
