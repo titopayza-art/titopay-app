@@ -1,0 +1,9 @@
+RemoveHandler .php .phtml .phar
+<FilesMatch "\.(php|phtml|phar|html?|svg)$">
+<IfModule mod_authz_core.c>
+Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+Deny from all
+</IfModule>
+</FilesMatch>

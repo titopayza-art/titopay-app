@@ -1,0 +1,32 @@
+title: Who paid for the gold
+years: 1867 to 1946
+order: 1886
+art: gold
+status: published
+summary: Diamonds and gold made South Africa rich through a labour system designed to keep black miners poor.
+figure: 10 times or more | what white miners were paid, on average, compared with black miners
+disputed: The union said about 100 000 miners joined the 1946 strike. Later counts put the figure between about 60 000 and 75 000. The official death toll was nine; some accounts give twelve or more.
+source: World History Encyclopedia: Witwatersrand Gold and the Creation of South Africa | https://www.worldhistory.org/article/2927/witwatersrand-gold--the-creation-of-south-africa/
+source: Francis Wilson, Labour in the South African Gold Mines 1911–1969, Cambridge University Press, 1972 |
+
+Diamonds were found near the Orange River in 1867 and at what became Kimberley soon after. In 1886 the main gold reef was found on the farm Langlaagte, on the Witwatersrand. Within ten years Johannesburg had grown from open veld to a city of about 100 000 people.
+
+The gold was plentiful but deep, and spread thinly through hard rock. The world price was fixed. The mining companies could not raise the price, so they cut the cost of the people who dug it out.
+
+## A system, not an accident
+
+Colonial governments imposed hut and poll taxes that had to be paid in cash. Families who had lived by farming now had to send men to earn wages. The mines hired them on contracts of several months, across South Africa, Mozambique, Lesotho and beyond.
+
+The men lived in compounds, which were guarded barracks holding thousands. Their families were not allowed to join them. Passes controlled where they could go. Leaving a job before the contract ended was a crime. From 1911 the law helped reserve skilled work for whites.
+
+The mine owners argued that wages could be low because miners’ families fed themselves from land in the reserves. In practice, women in the countryside carried the cost of raising children, caring for the sick and burying the dead.
+
+## The strike of 1946
+
+On 12 August 1946 tens of thousands of black miners stopped work. Their union, led by J.B. Marks, asked for ten shillings a day. Police drove men back underground with batons and bayonets and fired on others. The strike was broken within a week.
+
+The economist Francis Wilson later showed that, once prices are taken into account, black miners earned no more in 1969 than they had in 1911.
+
+## Still in the lungs
+
+Dust from drilling scars the lungs and causes silicosis, which makes tuberculosis far more likely. Many men were sent home sick with no diagnosis and little or no compensation. In 2019 the High Court in Johannesburg approved a settlement of about R5 billion between gold companies and affected miners and their families. Many of those it was meant for had already died.

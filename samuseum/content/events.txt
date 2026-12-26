@@ -1,0 +1,195 @@
+# MM-DD|year|title|text|source link (optional)
+01-02|1896|The Jameson Raid collapses|Leander Starr Jameson surrenders at Doornkop after his armed raid fails to start an uprising against the Transvaal government. Cecil Rhodes, who had backed the plot, resigns as Cape prime minister.
+01-06|1995|Joe Slovo dies|The former Umkhonto we Sizwe leader and Communist Party head dies of cancer while serving as Minister of Housing in the first democratic government.
+01-08|1806|Battle of Blaauwberg|British troops defeat the Batavian defenders outside Cape Town. The Cape passes into British hands for the second time and stays a colony for more than a century.
+01-08|1912|The ANC is founded|African leaders, clergy and lawyers meet in Bloemfontein and form the South African Native National Congress, renamed the African National Congress in 1923. John Dube is its first president.
+01-09|1973|The Durban strikes begin|Workers at the Coronation Brick and Tile factory walk out for higher pay. Within weeks tens of thousands of black workers in Durban have joined strikes that revive the trade union movement.
+01-10|1922|White miners strike on the Rand|Gold miners stop work after mine owners plan to replace some white workers with lower-paid black workers. The strike becomes an armed revolt in March.
+01-11|1879|Britain invades Zululand|British troops cross the Buffalo River after King Cetshwayo refuses an ultimatum demanding that he disband his army.
+01-11|1903|Alan Paton is born|The author of *Cry, the Beloved Country* and a founder of the Liberal Party is born in Pietermaritzburg.
+01-17|1852|The Sand River Convention|Britain recognises the independence of the Boers north of the Vaal River. The black communities living there are not consulted.
+01-21|1960|The Coalbrook mine disaster|A coal mine near Sasolburg caves in, trapping and killing 435 men, nearly all of them black migrant workers. It is still the country’s worst mining disaster. The bodies were never recovered.
+01-22|1879|Battle of Isandlwana|A Zulu army overruns a British camp and kills more than 1 300 of the British force. Zulu losses are also heavy. That night a smaller force attacks Rorke’s Drift.|https://sahistory.org.za/dated-event/battle-isandlwana
+01-23|2018|Hugh Masekela dies|The trumpeter, whose music carried the anti-apartheid cause around the world during 30 years in exile, dies in Johannesburg aged 78.
+01-24|1900|The fighting at Spion Kop ends|British troops withdraw from a hill near Ladysmith after a day of slaughter in shallow trenches. Mohandas Gandhi serves nearby with the Natal Indian Ambulance Corps.
+01-30|1981|The Matola Raid|South African commandos cross into Mozambique and attack houses used by ANC members in Matola, killing members of the movement and a Portuguese passer-by.
+01-31|1985|Botha offers Mandela a conditional release|President P.W. Botha tells Parliament he will free Nelson Mandela if he rejects violence. Mandela refuses ten days later.
+02-01|1991|De Klerk announces the end of the main apartheid laws|At the opening of Parliament, President F.W. de Klerk says the Land Acts, Group Areas Act and Population Registration Act will be repealed.
+02-02|1990|The ANC, PAC and SACP are unbanned|President F.W. de Klerk lifts the bans on the liberation movements and announces that Nelson Mandela will be freed.
+02-03|1488|Bartolomeu Dias lands at Mossel Bay|The Portuguese navigator is the first European known to have rounded the southern tip of Africa. A clash with Khoekhoe herders at the watering place follows.
+02-03|1960|The “wind of change” speech|British prime minister Harold Macmillan tells South Africa’s Parliament in Cape Town that Britain cannot support apartheid.
+02-04|1997|The Constitution takes effect|South Africa’s final Constitution, with its Bill of Rights, comes into force.
+02-05|1982|Neil Aggett dies in detention|The doctor and trade unionist is found hanged at John Vorster Square after 70 days in custody. In 2022 a court ruled that he had not killed himself: security police had tortured and hanged him.|https://www.engineeringnews.co.za/article/dr-neil-aggett-did-not-commit-suicide-he-was-killed-by-security-branch---inquest-judge-2022-03-04
+02-06|1838|Piet Retief is killed at uMgungundlovu|King Dingane orders the killing of the Voortrekker leader and his party after they come to conclude a land agreement. Attacks on Voortrekker camps follow.
+02-09|1955|The Sophiatown removals begin|About 2 000 armed police arrive to start moving black families from Sophiatown to Meadowlands, days before the date residents had been given.
+02-10|1985|Zindzi Mandela reads her father’s refusal|At Jabulani Stadium in Soweto she reads out Nelson Mandela’s answer to the offer of conditional release: “Your freedom and mine cannot be separated.”
+02-11|1966|District Six is declared a white area|The government orders the removal of the people of District Six in Cape Town under the Group Areas Act.|https://sahistory.org.za/article/district-six-declared-white-area
+02-11|1990|Nelson Mandela walks free|After 27 years in prison, Nelson Mandela leaves Victor Verster Prison near Paarl and speaks to a vast crowd in Cape Town that evening.
+02-14|1995|The Constitutional Court opens|President Mandela opens the new court in Johannesburg. He notes that the last time he appeared in a court was to find out whether he would be sentenced to death.
+02-14|2018|Jacob Zuma resigns|The President steps down under pressure from his own party after years of corruption scandals. Cyril Ramaphosa is elected the next day.
+02-21|1917|The sinking of the SS Mendi|The troopship is struck by another vessel in fog in the English Channel. More than 600 men, most of them black South Africans of the Native Labour Contingent, die. They had not been allowed to carry arms.
+02-23|1854|The Bloemfontein Convention|Britain gives up control between the Orange and Vaal rivers and the Orange Free State becomes an independent Boer republic.
+02-24|1988|Seventeen organisations are silenced|The government bans the United Democratic Front and other groups from almost all activity.
+02-27|1881|Battle of Majuba|Boer fighters defeat British troops on a hill near Volksrust. Britain soon agrees to restore self-government to the Transvaal.
+02-27|1978|Robert Sobukwe dies|The founder of the Pan Africanist Congress dies of cancer in Kimberley, where he had been banished after six years held alone on Robben Island.
+02-28|1900|Ladysmith is relieved|British troops reach the town after a Boer siege of 118 days.
+02-29|1988|Clergy are arrested marching to Parliament|Archbishop Desmond Tutu, Allan Boesak and other church leaders are arrested in Cape Town while protesting against the ban on anti-apartheid organisations.
+03-01|1510|The Khoekhoe defeat a Portuguese viceroy|Francisco de Almeida and more than 60 of his men are killed at Table Bay after raiding a Khoekhoe settlement for cattle and children.
+03-04|1932|Miriam Makeba is born|The singer known as Mama Africa is born in Johannesburg. After she spoke against apartheid at the United Nations, the government took away her citizenship.
+03-09|2015|Rhodes Must Fall begins|A student at the University of Cape Town throws human waste at the statue of Cecil Rhodes. The protest starts a national argument about colonial monuments and universities.
+03-10|1922|Martial law on the Rand|Prime Minister Jan Smuts sends troops, artillery and aircraft against striking white miners. About 200 people are killed in the revolt, including black bystanders attacked by strikers.
+03-11|1994|The fall of Bophuthatswana|A popular uprising ends Lucas Mangope’s rule in the homeland. White right-wing gunmen who drove in to help him are forced out, and three are shot dead in front of cameras.
+03-15|1961|South Africa leaves the Commonwealth|Prime Minister Hendrik Verwoerd withdraws the country’s application to remain a member after other states condemn apartheid.
+03-15|2020|Covid-19 is declared a national disaster|President Cyril Ramaphosa announces restrictions to slow the pandemic. A nationwide lockdown begins at the end of 26 March.
+03-17|1992|White voters back reform|In the last whites-only vote, 68.7% support continuing negotiations to end apartheid.
+03-21|1960|The Sharpeville massacre|Police open fire on people protesting against pass laws. The police count was 69 dead. Research published in 2023 found at least 91.|https://www.eurekalert.org/news-releases/1008983
+03-21|1985|Police kill mourners at Langa, Uitenhage|Twenty-five years to the day after Sharpeville, police fire on people walking to a funeral in the Eastern Cape. At least 20 are killed.
+03-21|1990|Namibia becomes independent|South Africa’s rule over the territory, which began in 1915, ends after a long war of liberation.
+03-26|1902|Cecil Rhodes dies|The mining magnate and former Cape prime minister dies at Muizenberg. His wealth came from diamonds and gold, and his laws helped strip black people of land and votes.
+03-28|1658|The Amersfoort lands enslaved people|The ship brings the first large group of enslaved people to the Cape. They had been taken from a Portuguese slaver carrying captives from Angola.
+03-28|1994|The Shell House shootings|ANC guards fire on Inkatha supporters marching past the ANC’s Johannesburg headquarters. Dozens of people die in the city that day.
+03-29|1988|Dulcie September is assassinated|The ANC’s representative in France is shot dead outside her office in Paris. Nobody has been convicted.
+03-30|1960|A state of emergency, and a march on Cape Town|The government declares an emergency after Sharpeville. In Cape Town, Philip Kgosana, aged 23, leads about 30 000 people from the townships to the city centre.
+04-02|2018|Winnie Madikizela-Mandela dies|She endured prison, solitary confinement and banishment under apartheid. The Truth Commission also held her accountable for abuses by her bodyguards. She was 81.
+04-04|1939|Hugh Masekela is born|The trumpeter and composer is born in Witbank, now eMalahleni.
+04-06|1652|Jan van Riebeeck lands at the Cape|The Dutch East India Company sets up a supply station at Table Bay. The settlement grows into a colony by taking land from the Khoekhoe.
+04-06|1979|Solomon Mahlangu is hanged|The 22-year-old Umkhonto we Sizwe member is executed in Pretoria, although the court accepted that he had not fired the fatal shots.
+04-08|1960|The ANC and PAC are banned|Parliament’s new Unlawful Organisations Act is used to outlaw both movements. They go underground.
+04-09|1960|Verwoerd survives a shooting|David Pratt, a white farmer, shoots the prime minister twice at the Rand Show in Johannesburg. Verwoerd recovers.
+04-09|2015|The Rhodes statue is removed|A crane lifts the statue of Cecil Rhodes off its base at the University of Cape Town, a month after student protests began.
+04-10|1993|Chris Hani is assassinated|The Communist Party leader is shot outside his home in Boksburg by Janusz Waluś, with a gun supplied by Conservative Party politician Clive Derby-Lewis. The country comes close to open conflict.
+04-12|1877|Britain annexes the Transvaal|Theophilus Shepstone raises the British flag in Pretoria. The Boers take the territory back by force in 1880 and 1881.
+04-13|2011|Andries Tatane is killed|Police beat and shoot the 33-year-old activist during a protest about water in Ficksburg. The attack is shown on national television.
+04-15|1996|The Truth Commission begins its hearings|In East London, families speak publicly about relatives killed or tortured under apartheid. Archbishop Desmond Tutu is in the chair.
+04-19|1994|Inkatha joins the election|Eight days before voting, Mangosuthu Buthelezi agrees that the Inkatha Freedom Party will take part. Its name is added to the ballot papers on stickers.
+04-20|1964|“An ideal for which I am prepared to die”|Nelson Mandela makes a statement from the dock at the Rivonia Trial that lasts for hours and explains why the ANC turned to sabotage.
+04-22|1819|The Battle of Grahamstown|The Xhosa prophet and commander Makhanda leads thousands of men against the British garrison. The attack fails. He later drowns escaping from Robben Island.
+04-24|1993|Oliver Tambo dies|The man who held the ANC together through 30 years of exile dies after a stroke, a year before the first democratic election.
+04-27|1994|The first democratic election|South Africans of every race vote together for the first time. Almost 20 million people take part over four days.|https://sahistory.org.za/article/elections-post-apartheid-south-africa
+05-01|1950|The May Day stay-away|Workers on the Witwatersrand strike against racist laws. Police shoot dead 18 people.
+05-04|1925|Ruth First is born|The journalist, scholar and anti-apartheid activist is born in Johannesburg.
+05-04|1978|The attack on Cassinga|South African paratroopers and aircraft attack a SWAPO camp in Angola. About 600 people are killed. South Africa called it a military base; SWAPO said most of the dead were refugees.
+05-04|1990|The Groote Schuur Minute|The government and the ANC, meeting formally for the first time inside the country, commit themselves to negotiation.
+05-05|2003|Walter Sisulu dies|The ANC leader who brought Nelson Mandela into the movement and spent 26 years in prison dies in Johannesburg, days before turning 91.
+05-08|1996|The new Constitution is adopted|The Constitutional Assembly approves the text in Cape Town. Deputy President Thabo Mbeki makes his “I am an African” speech.
+05-09|1994|Parliament elects Nelson Mandela|The first democratic National Assembly meets in Cape Town and chooses Nelson Mandela as President, unopposed.
+05-10|1994|Mandela is sworn in as President|World leaders gather at the Union Buildings in Pretoria for the inauguration of the first President elected by all South Africans.
+05-11|2008|Xenophobic attacks begin in Alexandra|Violence against people from other African countries starts in the Johannesburg township and spreads. More than 60 people are killed, a third of them South Africans, and tens of thousands flee.
+05-12|1835|King Hintsa is killed|The Xhosa king, who had come to a British camp to negotiate, is shot while trying to escape. Soldiers mutilate his body.
+05-17|1900|Mafeking is relieved|The 217-day siege ends. The Barolong people had defended the town and carried messages, and black residents had starved on smaller rations than white residents.
+05-18|1912|Walter Sisulu is born|The future ANC secretary-general is born in Ngcobo in the Transkei.
+05-20|1983|The Church Street bombing|An Umkhonto we Sizwe car bomb explodes outside Air Force headquarters in Pretoria. It kills 19 people, including two of the bombers, and injures more than 200.
+05-24|1921|The Bulhoek massacre|Police fire on the Israelites, a religious community that refused to leave land near Queenstown. More than 160 people are killed.
+05-26|1948|The National Party wins power|D.F. Malan’s party wins the whites-only election on a promise of apartheid, with more seats but fewer votes than its opponents.
+05-29|2024|The ANC loses its majority|For the first time since 1994 the party wins less than half of the national vote, with about 40%. A coalition government follows.
+05-31|1902|The South African War ends|The Treaty of Vereeniging is signed. It postpones the question of votes for black people, in effect for more than 90 years.
+05-31|1910|The Union of South Africa is formed|Four colonies become one country. Black people have no vote for its Parliament outside the Cape, and nobody who is not white may sit in it.
+05-31|1961|South Africa becomes a republic|The country leaves the British monarchy after a whites-only referendum. A three-day protest strike led by Nelson Mandela is met with mass arrests.
+06-02|2011|Albertina Sisulu dies|The nurse, UDF president and women’s leader, who was jailed and banned for years, dies in Johannesburg aged 92.
+06-05|1900|British troops take Pretoria|Lord Roberts enters the capital of the South African Republic. The Boers fight on as guerrillas for two more years.
+06-06|1995|The death penalty is abolished|In *S v Makwanyane* the Constitutional Court rules unanimously that executions violate the rights to life and dignity.
+06-07|1893|Gandhi is thrown off a train|Mohandas Gandhi, a young lawyer with a first-class ticket, is forced off at Pietermaritzburg because he is not white.
+06-10|1906|The Battle of Mome Gorge|Colonial troops trap and kill hundreds of Zulu fighters in the rebellion against a new poll tax. Chief Bambatha is reported to be among the dead.
+06-12|1964|Life sentences at Rivonia|Nelson Mandela, Walter Sisulu, Govan Mbeki, Ahmed Kathrada and four others are sentenced to life imprisonment instead of death.
+06-12|1986|A national state of emergency|Four days before the tenth anniversary of the Soweto uprising, the government gives police sweeping powers. Thousands of people are detained, many of them children.
+06-14|1985|The raid on Gaborone|South African commandos attack homes in Botswana’s capital, killing 12 people, including a child.
+06-16|1976|The Soweto uprising|Police open fire on school pupils marching against being taught in Afrikaans. The protests spread across the country and hundreds are killed over the following months.|https://origins.osu.edu/read/soweto-students-rise-against-apartheid
+06-17|1992|The Boipatong massacre|Men from a hostel for Inkatha supporters attack the township south of Johannesburg at night and kill 45 people. The ANC suspends negotiations.
+06-19|1913|The Natives Land Act becomes law|Black South Africans are barred from buying or renting land outside areas that make up about 7% of the country.|https://sahistory.org.za/article/natives-land-act-1913
+06-19|1932|Sol Plaatje dies|The writer, editor, translator of Shakespeare into Setswana and first secretary of the ANC dies in Johannesburg.
+06-24|1995|South Africa wins the Rugby World Cup|The Springboks beat New Zealand 15–12 at Ellis Park. Nelson Mandela hands over the trophy in a green Springbok jersey, once a symbol of white rule.
+06-25|1993|Armed right-wingers storm the talks|Members of the AWB crash an armoured vehicle into the World Trade Centre in Kempton Park, where the parties are negotiating a new constitution.
+06-26|1952|The Defiance Campaign begins|Volunteers across the country deliberately break apartheid laws and go to jail. More than 8 000 people are arrested in the following months.
+06-26|1955|The Freedom Charter is adopted|Almost 3 000 delegates meet at Kliptown, in Soweto, and approve a charter that begins: “South Africa belongs to all who live in it, black and white.”
+06-27|1985|The Cradock Four are murdered|Security police abduct and kill Matthew Goniwe, Fort Calata, Sparrow Mkonto and Sicelo Mhlauli near Port Elizabeth. No one has been convicted. A third inquest opened in 2025 and has not yet reached a finding.|https://unfinishedtrc.co.za/the-cradock-four/
+06-28|1942|Chris Hani is born|The future Umkhonto we Sizwe chief of staff and Communist Party leader is born in Sabalele, near Cofimvaba.
+07-04|1879|The Battle of Ulundi|British troops defeat the main Zulu army and burn the royal capital. The independent Zulu kingdom comes to an end.
+07-05|1989|Mandela meets P.W. Botha|Still a prisoner, Nelson Mandela is taken secretly to the president’s office in Cape Town for tea.
+07-05|2002|A court orders treatment for mothers with HIV|The Constitutional Court rules for the Treatment Action Campaign. The government must make nevirapine available to prevent babies being infected at birth.
+07-07|1950|The Population Registration Act|Every South African is to be classified by race on an official register. Almost every other apartheid law depends on this one.
+07-09|2002|The African Union is launched in Durban|The new body replaces the Organisation of African Unity. President Thabo Mbeki is its first chair.
+07-11|1963|The Liliesleaf raid|Police arrest leaders of Umkhonto we Sizwe at a farm in Rivonia, outside Johannesburg. The arrests lead to the Rivonia Trial.
+07-11|2010|The World Cup final in Soweto|Spain beat the Netherlands as the first football World Cup held in Africa ends at Soccer City.
+07-13|2014|Nadine Gordimer dies|The Nobel Prize-winning novelist, several of whose books were banned under apartheid, dies in Johannesburg aged 90.
+07-16|2019|Johnny Clegg dies|The musician, whose mixed-race bands Juluka and Savuka defied apartheid law, dies aged 66.
+07-17|1828|Ordinance 50 is passed|The Cape government frees Khoekhoe and other free people of colour from pass laws and forced labour. It does not return their land.
+07-18|1918|Nelson Mandela is born|Rolihlahla Mandela is born in Mvezo, in the Transkei. The date is now an international day of service.
+07-20|1985|A state of emergency is announced|P.W. Botha declares emergency rule in 36 districts to put down township revolt. It takes effect at midnight.
+07-21|1967|Albert Luthuli dies|The ANC president and Nobel laureate, confined by banning orders to his home area, dies near Groutville. Officials said a train had hit him. In October 2025 a court ruled that apartheid police had beaten him to death.|https://iol.co.za/news/2025-10-30-court-finds-that-inkosi-albert-luthuli-was-beaten-to-death/
+07-25|1993|The St James Church massacre|Gunmen from the PAC’s armed wing attack a Sunday service in Kenilworth, Cape Town. Eleven people are killed.
+08-01|1985|Victoria Mxenge is murdered|The human rights lawyer is killed outside her home in Umlazi, four years after her husband Griffiths was assassinated by a police death squad.
+08-05|1962|Nelson Mandela is arrested near Howick|Police stop his car on the road from Durban to Johannesburg after 17 months in hiding. He will not be free again until 1990.
+08-06|1990|The ANC suspends the armed struggle|The decision, part of the Pretoria Minute, ends almost 29 years of armed action.
+08-09|1956|The Women’s March|About 20 000 women walk to the Union Buildings to protest against passes for black women, and stand in silence for 30 minutes.|https://sahistory.org.za/node/59678
+08-12|1946|The African mineworkers’ strike|Tens of thousands of black gold miners stop work for ten shillings a day. Police crush the strike within a week and at least nine people are killed.
+08-16|2012|The Marikana massacre|Police shoot dead 34 striking platinum miners near Rustenburg, some of them while hiding among rocks. Ten people had been killed in the preceding days.
+08-17|1982|Ruth First is killed|A parcel bomb sent by the South African security police kills the writer and activist in her office in Maputo.
+08-18|1977|Steve Biko is arrested|Police stop the Black Consciousness leader at a roadblock near Grahamstown. Less than a month later he is dead.
+08-20|1983|The United Democratic Front is launched|Hundreds of community groups, unions and churches unite in Mitchells Plain, Cape Town, against a new constitution that excludes black South Africans.
+08-31|1988|Khotso House is bombed|A security police unit blows up the Johannesburg offices of the South African Council of Churches. The government blames activists. The truth emerges at the Truth Commission.
+09-02|1989|The purple rain protest|Police in Cape Town spray marchers with purple dye so that they can be found and arrested. Graffiti soon reads: “The purple shall govern.”
+09-03|1984|The Vaal uprising|Protests against rent increases in Sharpeville, Sebokeng and nearby townships begin on the day the tricameral constitution takes effect. They grow into a national revolt.
+09-06|1966|Hendrik Verwoerd is assassinated|A parliamentary messenger, Dimitri Tsafendas, stabs the prime minister to death in the House of Assembly.
+09-07|1992|The Bisho massacre|Ciskei soldiers fire on ANC marchers near King William’s Town. Twenty-eight marchers and one soldier are killed.
+09-12|1977|Steve Biko dies in police custody|The Black Consciousness leader, 30, dies of brain injuries after being beaten and then driven naked and shackled for more than 1 000 km to Pretoria.
+09-13|1979|Venda is declared independent|The third homeland is given a nominal independence that no country except South Africa recognises.
+09-13|1989|The Cape Town peace march|About 30 000 people walk through the city against police killings, led by Desmond Tutu and others. The government does not stop them.
+09-14|1991|The National Peace Accord|The government, the ANC, Inkatha and others sign an agreement to curb political violence. Killings continue, but local peace committees save lives.
+09-16|1795|Britain takes the Cape|Dutch officials surrender the colony after the Battle of Muizenberg. Britain wants control of the sea route to India.
+09-20|1886|Johannesburg is proclaimed|Farms on the Witwatersrand are opened as public gold diggings. The mining camp becomes the largest city in the country.
+09-24|1828|The death of King Shaka|The founder of the Zulu kingdom is assassinated by his half-brothers. Sources give dates from 22 to 24 September. The day is now Heritage Day.
+09-26|1936|Winnie Madikizela is born|The anti-apartheid leader is born in Mbongweni, near Bizana, in the Transkei.
+09-26|1992|The Record of Understanding|F.W. de Klerk and Nelson Mandela sign an agreement that restarts constitutional talks after the Boipatong and Bisho massacres.
+09-27|1969|Imam Abdullah Haron dies in detention|The Cape Town cleric dies after 123 days in police custody. Police said he fell down stairs. In 2023 a new inquest found that torture had caused his death.|https://www.capetownetc.com/news/reopened-inquest-finds-sa-police-responsible-for-imam-harons-death/
+10-02|1986|The United States imposes sanctions|The US Senate overrides President Reagan’s veto, and the Comprehensive Anti-Apartheid Act becomes law.
+10-07|1931|Desmond Tutu is born|The future Archbishop of Cape Town and Nobel laureate is born in Klerksdorp.
+10-09|1876|Sol Plaatje is born|The writer and journalist whose *Native Life in South Africa* recorded the effects of the Land Act is born in the Orange Free State.
+10-09|1934|Abdullah Ibrahim is born|The pianist and composer of “Mannenberg” is born in Cape Town.
+10-09|1963|The Rivonia Trial opens|Leaders of the ANC’s armed wing, accused of sabotage, appear in court in Pretoria. They face a possible death sentence.
+10-11|1899|The South African War begins|The Boer republics go to war with Britain after an ultimatum expires. The fighting draws in people of every race.
+10-15|1985|The Trojan Horse killings|Police hide in crates on a railway truck in Athlone, Cape Town, then stand up and shoot at young protesters. Three are killed, the youngest aged 11.
+10-15|1989|Walter Sisulu is released|Sisulu, Ahmed Kathrada and other long-serving prisoners walk free after about 26 years. Mandela remains in prison.
+10-16|1939|Charlotte Maxeke dies|One of South Africa’s first black women graduates and the founder of the Bantu Women’s League dies in Johannesburg.
+10-16|1984|Desmond Tutu is awarded the Nobel Peace Prize|The Norwegian committee honours the bishop for his non-violent campaign against apartheid.
+10-18|1985|Benjamin Moloise is hanged|The poet and ANC supporter is executed in Pretoria despite appeals from around the world.
+10-19|1977|Black Wednesday|The government bans *The World* and *Weekend World* newspapers and 18 Black Consciousness organisations, and arrests the editor Percy Qoboza. The day is now marked as Media Freedom Day.
+10-19|1986|Samora Machel dies in a plane crash|The president of Mozambique and more than 30 others are killed when their aircraft hits a hillside at Mbuzini, just inside South Africa. The cause is still disputed.
+10-21|1918|Albertina Sisulu is born|Nontsikelelo Thethiwe, later Albertina Sisulu, is born in the Tsomo district of the Transkei.
+10-23|2015|Students win a fee freeze|After thousands of #FeesMustFall protesters gather at the Union Buildings, President Jacob Zuma announces that university fees will not rise in 2016.
+10-26|1976|Transkei is declared independent|The first homeland receives a nominal independence. More than a million Xhosa-speaking South Africans lose their citizenship.
+10-27|1808|The slave rebellion in the Swartland|More than 300 enslaved people and Khoekhoe workers, led by Louis van Mauritius, march towards Cape Town to demand freedom.
+10-27|1917|Oliver Tambo is born|The future ANC president is born in Nkantolo, near Bizana.
+10-27|1971|Ahmed Timol dies at John Vorster Square|Police say the 29-year-old teacher jumped from the tenth floor. In 2017 a court finds that he was pushed.
+10-29|1998|The Truth Commission delivers its report|Archbishop Desmond Tutu hands five volumes to President Mandela. The National Party and the ANC had both objected to parts of it.|https://justice.gov.za/trc/report/index.htm
+11-02|1983|White voters approve a three-chamber parliament|About two thirds vote for a constitution that gives separate houses to coloured and Indian South Africans, and nothing to the black majority.
+11-04|1977|The UN arms embargo|The Security Council makes a ban on selling weapons to South Africa compulsory for all member states.
+11-06|1913|Gandhi’s great march|More than 2 000 Indian workers and their families cross illegally from Natal into the Transvaal to protest against a tax and racist marriage laws.
+11-12|1974|South Africa is suspended from the UN General Assembly|The Assembly refuses to let the apartheid government take part in its work. South Africa returns in 1994.
+11-15|1988|The Strijdom Square shootings|Barend Strydom, a white former policeman, walks through central Pretoria shooting black people at random. He is later released as a political prisoner.
+11-16|1860|The first indentured Indian workers arrive|The *Truro* reaches Durban from Madras with labourers for Natal’s sugar plantations. About 152 000 people follow over 51 years.
+11-18|1993|Agreement on an interim constitution|After months of talks in Kempton Park, party leaders approve the rules for the first democratic election.
+11-19|1981|Griffiths Mxenge is murdered|A police death squad from Vlakplaas kills the human rights lawyer in Umlazi. Its members confess years later.
+11-20|1923|Nadine Gordimer is born|The novelist and 1991 Nobel laureate in literature is born in Springs.
+11-30|2006|Same-sex marriage becomes legal|South Africa is the first country in Africa, and the fifth in the world, to allow same-sex couples to marry.
+12-01|1834|Slavery ends at the Cape|About 36 000 people are declared free, but must work for the same owners as “apprentices” for four more years. Owners are compensated and the freed people are not.|https://www.sahistory.org.za/dated-event/slavery-abolished-cape
+12-03|1967|The first human heart transplant|Christiaan Barnard’s team operates on Louis Washkansky at Groote Schuur Hospital in Cape Town, using the heart of Denise Darvall. He lives for 18 days.
+12-04|1981|Ciskei is declared independent|The fourth homeland is given a nominal independence. Its people lose their South African citizenship.
+12-05|1924|Robert Sobukwe is born|The founder of the Pan Africanist Congress is born in Graaff-Reinet.
+12-05|1956|The Treason Trial arrests|Police arrest 156 leaders of the Congress movement in dawn raids. The last of them are acquitted in 1961.
+12-05|2013|Nelson Mandela dies|South Africa’s first democratically elected president dies at home in Johannesburg aged 95.
+12-06|1977|Bophuthatswana is declared independent|The second homeland, made up of scattered blocks of land, is given a nominal independence.
+12-09|1982|The Maseru raid|South African commandos attack homes in Lesotho’s capital and kill 42 people, 12 of them Lesotho citizens.
+12-10|1961|Albert Luthuli receives the Nobel Peace Prize|The ANC president is the first African to be given the award. The government lets him travel to Oslo for only a few days.
+12-10|1993|Mandela and De Klerk receive the Nobel Peace Prize|The two men are honoured together in Oslo while political violence continues at home.
+12-10|1996|The Constitution is signed at Sharpeville|President Mandela signs the final text near the place where police killed protesters in 1960.
+12-11|1899|The Battle of Magersfontein|Boer riflemen in hidden trenches defeat a British force south of Kimberley. It is one of three British defeats in what became known as Black Week.
+12-16|1838|The Battle of Blood River, or Ncome|Voortrekkers with guns and cannon defeat a much larger Zulu army. About 3 000 Zulu fighters are killed. Afrikaner nationalists later make the day a religious holiday.
+12-16|1961|Umkhonto we Sizwe launches its campaign|Bombs go off at government buildings as the ANC’s new armed wing begins a campaign of sabotage.
+12-16|1995|The first Day of Reconciliation|The democratic government keeps the public holiday and gives it a new meaning.
+12-18|1946|Steve Biko is born|The founder of the Black Consciousness Movement is born in Tarkastad.
+12-20|1991|CODESA opens|Nineteen parties meet at Kempton Park for the first full talks on a democratic constitution.
+12-25|1497|Vasco da Gama names Natal|Sailing past the coast on Christmas Day, the Portuguese navigator calls it Natal, after the birth of Christ. The people living there had their own names for it.
+12-26|1838|Piet Retief’s belongings are auctioned|The possessions of the Voortrekker leader killed by King Dingane in February are sold, ten days after the Battle of Blood River.|https://www.sahistory.org.za/dated-event/possessions-piet-retief-are-auctioned
+12-26|1918|George Matanzima is born|The future prime minister of the Transkei homeland is born in Qamata.|https://sahistory.org.za/dated-event/prime-minister-transkei-george-matanzima-born
+12-26|2021|Desmond Tutu dies|The Anglican archbishop, Nobel laureate and chair of the Truth Commission dies in Cape Town aged 90. He had criticised injustice under apartheid and under the governments that followed.|https://www.npr.org/2021/12/26/494373491/desmond-tutu-dies
+12-29|1895|The Jameson Raid begins|About 500 armed men ride into the Transvaal from Bechuanaland, hoping to start an uprising in Johannesburg and seize the gold fields for Britain.
