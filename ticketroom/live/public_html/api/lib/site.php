@@ -20,7 +20,7 @@ function setting_defaults(): array
         'maintenance' => ['enabled' => false, 'message' => "We're making a few improvements to TicketRoom and will be back shortly. Thanks for bearing with us."],
         'retail' => ['enabled' => false, 'message' => 'We are preparing our retail partner programme. Applications and in-store ticket sales will open soon.'],
         'banner' => ['enabled' => true, 'text' => 'Sell tickets, go cashless with wristbands and get paid after your event. Free events cost nothing.', 'linkText' => 'Start selling', 'linkUrl' => '/sell'],
-        'fees' => array_merge(['ticketFeeFixedCents' => 1000, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 500, 'promotionPriceCents' => 160000, 'advertisingDailyPriceCents' => 5000, 'cashlessVendorCommissionBps' => 0, 'retailCommissionShareBps' => 150, 'retailServiceFeeShareCents' => 300], cfg('fees', [])),
+        'fees' => array_merge(['ticketFeeFixedCents' => 1000, 'boxOfficeFeeFixedCents' => 2500, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 500, 'promotionPriceCents' => 160000, 'advertisingDailyPriceCents' => 5000, 'cashlessVendorCommissionBps' => 0, 'retailCommissionShareBps' => 150, 'retailServiceFeeShareCents' => 300], cfg('fees', [])),
         'hours' => [
             'week' => ['mon' => $nine, 'tue' => $nine, 'wed' => $nine, 'thu' => $nine, 'fri' => $nine, 'sat' => null, 'sun' => null],
             'holidays' => array_map(fn($h) => ['date' => $h[0], 'name' => $h[1]], SA_HOLIDAYS),
@@ -163,7 +163,7 @@ function setting_clean(string $key, $v): array
         case 'banner':
             return ['reviewed' => true] + check($v, ['enabled' => R::bool(), 'text' => R::str(['max' => 200]), 'linkText' => R::str(['optional' => true, 'max' => 40]),
                 'linkUrl' => R::str(['optional' => true, 'max' => 200, 'pattern' => '#^(/(?![/\\\\])|https://[^/\\\\\s])#', 'message' => 'Start with / or https://'])]);
-        case 'fees': return check($v, ['ticketFeeFixedCents' => R::int(['min' => 0, 'max' => 10000]), 'ticketFeeBps' => R::int(['min' => 0, 'max' => 2000]), 'organiserCommissionBps' => R::int(['min' => 0, 'max' => 5000]), 'organiserCommissionFixedCents' => R::int(['min' => 0, 'max' => 5000]), 'promotionPriceCents' => R::int(['min' => 1, 'max' => 10000000]), 'advertisingDailyPriceCents' => R::int(['min' => 0, 'max' => 10000000]), 'cashlessVendorCommissionBps' => R::int(['min' => 0, 'max' => 5000]), 'retailCommissionShareBps' => R::int(['min' => 0, 'max' => 5000]), 'retailServiceFeeShareCents' => R::int(['min' => 0, 'max' => 10000])]);
+        case 'fees': return check($v, ['ticketFeeFixedCents' => R::int(['min' => 0, 'max' => 10000]), 'boxOfficeFeeFixedCents' => R::int(['min' => 0, 'max' => 10000, 'optional' => true]), 'ticketFeeBps' => R::int(['min' => 0, 'max' => 2000]), 'organiserCommissionBps' => R::int(['min' => 0, 'max' => 5000]), 'organiserCommissionFixedCents' => R::int(['min' => 0, 'max' => 5000]), 'promotionPriceCents' => R::int(['min' => 1, 'max' => 10000000]), 'advertisingDailyPriceCents' => R::int(['min' => 0, 'max' => 10000000]), 'cashlessVendorCommissionBps' => R::int(['min' => 0, 'max' => 5000]), 'retailCommissionShareBps' => R::int(['min' => 0, 'max' => 5000]), 'retailServiceFeeShareCents' => R::int(['min' => 0, 'max' => 10000])]);
         case 'hours':
             $week = [];
             foreach (['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as $d) {

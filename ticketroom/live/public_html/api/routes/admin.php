@@ -686,17 +686,10 @@ route('GET', '/api/admin/users', function () {
     if (!in_array($type, ['', 'customer', 'organiser', 'deleted'], true)) $type = '';
     $deleted = $type === 'deleted' ? 1 : 0;
     if ($deleted) $type = '';
-    $like = "%$s%";
     $sel = "SELECT u.id, u.email, u.full_name, u.phone, u.status, u.account_type, u.guest, u.created_at, u.email_verified_at,
                    (SELECT group_concat(o.name, ', ') FROM organiser_members m JOIN organisers o ON o.id = m.organiser_id WHERE m.user_id = u.id) AS organisations
               FROM users u
              WHERE u.account_type <> 'staff' AND u.device_id IS NULL AND (? = '' OR u.account_type = ?) AND (u.status = 'deleted') = (? = 1)";
-    // A whole email address is looked up by index first (quick with millions of
-    // accounts); anything else, or no match, gets the wide search.
-    $list = [];
-    if (filter_var(trim($s), FILTER_VALIDATE_EMAIL)) $list = rows("$sel AND lower(u.email) = ? ORDER BY u.created_at DESC LIMIT 100", [$type, $type, $deleted, mb_strtolower(trim($s))]);
-    if (!$list) $list = rows("$sel AND (? = '' OR lower(u.email) LIKE lower(?) OR lower(u.full_name) LIKE lower(?) OR lower(COALESCE(u.phone,'')) LIKE lower(?))
-                   ORDER BY u.created_at DESC LIMIT 100", [$type, $type, $deleted, $s, $like, $like, $like]);
     // The totals read every account: kept for 2 minutes on a big site (tr_cache).
     $counts = tr_cache('admin-user-counts', 120, 300, function () {
         $counts = [];
@@ -704,7 +697,33 @@ route('GET', '/api/admin/users', function () {
         $counts['deleted'] = (int) val("SELECT count(*) FROM users WHERE account_type <> 'staff' AND status = 'deleted'");
         return $counts;
     });
-    return ['users' => $list, 'counts' => $counts];
+    // Lower case as each database's lower() does it (SQLite: A to Z only).
+    $t = db_is_mysql() ? mb_strtolower(trim($s)) : strtolower(trim($s));
+    $p = [$type, $type, $deleted];
+    $note = null;
+    $like = "%$t%";
+    if ($t === '') $list = rows("$sel ORDER BY u.created_at DESC LIMIT 100", $p);
+    elseif (filter_var($t, FILTER_VALIDATE_EMAIL)) $list = rows("$sel AND lower(u.email) = ? ORDER BY u.created_at DESC LIMIT 100", [...$p, $t]);
+    else $list = [];
+    if (!$list && $t !== '') {
+        // By index (quick with millions of accounts): the start of the email,
+        // the name, the surname, or the mobile number.
+        $my = db_is_mysql();
+        $by = [['lower(u.email)', $t], [$my ? 'u.full_name_lc' : 'lower(u.full_name)', $t], [$my ? 'u.g_users_surname_lc_idx_0' : "lower(substr(u.full_name, instr(u.full_name, ' ') + 1))", $t]];
+        $digits = preg_replace('/\D/', '', $t);
+        if (strlen($digits) >= 3 && preg_match('/^[\d\s()+-]+$/', $t)) $by[] = ['u.phone', '+27' . preg_replace('/^(?:27|0)/', '', $digits)];
+        $seen = [];
+        foreach ($by as [$col, $from]) foreach (rows("$sel AND $col >= ? AND $col < ? ORDER BY $col LIMIT 100", [...$p, $from, $from . "\u{10FFFF}"]) as $r) $seen[$r['id']] ??= $r;
+        // Part of a word (the middle of a name or email) reads every account:
+        // done as well on a small site, skipped with hundreds of thousands.
+        if (array_sum($counts) <= 200000) {
+            foreach (rows("$sel AND (lower(u.email) LIKE ? OR lower(u.full_name) LIKE ? OR lower(COALESCE(u.phone,'')) LIKE ?) ORDER BY u.created_at DESC LIMIT 100", [...$p, $like, $like, $like]) as $r) $seen[$r['id']] ??= $r;
+        } elseif (!$seen) $note = 'Nobody has a name, surname, email or mobile number starting with that. Try the start of a word, or the whole email address.';
+        $list = array_values($seen);
+        usort($list, fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
+        $list = array_slice($list, 0, 100);
+    }
+    return ['users' => $list, 'counts' => $counts, 'note' => $note];
 });
 
 route('GET', '/api/admin/users/:id', function ($a) {

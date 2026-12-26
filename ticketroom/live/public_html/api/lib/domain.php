@@ -211,6 +211,15 @@ function sales_open(array $e, ?float $now = null): bool
     if ($e['sales_start_at'] && to_unix($e['sales_start_at']) > $now) return false;
     return to_unix($e['sales_end_at'] ?: $e['ends_at']) > $now;
 }
+// The organiser's own box office team keeps selling after online sales close,
+// until the event ends. Shops selling for the organiser follow the online window.
+function door_sales_open(array $e, ?float $now = null): bool
+{
+    $now ??= microtime(true);
+    if ($e['status'] !== 'published') return false;
+    if ($e['sales_start_at'] && to_unix($e['sales_start_at']) > $now) return false;
+    return to_unix($e['ends_at']) > $now;
+}
 // Presale queue passes are short-lived and bound to one booking. Only the
 // first 100 unexpired admissions may hold a checkout place at a time.
 function presale_queue_active(array $event, ?float $now = null): bool
@@ -356,9 +365,9 @@ function tt_end_sales(?string $eventId = null): int
     return affected("UPDATE ticket_types SET price_cents = regular_price_cents, regular_price_cents = NULL, sale_label = NULL, sale_ends_at = NULL WHERE $where", $p);
 }
 
-function order_quote(array $event, array $items, ?string $promoCode, array $addons = []): array
+function order_quote(array $event, array $items, ?string $promoCode, array $addons = [], bool $boxOffice = false): array
 {
-    if (!sales_open($event)) throw conflict('Ticket sales for this event are closed.', 'sales_closed');
+    if (!($boxOffice ? door_sales_open($event) : sales_open($event))) throw conflict('Ticket sales for this event are closed.', 'sales_closed');
     tt_end_sales($event['id']);
     $promo = null;
     if ($promoCode) {
@@ -382,9 +391,9 @@ function order_quote(array $event, array $items, ?string $promoCode, array $addo
         if ($release['state'] !== 'on_sale') throw conflict("{$tt['name']} is not on sale right now.", 'ticket_type_unavailable');
         if ($it['quantity'] > $tt['per_order_limit']) throw conflict("You can buy at most {$tt['per_order_limit']} × {$tt['name']} per order.", 'limit_exceeded');
         $count += $it['quantity'];
-        $serviceFee = ticket_fee((int) $tt['price_cents']);
+        $serviceFee = ticket_fee((int) $tt['price_cents'], $boxOffice);
         $organiserPaysFee = ($event['service_fee_payer'] ?? 'customer') === 'organiser';
-        $lines[] = ['ticketType' => $tt, 'quantity' => $it['quantity'], 'unitPrice' => (int) $tt['price_cents'], 'unitFee' => event_ticket_fee($event, (int) $tt['price_cents']), 'unitOrganiserServiceFee' => $organiserPaysFee ? $serviceFee : 0];
+        $lines[] = ['ticketType' => $tt, 'quantity' => $it['quantity'], 'unitPrice' => (int) $tt['price_cents'], 'unitFee' => event_ticket_fee($event, (int) $tt['price_cents'], $boxOffice), 'unitOrganiserServiceFee' => $organiserPaysFee ? $serviceFee : 0];
     }
     if ($count === 0) throw bad('Choose at least one ticket.');
     if ($count > MAX_TICKETS_PER_ORDER) throw conflict('At most ' . MAX_TICKETS_PER_ORDER . ' tickets per order.', 'limit_exceeded');
@@ -467,7 +476,7 @@ function create_order(array $user, array $in): array
         }
         // A waitlist offer: the place held for this person goes to this order.
         $waitEntry = !empty($in['waitlistOffer']) ? waitlist_take_primary($in['waitlistOffer'], $event, $in['items']) : null;
-        $qt = order_quote($event, $in['items'], $in['promoCode'] ?? null, $in['addons'] ?? []);
+        $qt = order_quote($event, $in['items'], $in['promoCode'] ?? null, $in['addons'] ?? [], !empty($in['door']) && empty($in['retailPartnerId']));
         if ($qt['promo'] && (int) ($qt['promo']['max_uses_per_email'] ?? 0) > 0) {
             $alreadyUsed = (int) val("SELECT count(*) FROM orders WHERE event_id = ? AND promo_code_id = ? AND lower(buyer_email) = lower(?) AND status IN ('pending_payment','paid','paid_unfulfilled','partially_refunded','refunded')",
                 [$event['id'], $qt['promo']['id'], (string) ($user['email'] ?? '')]);

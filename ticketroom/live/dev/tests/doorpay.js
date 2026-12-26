@@ -8,7 +8,9 @@
 // all. DP3 bad choices are refused, leaving the choice out keeps it, ticking
 // every payment stores "all", and people added before this keep every payment.
 // DP4 the Team tab (desktop and phone) and the seller's box office screen show
-// only what was chosen.
+// only what was chosen. DP5 after online sales close the box office still
+// sells until the event ends; online is refused; then the box office closes.
+// DP6 service fee: R10 a ticket online, R25 at the box office (admin setting).
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -162,6 +164,86 @@ async function signUp(email, name) {
       assert(js(opts) === js(["cash"]), `seller dropdown ${js(opts)}`);
       await ctx.close();
     } finally { await browser.close(); }
+  });
+
+  await test("DP5 after online sales close the box office still sells until the event ends; online is refused; once the event ends the box office closes", async () => {
+    const before = one("SELECT sales_end_at, starts_at, ends_at FROM events WHERE id = ?", [E.id]);
+    const iso = (ms) => new Date(Date.now() + ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const refusedWith = async (p, code) => { try { await p; } catch (e) { if (e.message.includes(code)) return; throw e; } throw new Error(`expected ${code}`); };
+    try {
+      sql(DATA, "UPDATE events SET sales_end_at = ? WHERE id = ?", [iso(-3600e3), E.id]);
+      const items = [{ ticketTypeId: tt, quantity: 1 }];
+      await refusedWith(new Client(BASE, DATA).call("POST", "/api/public/checkout/quote", { eventSlug: E.slug, items }), "sales_closed");
+      const q = (await seller.call("POST", `/api/staff/events/${E.id}/box-office/quote`, { items })).quote;
+      assert(q && q.totalCents > 0, "no box office quote: " + js(q));
+      if (!(await seller.call("GET", `/api/staff/events/${E.id}/door-shifts/current`)).shift) await seller.call("POST", `/api/staff/events/${E.id}/door-shifts`, { openingFloatCents: 0 }, 201);
+      const o = await sell(seller, "cash");
+      const t = await seller.call("POST", `/api/staff/events/${E.id}/door-orders/${o.order.reference}/tender`, { cashReceivedCents: o.order.totalCents });
+      assert(one("SELECT status FROM orders WHERE reference = ?", [o.order.reference]).status === "paid", "door sale not paid: " + js(t).slice(0, 200));
+      // Not on the team: the quote is refused.
+      const outsider = await signUp(`outsider+${stamp}@example.test`, "Not On Team");
+      try { await outsider.call("POST", `/api/staff/events/${E.id}/box-office/quote`, { items }); throw new Error("outsider got a quote"); }
+      catch (e) { assert(/-> (403|404)/.test(e.message), "outsider: " + e.message); }
+      // The screen shows the sale form and a price.
+      const browser = await chromium.launch({ executablePath: CHROME });
+      try {
+        const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+        await ctx.addCookies(Object.entries(seller.cookies).map(([name, value]) => ({ name, value, url: BASE })));
+        const p = await ctx.newPage();
+        const errors = []; p.on("pageerror", (e) => errors.push(e.message));
+        await p.addInitScript((id) => { try { localStorage.setItem("tr_scan_event", id); } catch {} }, E.id);
+        await p.goto(`${BASE}/scan`);
+        await p.waitForSelector("#door-form", { timeout: 15000 });
+        await p.locator("#door-form input[type=number]").first().fill("1");
+        await p.locator("#door-form input[type=number]").first().dispatchEvent("input");
+        await p.waitForFunction(() => /Total/.test(document.querySelector("#door-quote")?.textContent || ""), null, { timeout: 10000 })
+          .catch(async () => { throw new Error("price box: " + await p.locator("#door-quote").textContent()); });
+        assert(!errors.length, "page errors " + errors.join("; "));
+        await ctx.close();
+      } finally { await browser.close(); }
+      // The event is over: the box office closes too.
+      sql(DATA, "UPDATE events SET starts_at = ?, ends_at = ? WHERE id = ?", [iso(-5 * 3600e3), iso(-60e3), E.id]);
+      await refusedWith(sell(seller, "cash"), "sales_closed");
+      await refusedWith(seller.call("POST", `/api/staff/events/${E.id}/box-office/quote`, { items }), "sales_closed");
+    } finally {
+      sql(DATA, "UPDATE events SET sales_end_at = ?, starts_at = ?, ends_at = ? WHERE id = ?", [before.sales_end_at, before.starts_at, before.ends_at, E.id]);
+    }
+  });
+
+  await test("DP6 the service fee is R10 a ticket online and R25 at the box office; the admin setting changes it; covered by the organiser, buyers pay none", async () => {
+    const { ADMIN_EMAIL } = require("../lib");
+    const admin = new Client(BASE, DATA); await admin.staffLogin(ADMIN_EMAIL, process.env.TR_TEST_ADMIN_PASSWORD);
+    const fees = (await admin.call("GET", "/api/admin/settings")).settings.fees;
+    const price = Number(one("SELECT price_cents FROM ticket_types WHERE id = ?", [tt]).price_cents);
+    const items = [{ ticketTypeId: tt, quantity: 2 }];
+    const online = async () => (await new Client(BASE, DATA).call("POST", "/api/public/checkout/quote", { eventSlug: E.slug, items })).quote;
+    const door = async () => (await seller.call("POST", `/api/staff/events/${E.id}/box-office/quote`, { items })).quote;
+    const payer = one("SELECT service_fee_payer FROM events WHERE id = ?", [E.id]).service_fee_payer;
+    try {
+      assert(fees && fees.ticketFeeFixedCents === 1000 && fees.boxOfficeFeeFixedCents === 2500, "settings " + js(fees));
+      let o = await online(), d = await door();
+      assert(o.feeCents === 2000 && o.totalCents === 2 * price + 2000, "online " + js(o));
+      assert(d.feeCents === 5000 && d.totalCents === 2 * price + 5000, "box office " + js(d));
+      // The sale records the box office fee.
+      if (!(await seller.call("GET", `/api/staff/events/${E.id}/door-shifts/current`)).shift) await seller.call("POST", `/api/staff/events/${E.id}/door-shifts`, { openingFloatCents: 0 }, 201);
+      const sale = await sell(seller, "cash");
+      const row = one("SELECT fee_cents, total_cents FROM orders WHERE reference = ?", [sale.order.reference]);
+      assert(Number(row.fee_cents) === 2500 && Number(row.total_cents) === price + 2500, "door order " + js(row));
+      await seller.call("POST", `/api/staff/events/${E.id}/door-orders/${sale.order.reference}/tender`, { cashReceivedCents: price + 2500 });
+      // The admin changes the box office fee; online stays.
+      await admin.call("PUT", "/api/admin/settings/fees", { ...fees, boxOfficeFeeFixedCents: 3000 });
+      o = await online(); d = await door();
+      assert(o.feeCents === 2000 && d.feeCents === 6000, "after change " + js({ o: o.feeCents, d: d.feeCents }));
+      try { await admin.call("PUT", "/api/admin/settings/fees", { ...fees, boxOfficeFeeFixedCents: 20000 }); throw new Error("R200 box office fee accepted"); }
+      catch (e) { assert(/-> (400|422)/.test(e.message), e.message); }
+      // The organiser covers the fee: buyers pay none at either.
+      sql(DATA, "UPDATE events SET service_fee_payer = 'organiser' WHERE id = ?", [E.id]);
+      o = await online(); d = await door();
+      assert(o.feeCents === 0 && d.feeCents === 0, "covered " + js({ o: o.feeCents, d: d.feeCents }));
+    } finally {
+      sql(DATA, "UPDATE events SET service_fee_payer = ? WHERE id = ?", [payer, E.id]);
+      await admin.call("PUT", "/api/admin/settings/fees", fees);
+    }
   });
 
   console.log(`\n${passes} passed, ${failures} failed`);

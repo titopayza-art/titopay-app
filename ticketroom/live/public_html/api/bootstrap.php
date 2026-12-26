@@ -253,7 +253,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 88;
+const SCHEMA_VERSION = 90;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -702,6 +702,26 @@ const UPGRADES = [
         'ALTER TABLE events ADD COLUMN team_notes TEXT',
         'mysql' => [
             'ALTER TABLE events ADD COLUMN team_notes MEDIUMTEXT NULL',
+        ],
+    ],
+    // Customer search by the start of a name or surname stays quick with
+    // millions of accounts (routes/admin.php GET /api/admin/users).
+    90 => [
+        "CREATE INDEX IF NOT EXISTS users_name_lc_idx ON users (lower(full_name))",
+        "CREATE INDEX IF NOT EXISTS users_surname_lc_idx ON users (lower(substr(full_name, instr(full_name, ' ') + 1)))",
+        'mysql' => [
+            "ALTER TABLE users ADD COLUMN full_name_lc VARCHAR(191) GENERATED ALWAYS AS (lower(full_name)) STORED INVISIBLE",
+            "ALTER TABLE users ADD COLUMN g_users_surname_lc_idx_0 VARCHAR(191) GENERATED ALWAYS AS (lower(substr(full_name, instr(full_name, ' ') + 1))) STORED INVISIBLE",
+            'CREATE INDEX users_name_lc_idx ON users (full_name_lc)',
+            'CREATE INDEX users_surname_lc_idx ON users (g_users_surname_lc_idx_0)',
+        ],
+    ],
+    // The box office has its own service fee (lib/core.php ticket_fee()). The
+    // organiser help article says so, only where it still has the original words.
+    89 => [
+        "UPDATE kb_articles SET answer = REPLACE(answer, 'and the standard R10.00 service fee may be covered', 'and the standard service fee (R10.00 per paid ticket online, R25.00 at the box office) may be covered') WHERE answer LIKE '%and the standard R10.00 service fee may be covered%'",
+        'mysql' => [
+            "UPDATE kb_articles SET answer = REPLACE(answer, 'and the standard R10.00 service fee may be covered', 'and the standard service fee (R10.00 per paid ticket online, R25.00 at the box office) may be covered') WHERE answer LIKE '%and the standard R10.00 service fee may be covered%'",
         ],
     ],
     // Questions and replies on a feedback report through a private reply link (routes/feedback.php).

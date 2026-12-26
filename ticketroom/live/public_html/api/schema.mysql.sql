@@ -32,6 +32,8 @@ CREATE TABLE users (
   birthday VARCHAR(191),
   PRIMARY KEY (id),
   email_lc VARCHAR(191) GENERATED ALWAYS AS (lower(email)) STORED INVISIBLE,
+  full_name_lc VARCHAR(191) GENERATED ALWAYS AS (lower(full_name)) STORED INVISIBLE,
+  g_users_surname_lc_idx_0 VARCHAR(191) GENERATED ALWAYS AS (lower(substr(full_name, instr(full_name, ' ') + 1))) STORED INVISIBLE,
   CHECK (status IN ('active','suspended','deleted')),
   CHECK (account_type IN ('customer','organiser','staff')),
   CHECK (email_otp_enabled IN (0,1))
@@ -48,6 +50,10 @@ CREATE INDEX users_email_key_idx ON users (email_key)
 CREATE INDEX users_phone_idx ON users (phone)
 ;;
 CREATE INDEX users_created_idx ON users (created_at)
+;;
+CREATE INDEX users_name_lc_idx ON users (full_name_lc)
+;;
+CREATE INDEX users_surname_lc_idx ON users (g_users_surname_lc_idx_0)
 ;;
 CREATE TABLE platform_roles (
   user_id VARCHAR(191) NOT NULL,

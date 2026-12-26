@@ -37,7 +37,7 @@ function work_view(array $e): array
     $opens = to_unix($e['starts_at']) - ADMIT_BEFORE_H * 3600;
     $closes = to_unix($e['ends_at']) + ADMIT_AFTER_H * 3600;
     $scan = $now < $opens ? ['state' => 'later', 'at' => gmdate('Y-m-d\TH:i:s\Z', (int) $opens)] : ($now > $closes ? ['state' => 'closed'] : ['state' => 'open']);
-    $sell = sales_open($e, $now) ? ['state' => 'open']
+    $sell = door_sales_open($e, $now) ? ['state' => 'open']
         : (!empty($e['sales_start_at']) && to_unix($e['sales_start_at']) > $now ? ['state' => 'later', 'at' => $e['sales_start_at']] : ['state' => 'closed']);
     $canSell = (bool) $e['can_sell_tickets'];
     return [

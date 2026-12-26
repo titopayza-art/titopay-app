@@ -65,6 +65,9 @@ async function series(name, c, pathname) {
     ["admin: find an order by reference", admin, `/api/admin/orders?q=${someRef}`],
     ["admin: find a customer", admin, "/api/admin/users?q=syn12345"],
     ["admin: customers list", admin, "/api/admin/users"],
+    ["admin: find a customer by surname", admin, `/api/admin/users?q=${encodeURIComponent(`Customer ${Math.floor(GEN.customers * 0.41)}`)}`],
+    ["admin: a search that matches nobody", admin, "/api/admin/users?q=zzqx-nobody"],
+    ["admin: part of a word (middle of a name)", admin, `/api/admin/users?q=${encodeURIComponent("ynthetic Cust")}`],
     ["admin: find a customer by email", admin, `/api/admin/users?q=syn${Math.floor(GEN.customers * 0.73)}@capacity.test`],
     ["admin: orders list", admin, "/api/admin/orders"],
   ]) lat.push(await series(name, c, p));

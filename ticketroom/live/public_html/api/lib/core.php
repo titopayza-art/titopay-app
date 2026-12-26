@@ -849,15 +849,17 @@ function audit_verify(): array
 }
 
 // ============================================================== money
-function ticket_fee(int $priceCents): int
+// The service fee on one paid ticket: online, or at the organiser's own box office.
+function ticket_fee(int $priceCents, bool $boxOffice = false): int
 {
     if ($priceCents === 0) return 0;
     $fees = settings_all()['fees'] ?? cfg('fees', []);
-    return (int) ($fees['ticketFeeFixedCents'] ?? 1000) + bps_of($priceCents, (int) ($fees['ticketFeeBps'] ?? 0));
+    $fixed = $boxOffice ? ($fees['boxOfficeFeeFixedCents'] ?? 2500) : ($fees['ticketFeeFixedCents'] ?? 1000);
+    return (int) $fixed + bps_of($priceCents, (int) ($fees['ticketFeeBps'] ?? 0));
 }
-function event_ticket_fee(array $event, int $priceCents): int
+function event_ticket_fee(array $event, int $priceCents, bool $boxOffice = false): int
 {
-    return ($event['service_fee_payer'] ?? 'customer') === 'customer' ? ticket_fee($priceCents) : 0;
+    return ($event['service_fee_payer'] ?? 'customer') === 'customer' ? ticket_fee($priceCents, $boxOffice) : 0;
 }
 function bps_of(int $cents, int $bps): int { return (int) round($cents * $bps / 10000, 0, PHP_ROUND_HALF_UP); }
 function format_zar(int $cents): string

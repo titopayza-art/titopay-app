@@ -48,10 +48,10 @@ const uuid = () => crypto.randomUUID();
 const WIDTHS = [[390, 844], [1366, 900]];
 // The crawl also runs at 1180 wide: a laptop where the side menu leaves the
 // least room. TR_UX_SIZES="390x844,1024x768" crawls other sizes instead.
-// Night mode is crawled too, on a phone and a laptop ("390x844:dark" in TR_UX_SIZES).
+// Night mode is crawled too, on a phone, an iPad and a laptop ("390x844:dark" in TR_UX_SIZES).
 const CRAWL_SIZES = process.env.TR_UX_SIZES
   ? process.env.TR_UX_SIZES.split(",").map((x) => { const [wh, scheme] = x.split(":"); return [...wh.split("x").map(Number), ...(scheme ? [scheme] : [])]; })
-  : [[390, 844], [1180, 800], [1366, 900], [390, 844, "dark"], [1366, 900, "dark"]];
+  : [[390, 844], [1180, 800], [1366, 900], [390, 844, "dark"], [1180, 800, "dark"], [1366, 900, "dark"]];
 // Words and phrases that read as generic filler, plus emoji, flags and text symbols used as icons
 // (icons must be real SVG line icons; arrows in written menu paths are fine).
 const HYPE = /\b(?:seamless(?:ly)?|elevate[sd]?|unlock (?:your|the|new)|effortless(?:ly)?|empower(?:s|ing)?|robust|world-class|game-chang\w*|next-level|cutting-edge|journey|vibrant|curated|unforgettable|hassle-free|one-stop|whether you're|in today's|lorem|ipsum|dummy|todo|no surprises|in seconds|look no further|like never before)\b|[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1F5FF}\u{1F600}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}]/giu;
@@ -370,11 +370,11 @@ async function navLinks(p) {
 
 async function crawl(F, sessions) {
   const PUBLIC = ["/", `/events/${SEED.events.free.slug}`, `/events/${SEED.events.paid.slug}`, `/events/${SEED.events.paid.slug}/tickets`, `/events/${SEED.events.free.slug}/tickets`,
-    "/sell", "/help", "/about", "/contact", "/careers", "/partners", "/advertise", "/safety", "/retail", "/legal/terms", "/signin", "/subscribe", "/nope-404",
+    "/sell", "/move", "/help", "/about", "/contact", "/careers", "/partners", "/advertise", "/safety", "/retail", "/legal/terms", "/signin", "/subscribe", "/nope-404",
     // Signed out, the portals open their sign-in box.
     "/account", "/organisers", "/admin", "/scan", "/pos", `/events/${F.draft.slug}?preview=${encodeURIComponent(F.draftPreview)}`];
   const portals = [
-    { key: "customer", url: "/account", cookies: sessions.customer, main: "#/tickets" },
+    { key: "customer", url: "/account", cookies: sessions.customer, main: "#/tickets", extra: ["#/workplace"] },
     { key: "organiser", url: "/organisers", cookies: sessions.organiser, main: "#/", extra: ["#/events/new", `#/events/${SEED.events.paid.id}`] },
     { key: "admin", url: "/admin", cookies: sessions.admin, main: "#/" },
   ];
@@ -440,7 +440,7 @@ async function crawl(F, sessions) {
   // One sign-in per account (sign-in codes and attempts are rate limited).
   Object.assign(sessions, { customer: cookiesOf(F.cust), organiser: cookiesOf(F.org), admin: cookiesOf(F.admin), staff: cookiesOf(F.door), vendor: cookiesOf(F.bar), retail: cookiesOf(F.shop) });
 
-  await test("crawl: every portal page at 390, 1180 and 1366, and in night mode at 390 and 1366, is clean", async () => {
+  await test("crawl: every portal page at 390, 1180 and 1366, and in night mode at 390, 1180 and 1366, is clean", async () => {
     await crawl(F, sessions);
     fs.writeFileSync(path.join(DIR, "ux-crawl.txt"), crawlFailures.join("\n") + "\n");
     assert(!crawlFailures.length, `${crawlFailures.length} page(s):\n  ${crawlFailures.join("\n  ")}`);

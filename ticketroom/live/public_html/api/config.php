@@ -46,7 +46,7 @@ return [
 
     // Default fees: R10 service fee and 5% + R5 organiser commission per paid ticket.
     // Free tickets carry no fees.
-    'fees' => ['ticketFeeFixedCents' => 1000, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 500],
+    'fees' => ['ticketFeeFixedCents' => 1000, 'boxOfficeFeeFixedCents' => 2500, 'ticketFeeBps' => 0, 'organiserCommissionBps' => 500, 'organiserCommissionFixedCents' => 500],
 
     // Promote: the once-off price of promoting one event until it ends, and
     // what one SMS segment costs (shown to organisers before an SMS send; 0

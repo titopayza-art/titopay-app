@@ -927,12 +927,12 @@ async function promoCodes() {
 // and nothing here can turn a customer or organiser into staff.
 async function users(params, type = "") {
   const draw = async (q = "") => {
-    const { users: list, counts } = await get(`/api/admin/users?q=${encodeURIComponent(q)}&type=${type}`);
+    const { users: list, counts, note } = await get(`/api/admin/users?q=${encodeURIComponent(q)}&type=${type}`);
     $$("[data-type]").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.type === type)); const n = b.dataset.type ? counts[b.dataset.type] || 0 : (counts.customer || 0) + (counts.organiser || 0); $(".n", b).textContent = n; });
     render($("#ul"), tbl(["Name", "Email", "Type", "Status", ""], list.map((u) => html`<tr><td>${u.full_name}${u.organisations ? html`<br><span class="tiny muted">${u.organisations}</span>` : ""}</td>
       <td>${u.email}${u.guest ? html` <span class="tiny muted">(guest buyer)</span>` : u.email_verified_at ? "" : html` <span class="tiny muted">(unconfirmed)</span>`}</td>
       <td><span class="badge ${u.account_type === "organiser" ? "info" : "plain"}">${u.account_type === "organiser" ? "Organiser" : "Customer"}</span></td><td>${badge(u.status)}</td>
-      <td><button class="btn btn-ghost btn-sm" data-u="${u.id}">Open</button></td></tr>`), "Nobody matches that search."));
+      <td><button class="btn btn-ghost btn-sm" data-u="${u.id}">Open</button></td></tr>`), note || "Nobody matches that search."));
     $$("[data-u]").forEach((b) => b.addEventListener("click", () => userDialog(b.dataset.u, () => draw(q))));
   };
   render(main, html`${head("Customers & organisers", "Everyone who buys tickets or runs events. TicketRoom staff are managed under Staff & roles.")}
@@ -1554,7 +1554,8 @@ async function siteSettings() {
 
     <section class="card stack mt" aria-labelledby="fees-h"><h2 id="fees-h">Pricing and fees</h2>
       <p class="small muted mb-0">Controls ticket fees, Promote and advertising prices, cashless vendor commission, and the approved retailer share. Default retailer share: 1.50% of ticket value plus R3.00 of the service fee per paid ticket. This comes from existing fees, never adds a buyer charge, applies only to paid retailer-attributed sales, and is capped at the fees actually collected. Free tickets earn nothing. Changes apply to new orders; existing orders keep their recorded amounts.</p>
-      <form class="grid-2" id="f-fees"><div class="field"><label for="fee-service">Service fee per paid ticket (R)</label><input id="fee-service" name="service" inputmode="decimal" required value="${(s.fees.ticketFeeFixedCents / 100).toFixed(2)}"><span class="hint">Free tickets are never charged.</span></div>
+      <form class="grid-2" id="f-fees"><div class="field"><label for="fee-service">Service fee per paid ticket online (R)</label><input id="fee-service" name="service" inputmode="decimal" required value="${(s.fees.ticketFeeFixedCents / 100).toFixed(2)}"><span class="hint">Free tickets are never charged.</span></div>
+        <div class="field"><label for="fee-box-office">Service fee per paid ticket at the box office (R)</label><input id="fee-box-office" name="boxOffice" inputmode="decimal" required value="${((s.fees.boxOfficeFeeFixedCents ?? 2500) / 100).toFixed(2)}"><span class="hint">Sales by an organiser's own door team. Shops selling tickets use the online fee.</span></div>
         <div class="field"><label for="fee-service-rate">Service fee percentage (%)</label><input id="fee-service-rate" name="serviceRate" type="number" inputmode="decimal" min="0" max="20" step="0.01" required value="${(s.fees.ticketFeeBps / 100).toFixed(2)}"><span class="hint">Optional percentage added to the flat fee.</span></div>
         <div class="field"><label for="fee-commission">Standard commission (%)</label><input id="fee-commission" name="commission" type="number" inputmode="decimal" min="0" max="50" step="0.01" required value="${(s.fees.organiserCommissionBps / 100).toFixed(2)}"><span class="hint">Percentage of net ticket sales.</span></div>
         <div class="field"><label for="fee-commission-flat">Commission per paid ticket (R)</label><input id="fee-commission-flat" name="commissionFixed" inputmode="decimal" required value="${(s.fees.organiserCommissionFixedCents / 100).toFixed(2)}"><span class="hint">Added to the percentage commission. Organiser-specific percentage overrides still apply.</span></div>
@@ -1632,6 +1633,7 @@ async function siteSettings() {
     e.preventDefault();
     const service = parseRand(e.target.service.value);
     const serviceRate = Number(e.target.serviceRate.value);
+    const boxOffice = parseRand(e.target.boxOffice.value);
     const commission = Number(e.target.commission.value);
     const commissionFixed = parseRand(e.target.commissionFixed.value);
     const promotionPrice = parseRand(e.target.promotionPrice.value);
@@ -1640,6 +1642,7 @@ async function siteSettings() {
     const retailCommissionShare = Number(e.target.retailCommissionShare.value);
     const retailServiceShare = parseRand(e.target.retailServiceShare.value);
     if (service === null || service > 10000) return toast("Enter a service fee from R0 to R100.00.", "bad");
+    if (boxOffice === null || boxOffice > 10000) return toast("Enter a box office service fee from R0 to R100.00.", "bad");
     if (!Number.isFinite(serviceRate) || serviceRate < 0 || serviceRate > 20) return toast("Enter a service fee percentage from 0% to 20%.", "bad");
     if (!Number.isFinite(commission) || commission < 0 || commission > 50) return toast("Enter a commission from 0% to 50%.", "bad");
     if (commissionFixed === null || commissionFixed > 5000) return toast("Enter a commission per ticket from R0 to R50.00.", "bad");
@@ -1648,7 +1651,7 @@ async function siteSettings() {
     if (!Number.isFinite(cashlessCommission) || cashlessCommission < 0 || cashlessCommission > 50) return toast("Enter a cashless vendor commission from 0% to 50%.", "bad");
     if (!Number.isFinite(retailCommissionShare) || retailCommissionShare < 0 || retailCommissionShare > 50) return toast("Enter a retailer share from 0% to 50%.", "bad");
     if (retailServiceShare === null || retailServiceShare > 10000) return toast("Enter a retailer service-fee share from R0 to R100.00.", "bad");
-    save("fees", { ticketFeeFixedCents: service, ticketFeeBps: Math.round(serviceRate * 100), organiserCommissionBps: Math.round(commission * 100), organiserCommissionFixedCents: commissionFixed, promotionPriceCents: promotionPrice, advertisingDailyPriceCents: advertisingDailyPrice, cashlessVendorCommissionBps: Math.round(cashlessCommission * 100), retailCommissionShareBps: Math.round(retailCommissionShare * 100), retailServiceFeeShareCents: retailServiceShare }, "Fee rates saved. New orders, purchases and vendors will use these rates.");
+    save("fees", { ticketFeeFixedCents: service, boxOfficeFeeFixedCents: boxOffice, ticketFeeBps: Math.round(serviceRate * 100), organiserCommissionBps: Math.round(commission * 100), organiserCommissionFixedCents: commissionFixed, promotionPriceCents: promotionPrice, advertisingDailyPriceCents: advertisingDailyPrice, cashlessVendorCommissionBps: Math.round(cashlessCommission * 100), retailCommissionShareBps: Math.round(retailCommissionShare * 100), retailServiceFeeShareCents: retailServiceShare }, "Fee rates saved. New orders, purchases and vendors will use these rates.");
   });
   $("#f-hr").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -2093,7 +2096,7 @@ async function integrations() {
   const d = await get("/api/admin/integrations");
   const editable = d.integrations.every((i) => i.fields);
   render(main, html`${head("Integrations", editable ? "Set up email, card payments, SMS and identity checks yourself. Keys, passwords and usernames are stored encrypted and are never shown again: you only see whether each one is saved." : "TicketRoom's own provider accounts. Passwords and keys stay on the server and are never shown here. You only see whether each one is set.")}
-    <p class="callout small">Current standard: ${moneyExact(d.defaults.bookingFeeCents)} service fee per paid ticket${d.defaults.bookingFeeBps ? ` + ${d.defaults.bookingFeeBps / 100}%` : ""}. Organisers can cover the service fee or have customers pay it. Commission is ${d.defaults.organiserCommissionBps / 100}% + ${moneyExact(d.defaults.organiserCommissionFixedCents)} per paid ticket (percentage override per organiser under Organisers). Free events pay nothing.</p>
+    <p class="callout small">Current standard: ${moneyExact(d.defaults.bookingFeeCents)} service fee per paid ticket online${d.defaults.boxOfficeFeeCents != null ? `, ${moneyExact(d.defaults.boxOfficeFeeCents)} at the box office` : ""}${d.defaults.bookingFeeBps ? `, plus ${d.defaults.bookingFeeBps / 100}%` : ""}. Organisers can cover the service fee or have customers pay it. Commission is ${d.defaults.organiserCommissionBps / 100}% + ${moneyExact(d.defaults.organiserCommissionFixedCents)} per paid ticket (percentage override per organiser under Organisers). Free events pay nothing.</p>
     <div class="stack">${d.integrations.map((i) => i.fields ? integrationCard(i) : html`<section class="card stack"><div class="row between"><h2 class="mb-0">${i.label}</h2><span>${badge(i.provider === "none" || i.provider === "disabled" ? "draft" : "active")} <span class="badge ${i.environment === "live" ? "good" : "warn"}">${sentence(i.environment) || "Not set"}</span></span></div>
       <dl class="dl"><dt>Provider</dt><dd>${i.provider}</dd><dt>Endpoint</dt><dd class="mono small">${i.endpoint || "–"}</dd>${i.webhookUrl ? html`<dt>Webhook URL</dt><dd class="mono small">${i.webhookUrl}</dd>` : ""}
         ${Object.entries(i.credentials || {}).map(([k, v]) => html`<dt>${k}</dt><dd>${v === "set" ? html`<span class="badge good">Set</span>` : html`<span class="badge bad">Missing</span>`}</dd>`)}

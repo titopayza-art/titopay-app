@@ -707,7 +707,7 @@ function fin_integration(string $group): array
 route('GET', '/api/admin/integrations', function () {
     adm_admin(); // provider settings are for admins only
     return [
-        'defaults' => ['bookingFeeCents' => (int) (settings_all()['fees']['ticketFeeFixedCents'] ?? 1000), 'bookingFeeBps' => (int) (settings_all()['fees']['ticketFeeBps'] ?? 0), 'organiserCommissionBps' => (int) (settings_all()['fees']['organiserCommissionBps'] ?? 500), 'organiserCommissionFixedCents' => (int) (settings_all()['fees']['organiserCommissionFixedCents'] ?? 250)],
+        'defaults' => ['bookingFeeCents' => (int) (settings_all()['fees']['ticketFeeFixedCents'] ?? 1000), 'boxOfficeFeeCents' => (int) (settings_all()['fees']['boxOfficeFeeFixedCents'] ?? 2500), 'bookingFeeBps' => (int) (settings_all()['fees']['ticketFeeBps'] ?? 0), 'organiserCommissionBps' => (int) (settings_all()['fees']['organiserCommissionBps'] ?? 500), 'organiserCommissionFixedCents' => (int) (settings_all()['fees']['organiserCommissionFixedCents'] ?? 250)],
         'integrations' => [fin_integration('payments'), fin_integration('payouts'), fin_integration('mail'), fin_integration('sms'), fin_integration('whatsapp'), fin_integration('google'), fin_integration('gemini'), fin_integration('openai'), fin_integration('anthropic'), fin_integration('maps'), fin_integration('kyc'), fin_integration('verifynow'), fin_integration('wallet')],
     ];
 });

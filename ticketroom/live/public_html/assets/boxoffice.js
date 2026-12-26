@@ -1,4 +1,4 @@
-import { html, render, $, $$, get, post, moneyExact, fmtTime, toast, parseRand } from "/assets/core.js?build=2026-10-22-phases";
+import { html, render, $, $$, get, post, moneyExact, fmtTime, fmtDateTime, toast, parseRand } from "/assets/core.js?build=2026-10-22-phases";
 
 const endpoint = (id) => `/api/staff/events/${encodeURIComponent(id)}`;
 // Every way a buyer can pay at the door, in the order shown. The organiser
@@ -39,7 +39,7 @@ export async function boxOfficeApp(root, eventId, { onBack = null, backLabel = "
     const closeForm = $("#cashup-form", root);
     closeForm?.addEventListener("submit", async (e) => { e.preventDefault(); const cash = parseRand($("#counted-cash", closeForm).value), card = parseRand($("#counted-card", closeForm).value); if (cash === null || card === null) return toast("Enter valid Rand amounts for both totals.", "bad");
       const b = $("button", closeForm); b.disabled = true; try { const r = await post(`${apiBase}/door-shifts/${shift.id}/close`, { countedCashCents: cash, countedCardCents: card }); shift = r.shift; await reload(); } catch (err) { toast(err.message, "bad"); b.disabled = false; } });
-    wireOrderForm(root, data, eventId, reload, apiBase);
+    wireOrderForm(root, data, eventId, reload, apiBase, partnerMode);
   };
   const reload = async () => { const r = await get(`${apiBase}/box-office`); data = r; shift = r.shift; renderShift(); };
   renderShift();
@@ -47,8 +47,10 @@ export async function boxOfficeApp(root, eventId, { onBack = null, backLabel = "
 
 function orderPanel(data, eventId, partnerMode = false) {
   const ev = data.event, now = Date.now();
-  const salesOpen = (!ev.sales_start_at || new Date(ev.sales_start_at).getTime() <= now) && new Date(ev.sales_end_at || ev.ends_at).getTime() > now;
-  if (ev.status !== "published" || !salesOpen) return html`<section class="card mt"><h2>Sell tickets</h2><p class="mb-0">Door sales are available only while this published event's ticket sales are open.</p></section>`;
+  // The organiser's own box office sells until the event ends; shops follow the online window.
+  const salesOpen = (!ev.sales_start_at || new Date(ev.sales_start_at).getTime() <= now) && new Date((partnerMode && ev.sales_end_at) || ev.ends_at).getTime() > now;
+  if (ev.status !== "published" || !salesOpen) return partnerMode ? html`<section class="card mt"><h2>Sell tickets</h2><p class="mb-0">Door sales are available only while this published event's ticket sales are open.</p></section>`
+    : html`<section class="card mt"><h2>Sell tickets</h2><p class="mb-0">${ev.status !== "published" ? "The box office opens once this event is published." : new Date(ev.ends_at).getTime() <= now ? "This event has ended, so the box office is closed." : `The box office opens when ticket sales start, ${fmtDateTime(ev.sales_start_at)}.`}</p></section>`;
   const tickets = data.ticketTypes.filter((t) => t.status === "on_sale" && Number(t.quantity_total) > Number(t.quantity_sold) + Number(t.quantity_held)
     && (!t.sales_start_at || new Date(t.sales_start_at).getTime() <= now) && (!t.sales_end_at || new Date(t.sales_end_at).getTime() > now));
   if (!tickets.length) return html`<section class="card mt"><h2>Sell tickets</h2><p class="mb-0">No ticket types are currently available for sale.</p></section>`;
@@ -62,7 +64,7 @@ function orderPanel(data, eventId, partnerMode = false) {
       <div class="row end"><button class="btn btn-primary" id="door-create">Reserve tickets and continue</button></div></form></section>`;
 }
 
-function wireOrderForm(root, data, eventId, reload, apiBase = endpoint(eventId)) {
+function wireOrderForm(root, data, eventId, reload, apiBase = endpoint(eventId), partnerMode = false) {
   const form = $("#door-form", root); if (!form) return;
   const storageKey = `tr-door-order-key:${eventId}`;
   let idemKey = "";
@@ -78,7 +80,9 @@ function wireOrderForm(root, data, eventId, reload, apiBase = endpoint(eventId))
     if (!items.length) { quoteBox.textContent = "Choose tickets to check the current price and fees."; return; }
     quoteBox.textContent = "Checking current prices and fees…";
     try {
-      const result = await post("/api/public/checkout/quote", { eventSlug: data.event.slug, items, promoCode: $("#promo-code", form).value.trim() || undefined });
+      const promoCode = $("#promo-code", form).value.trim() || undefined;
+      const result = partnerMode ? await post("/api/public/checkout/quote", { eventSlug: data.event.slug, items, promoCode })
+        : await post(`/api/staff/events/${encodeURIComponent(eventId)}/box-office/quote`, { items, promoCode });
       if (seq !== quoteSequence) return; const q = result.quote;
       render(quoteBox, html`<div class="row between"><span>Tickets</span><strong>${moneyExact(q.subtotalCents)}</strong></div>${q.discountCents ? html`<div class="row between"><span>Discount${q.promoCode ? ` · ${q.promoCode}` : ""}</span><strong>−${moneyExact(q.discountCents)}</strong></div>` : ""}<div class="row between"><span>Fees</span><strong>${moneyExact(q.feeCents)}</strong></div><hr><div class="row between"><strong>Total due</strong><strong>${moneyExact(q.totalCents)}</strong></div>`);
     } catch (err) { if (seq === quoteSequence) quoteBox.textContent = err.message; }

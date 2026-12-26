@@ -46,6 +46,10 @@ CREATE INDEX users_type_idx ON users (account_type, created_at);
 CREATE INDEX users_email_key_idx ON users (email_key);
 CREATE INDEX users_phone_idx ON users (phone);
 CREATE INDEX users_created_idx ON users (created_at);
+-- Customer search by the start of a name or surname (routes/admin.php), quick
+-- with millions of accounts. On MySQL each becomes a hidden indexed column.
+CREATE INDEX users_name_lc_idx ON users (lower(full_name));
+CREATE INDEX users_surname_lc_idx ON users (lower(substr(full_name, instr(full_name, ' ') + 1)));
 
 CREATE TABLE platform_roles (
   user_id    TEXT NOT NULL REFERENCES users(id),

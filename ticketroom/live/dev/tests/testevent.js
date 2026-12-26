@@ -100,6 +100,9 @@ async function shot(p, name) {
   const realTicket = one("SELECT t.* FROM tickets t JOIN orders o ON o.id = t.order_id WHERE o.reference = ?", [realOrder.reference]);
   const realScan = await org.call("POST", "/api/staff/scan", { eventId: realEv.id, payload: realTicket.code });
   const realScans = count("SELECT count(*) FROM admission_log WHERE event_id = ?", [realEv.id]);
+  // Routine jobs (for example marking long-ended events completed) run first,
+  // so one landing during these checks cannot change the counts compared below.
+  require("child_process").execFileSync("php", [path.join(DIR, "public_html", "api", "cron.php"), "--all"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const before = await kpis(admin);
   const adminEventsBefore = (await admin.call("GET", "/api/admin/events")).events.length;
   const title = `TicketRoom test event ${stamp}`;

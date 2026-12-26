@@ -230,7 +230,9 @@ const unbalanced = () => Number(one("SELECT count(*) AS n FROM (SELECT journal_i
     });
 
     await test("W7 box office: QR, the buyer approves, tickets to the buyer's email; used once; sellers not allowed are refused", async () => {
-      await topUp(cust, Math.max(5000, price));
+      // The box office has its own service fee, so its price is asked for.
+      const doorPrice = Number((await org.call("POST", `/api/staff/events/${E.id}/box-office/quote`, { items: [{ ticketTypeId: tt, quantity: 1 }] })).quote.totalCents);
+      await topUp(cust, Math.max(5000, doorPrice));
       const start = Number(wallet(uid).test_balance_cents);
       const ob = await org.call("GET", `/api/staff/events/${E.id}/box-office`);
       assert(ob.allowedMethods.includes("wallet"), "box office does not offer the wallet");
@@ -242,11 +244,11 @@ const unbalanced = () => Number(one("SELECT count(*) AS n FROM (SELECT journal_i
       const st = () => org.call("GET", `/api/staff/events/${E.id}/door-wallet/${r.walletRequest.id}`);
       assert((await st()).status === "pending", "not pending");
       const view = await cust.call("GET", `/api/me/door-pay/${encodeURIComponent(token)}`);
-      assert(view.totalCents === price && view.status === "pending" && view.items.length === 1, `buyer view ${js(view)}`);
+      assert(view.totalCents === doorPrice && view.status === "pending" && view.items.length === 1, `buyer view ${js(view)}`);
       const ok = await cust.call("POST", `/api/me/door-pay/${encodeURIComponent(token)}/approve`, {});
-      assert(ok.paid === true && ok.totalCents === price, `approve ${js(ok)}`);
+      assert(ok.paid === true && ok.totalCents === doorPrice, `approve ${js(ok)}`);
       assert((await st()).status === "paid", "seller screen not told");
-      assert(Number(wallet(uid).test_balance_cents) === start - price, "balance not charged once");
+      assert(Number(wallet(uid).test_balance_cents) === start - doorPrice, "balance not charged once");
       assert(await status(cust.call("POST", `/api/me/door-pay/${encodeURIComponent(token)}/approve`, {})) === 409, "QR used twice");
       const oid = one("SELECT id FROM orders WHERE reference = ?", [r.order.reference]).id;
       assert(Number(one("SELECT count(*) AS n FROM tickets WHERE order_id = ? AND status = 'valid'", [oid]).n) === 1, "no door ticket");
@@ -258,7 +260,7 @@ const unbalanced = () => Number(one("SELECT count(*) AS n FROM (SELECT journal_i
       const t2 = decodeURIComponent(r2.walletRequest.url.split("/door-pay/")[1]);
       assert(await status(cust.call("POST", `/api/me/door-pay/${encodeURIComponent(t2)}/approve`, {})) === 409, "expired code paid");
       assert((await org.call("GET", `/api/staff/events/${E.id}/door-wallet/${r2.walletRequest.id}`)).status === "expired", "seller not told it expired");
-      assert(Number(wallet(uid).test_balance_cents) === start - price, "expired code took money");
+      assert(Number(wallet(uid).test_balance_cents) === start - doorPrice, "expired code took money");
       assert(await status(cust.call("GET", "/api/me/door-pay/not-a-real-token-1234567890")) === 404, "made-up code found");
       // A seller allowed cash only cannot start a wallet sale.
       const sellerEmail = `cashonly+${stamp}@example.test`;

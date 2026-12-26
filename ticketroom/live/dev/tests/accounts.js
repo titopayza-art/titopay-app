@@ -1,9 +1,11 @@
 // Deleting and restoring customer and organiser accounts (Admin > Customers &
-// organisers), D1-D3:
+// organisers), D1-D4:
 //   D1 delete: signed out at once, cannot sign in, listed under Deleted, every
 //      order and ticket kept, the original email kept in the audit log
 //   D2 the email is free again (placeholder address), and nothing is queued to it
 //   D3 restore: the original email comes back and the person can sign in again
+//   D4 search: start of a name, a surname, an email or a mobile number, and
+//      part of a word on a small site
 //
 //   node tests/accounts.js <dir from serve.sh> [port]
 const path = require("path");
@@ -50,6 +52,25 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
     const u = sql(DATA, "SELECT status, email FROM users WHERE id = ?", [id])[0];
     assert(u.status === "active" && u.email.toLowerCase() === SEED.customer.email.toLowerCase(), JSON.stringify(u));
     await new Client(BASE, DATA).login(SEED.customer.email, SEED.customer.password, "customer");
+  });
+
+  await test("D4 search finds the start of a name, a surname, an email, a mobile number written either way, and part of a word on a small site", async () => {
+    const crypto = require("crypto");
+    const tag = Date.now().toString(36);
+    const mk = (name, email, phone, type = "customer") => { const id = crypto.randomUUID(), at = new Date().toISOString();
+      sql(DATA, "INSERT INTO users (id, email, email_key, full_name, phone, password_hash, status, account_type, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        [id, email, crypto.createHash("sha256").update(email.toLowerCase()).digest("hex"), name, phone, "x", "active", type, at, at]); return id; };
+    const z = mk(`Zanele Khumalo${tag}`, `zk.${tag}@example.test`, `+2782${tag.slice(-7).replace(/\D/g, "7").padEnd(7, "7")}`);
+    const o = mk(`Zola Org${tag}`, `zola.${tag}@example.test`, null, "organiser");
+    const find = async (q, type = "") => (await admin.call("GET", `/api/admin/users?q=${encodeURIComponent(q)}&type=${type}`)).users.map((u) => u.id);
+    const phone = sql(DATA, "SELECT phone FROM users WHERE id = ?", [z])[0].phone;
+    for (const [q, why] of [[`Zanele Khu`, "start of the name"], [`khumalo${tag}`, "surname"], [`KHUMALO${tag.toUpperCase()}`, "surname in capitals"], [`zk.${tag}`, "start of the email"],
+      [`zk.${tag}@example.test`, "whole email"], ["0" + phone.slice(3, 6) + " " + phone.slice(6), "mobile written 082..."], [phone, "mobile written +27..."], [`umalo${tag}`, "part of a word"]])
+      assert((await find(q)).includes(z), `${why} (${q}) did not find the account`);
+    assert(!(await find(`khumalo${tag}`, "organiser")).includes(z), "the organiser filter shows a customer");
+    assert((await find(`org${tag}`, "organiser")).includes(o), "organiser surname not found");
+    assert((await find(`nobody-${tag}`)).length === 0, "a search for nobody found someone");
+    sql(DATA, "DELETE FROM users WHERE id IN (?, ?)", [z, o]);
   });
 
   console.log(`\n${passes} passed, ${failures} failed`);

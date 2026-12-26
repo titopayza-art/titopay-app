@@ -61,6 +61,14 @@ route('GET', '/api/staff/events/:eventId/box-office', function ($a) {
     return ['event' => ['id' => $ev['id'], 'title' => $ev['title'], 'slug' => $ev['slug'], 'status' => $ev['status'], 'starts_at' => $ev['starts_at'], 'ends_at' => $ev['ends_at'], 'sales_start_at' => $ev['sales_start_at'], 'sales_end_at' => $ev['sales_end_at']],
         'ticketTypes' => $ticketTypes, 'shift' => $shift, 'pending' => $pending, 'shifts' => $history, 'allowedMethods' => door_allowed_methods($ev)];
 });
+// The price for a box office sale, with the box office's own selling window.
+route('POST', '/api/staff/events/:eventId/box-office/quote', function ($a) {
+    $u = require_auth(); $ev = event_staff_access($u, $a['eventId'], 'can_sell_tickets');
+    limit('quote', 120, 60);
+    $b = check(body(), ['items' => items_rule(), 'promoCode' => R::str(['optional' => true, 'max' => 40])]);
+    foreach ($b['items'] as $item) if (!val('SELECT 1 FROM ticket_types WHERE id = ? AND event_id = ?', [$item['ticketTypeId'], $ev['id']])) throw not_found('Ticket type not found for this event.');
+    return ['quote' => public_quote(order_quote(row('SELECT * FROM events WHERE id = ?', [$ev['id']]), $b['items'], $b['promoCode'] ?? null, [], true))];
+});
 route('POST', '/api/staff/events/:eventId/door-shifts', function ($a) {
     $u = require_auth(); $ev = event_staff_access($u, $a['eventId'], 'can_sell_tickets');
     $b = check(body(), ['openingFloatCents' => R::int(['min' => 0, 'max' => 100000000])]);
