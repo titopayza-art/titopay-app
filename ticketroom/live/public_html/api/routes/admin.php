@@ -181,11 +181,11 @@ route('GET', '/api/admin/overview', function () {
     adm_any();
     return adm_overview_page((int) (qs('days') ?: 30));
 });
-// On a big site, where working the Overview out takes 2 seconds or more, the
+// On a big site, where working the Overview out takes 1 second or more, the
 // page shows a copy that the background job keeps fresh (cron: every 5
 // minutes for 7 and 30 days, every 30 minutes for 90 and 365), with the time
 // it was made (asAt). A small site always gets live figures, as before.
-const ADM_OVERVIEW_SLOW_MS = 2000;
+const ADM_OVERVIEW_SLOW_MS = 1000;
 const ADM_OVERVIEW_EVERY = [30 => 300, 7 => 300, 90 => 1800, 365 => 1800];
 function adm_overview_page(int $days): array
 {

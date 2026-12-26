@@ -115,13 +115,51 @@ public event list is kept for 30 seconds when it takes 50 ms or more; My
 tickets reads transfers, resale and refunds once per person; on MySQL a web
 request's statement stops after 25 seconds.
 
-Still slow at 2 000 000 bookings: a partial customer search (part of a name
-or email) reads every account, about 1 s at 1 million accounts and more with
-more; attendees of one very large event about 0.5 s.
+Still slow at 2 000 000 bookings: attendees of one very large event, about
+0.5 s. (The partial customer search is fixed, below.)
 
-**Not measured:** 10 million customer accounts (the test was stopped before
-it was timed), MySQL after these changes, PostgreSQL (not supported), and
-more than one web server. Nothing here shows global scale.
+## 10 million customer accounts, measured on 26 December 2026
+
+SQLite, 10 000 000 customer accounts with 100 000 bookings, 500 003 tickets,
+1 000 organisers and 2 000 events (a 7.4 GB database, loaded in 531 s).
+Same kind of 4-core test machine, nginx with 24 PHP-FPM workers, limiter
+off, one person at a time, 100 requests per page (60 for sign in, 30 for
+sign up):
+
+| Page | P50 | P95 | P99 |
+| --- | ---: | ---: | ---: |
+| Customer sign in (60 different accounts) | 72.4 ms | 77.7 ms | 83.2 ms |
+| Customer sign up (30 new accounts) | 82.8 ms | 92.6 ms | 92.8 ms |
+| Admin: customers list | 8.8 ms | 11.5 ms | 12.8 ms |
+| Admin: find a customer by email | 6.5 ms | 7.4 ms | 7.9 ms |
+| Admin: find a customer (start of a name) | 9.5 ms | 12.2 ms | 14.8 ms |
+| Admin: find a customer by surname | 7.5 ms | 9.5 ms | 11.6 ms |
+| Admin: a search that matches nobody | 7.2 ms | 8.4 ms | 8.7 ms |
+| Admin: dashboard | 31.9 ms | 36.3 ms | 43.7 ms |
+| Admin: orders list | 9.4 ms | 11.1 ms | 13.3 ms |
+| Public event list | 12.1 ms | 16.7 ms | 18.2 ms |
+| Customer: my tickets (about 200 bookings) | 71.5 ms | 78.6 ms | 92.1 ms |
+| Organiser: large event analytics | 38.3 ms | 41.6 ms | 46.0 ms |
+
+Gate at the same size: 200 scanners, 424 scans a second, every one of 1 000
+tickets in exactly once and every second scan refused.
+
+The admin Overview took about 1.5 s (P95 1 597 ms) at this size, below the
+old 2 s point where its kept copy starts. That point is now 1 s, and the
+Overview measured 7 to 9 ms for 30, 90 and 365 days (figures up to 5 or 30
+minutes old, with the time shown); 7 days is still worked out each time,
+about 0.47 s.
+
+Customer search now uses indexes on the start of the name, the surname, the
+email and the mobile number (082... and +27... both work), on SQLite and
+MySQL. Part of a word in the middle of a name is still found on sites up to
+200 000 accounts; above that the search says to try the start of a word or
+the whole email, and answers in under 15 ms.
+
+**Not measured:** MySQL timings after the December speed fixes (all 579
+tests pass on MySQL, but the pages were not timed there at scale), 10
+million accounts together with millions of bookings, PostgreSQL (not
+supported), and more than one web server. Nothing here shows global scale.
 
 ## Copying the database between SQLite and MySQL (api/migrate-db.php)
 
