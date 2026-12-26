@@ -303,6 +303,8 @@ CREATE TABLE events (
   ask_asa        INTEGER NOT NULL DEFAULT 0,
   -- Upgrade 85: an event video (a YouTube or Vimeo link, stored in one form).
   video_url      TEXT,
+  -- Upgrade 88: notes for the event team (routes/workplace.php).
+  team_notes     TEXT,
   CHECK (ends_at > starts_at)
 );
 CREATE INDEX events_test_idx ON events (is_test, ends_at);

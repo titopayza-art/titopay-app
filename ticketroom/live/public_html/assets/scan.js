@@ -29,6 +29,16 @@ async function pickEvent() {
   document.body.classList.remove("scan-live");
   const { events } = await get("/api/staff/events");
   if (!events.length) return render(main, html`<div class="card">${empty("You aren't assigned to any live events. Ask the organiser to add you as staff.")}</div>`);
+  // Opened from My workplace on the person's account: that event, and the box office if asked.
+  const open = new URLSearchParams(location.search);
+  const want = open.get("event") && events.find((e) => e.id === open.get("event"));
+  if (want) {
+    history.replaceState(null, "", "/scan");
+    localStorage.setItem("tr_scan_event", want.id);
+    start(want);
+    if (open.get("tool") === "box-office" && want.can_scan && want.can_sell_tickets) $("[data-boxoffice]")?.click();
+    return;
+  }
   const chosen = TEST_EVENT && events.find((e) => e.id === TEST_EVENT);
   if (chosen) { localStorage.setItem("tr_scan_event", chosen.id); return start(chosen); }
   if (DEVICE) { const mine = events.find((e) => e.id === DEVICE.eventId); if (mine) return start(mine); }

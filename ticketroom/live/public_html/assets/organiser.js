@@ -1187,6 +1187,7 @@ async function staffTab(el, d) {
     <section class="card mt" aria-labelledby="team-h" data-team></section>`);
   // The same Event team card as the admin portal: people TicketRoom added are marked.
   await teamSection($("[data-team]", el), { base: `${base()}/events/${d.event.id}`, canEdit: can("owner", "manager"), viewer: "organiser" });
+  teamNotesCard(el, d);
 
   const live = $("#live", el);
   const tick = async () => {
@@ -1207,6 +1208,21 @@ async function staffTab(el, d) {
     setTimeout(tick, document.hidden ? 15000 : 5000);
   };
   tick();
+}
+
+// Notes for the event team: shown to each person in their workplace.
+async function teamNotesCard(el, d) {
+  const edit = can("owner", "manager");
+  const { teamNotes } = await get(`${base()}/events/${d.event.id}/staff`);
+  const card = document.createElement("section");
+  card.className = "card mt";
+  card.setAttribute("data-team-notes", "");
+  el.append(card);
+  render(card, html`<div class="card-title"><h3>Notes for your team</h3></div>
+    <p class="small muted">Where to meet, what to wear, who to call, anything about this event. Only people on this event's team see it, in My workplace on their account.</p>
+    <form id="tn" class="stack"><textarea name="notes" rows="4" maxlength="2000" aria-label="Notes for your team" placeholder="Meet at gate B at 16:00. Wear black. Call Lerato on 082 000 0000 if the scanner stops." ${edit ? "" : "disabled"}>${teamNotes || ""}</textarea>
+      ${edit ? html`<div><button class="btn btn-primary btn-sm">Save notes</button></div>` : ""}</form>`);
+  if (edit) onSubmit($("#tn", card), async (v) => { await put(`${base()}/events/${d.event.id}/team-notes`, { notes: v.notes }); toast("Saved. Your team sees it in My workplace.", "good"); });
 }
 
 // What each person on the event team did: scans, wristbands, top-ups,
@@ -2137,16 +2153,16 @@ async function checksTab(el, d, reload) {
 async function queries() {
   const { queries: list, open } = await get(`${base()}/queries`);
   QUERIES = open; nav();
-  render(main, html`${head("Customer queries", "Questions from your ticket buyers that TicketRoom customer care has passed to you. Please reply within two working days.")}
+  render(main, html`${head("Customer queries", "Questions from your ticket buyers that TicketRoom customer care has passed to you, and questions from your event team. Please reply within two working days, or sooner on the day.")}
     ${list.length ? html`<div class="table-wrap"><table><thead><tr><th>Reference</th><th>Customer</th><th>Question</th><th>Event</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((q) => html`<tr><td class="mono">${q.reference}</td><td>${q.full_name || ""}<div class="tiny muted">${q.email}</div></td><td><strong>${q.subject}</strong></td><td class="small">${q.event_title || "–"}</td>
+      ${list.map((q) => html`<tr><td class="mono">${q.reference}</td><td>${q.full_name || ""}${q.source === "staff" ? html` <span class="badge plain" data-from-team>Your team</span>` : ""}<div class="tiny muted">${q.email}</div></td><td><strong>${q.subject}</strong></td><td class="small">${q.event_title || "–"}</td>
         <td>${q.handled_by === "organiser" ? badge(q.status) : html`<span class="badge plain">Back with TicketRoom</span>`}</td><td><a class="btn btn-ghost btn-sm" href="#/queries/${q.id}">Open</a></td></tr>`)}</tbody></table></div>`
       : empty("No customer queries. When TicketRoom passes you a question from a ticket buyer, it appears here and we email you.")}`);
 }
 async function query({ id }) {
   const { query: q, messages } = await get(`${base()}/queries/${id}`);
   const mine = q.handled_by === "organiser";
-  const who = { customer: "Customer", ticketroom: "TicketRoom", organiser: "You", system: "TicketRoom" };
+  const who = { customer: q.source === "staff" ? "Your team" : "Customer", ticketroom: "TicketRoom", organiser: "You", system: "TicketRoom" };
   render(main, html`${head(q.subject, html`${q.reference}${q.event_title ? ` · ${q.event_title}` : ""}`, "", html`<a href="#/queries">Customer queries</a>`)}
     <div class="grid-2"><section class="card stack"><h3>Conversation</h3>
       <div class="thread"><div class="msg-row customer"><div class="tiny muted">${q.full_name || q.email} · ${fmtDateTime(q.created_at)}</div><p class="prose mb-0">${q.body}</p></div>

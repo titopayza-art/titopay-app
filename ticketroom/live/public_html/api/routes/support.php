@@ -106,7 +106,7 @@ function sup_org_case(string $orgId, string $id): array
 }
 route('GET', '/api/organiser/:orgId/queries', function ($a) {
     organiser_access(require_auth(), $a['orgId'], ['owner', 'manager']);
-    $list = rows("SELECT s.id, s.reference, s.subject, s.full_name, s.email, s.status, s.handled_by, s.transferred_at, s.updated_at, e.title AS event_title
+    $list = rows("SELECT s.id, s.reference, s.subject, s.full_name, s.email, s.status, s.handled_by, s.source, s.transferred_at, s.updated_at, e.title AS event_title
                     FROM support_cases s LEFT JOIN events e ON e.id = s.event_id WHERE s.organiser_id = ?
                    ORDER BY (s.handled_by = 'organiser' AND s.status IN ('open','in_progress')) DESC, s.updated_at DESC LIMIT 200", [$a['orgId']]);
     $open = count(array_filter($list, fn($c) => $c['handled_by'] === 'organiser' && in_array($c['status'], ['open', 'in_progress'], true)));
@@ -115,7 +115,7 @@ route('GET', '/api/organiser/:orgId/queries', function ($a) {
 route('GET', '/api/organiser/:orgId/queries/:id', function ($a) {
     organiser_access(require_auth(), $a['orgId'], ['owner', 'manager']);
     $c = sup_org_case($a['orgId'], $a['id']);
-    $view = array_intersect_key($c, array_flip(['id', 'reference', 'subject', 'body', 'full_name', 'email', 'phone', 'status', 'handled_by', 'transferred_at', 'created_at', 'event_title', 'category']));
+    $view = array_intersect_key($c, array_flip(['id', 'reference', 'subject', 'body', 'full_name', 'email', 'phone', 'status', 'handled_by', 'transferred_at', 'created_at', 'event_title', 'category', 'source']));
     return ['query' => $view, 'messages' => array_values(array_filter(sup_messages($c['id']), fn($m) => $m['author_kind'] !== 'system' || str_starts_with($m['body'], 'Passed to')))];
 });
 route('POST', '/api/organiser/:orgId/queries/:id/reply', function ($a) {

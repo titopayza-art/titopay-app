@@ -11,7 +11,8 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 const nav = () => render($("#sidenav"), html`
   <div class="sect">Tickets</div><a href="#/tickets">My tickets</a><a href="#/orders">Orders</a><a href="#/transfers">Transfers</a><a href="#/waitlists">Waitlists</a><a href="#/resale">Resale</a><a href="#/saved">Saved events</a><a href="#/wrapped" data-wr-nav hidden>Your year</a>
   <div class="sect" data-feature="cashless">Cashless</div><a href="#/wallet" data-feature="cashless">Wallets</a><a href="#/tags" data-feature="cashless">Tags & wristbands</a>
-  <div class="sect">Account</div><a href="#/balance" data-feature="accountWallet">TicketRoom wallet</a><a href="#/refunds">Refunds & support</a><a href="#/payment-methods" data-feature="payments">Payment methods</a><a href="#/settings">Settings & privacy</a>`);
+  <div class="sect">Account</div><a href="#/balance" data-feature="accountWallet">TicketRoom wallet</a><a href="#/refunds">Refunds & support</a><a href="#/payment-methods" data-feature="payments">Payment methods</a><a href="#/settings">Settings & privacy</a>
+  <div class="sect" data-wp-nav hidden>Work</div><a href="#/workplace" data-wp-nav hidden>My workplace</a>`);
 
 // Tickets people have sent you and you haven't accepted yet: a count on Transfers.
 function transferCount(n) {
@@ -692,6 +693,96 @@ async function refunds() {
   }));
 }
 
+// ---------------- my workplace ----------------
+// For people on an organiser's event team: their events, what they may do and
+// when, the event's rules, the organiser's notes, and help with a customer.
+const WP_PAY = { online: "Online checkout on the buyer's phone", cash: "Cash", yoco: "Yoco", snapscan: "SnapScan", titopay: "TitoPay", external_card: "Other card machine", wallet: "TicketRoom wallet" };
+const wpWhen = (iso) => `${fmtDate(iso, { weekday: "short", day: "numeric", month: "short" })}, ${fmtTime(iso)}`;
+function wpState(s, label) {
+  if (!s) return "";
+  const b = s.state === "open" ? html`<span class="badge good">Open now</span>` : s.state === "later" ? html`<span class="badge plain">Opens ${wpWhen(s.at)}</span>` : html`<span class="badge plain">Closed</span>`;
+  return html`<li><span>${label}</span>${b}</li>`;
+}
+function wpRules(r) {
+  const rows = [
+    r.ageRestriction && ["Age", r.ageRestriction],
+    r.prohibitedItems && ["Not allowed in", r.prohibitedItems],
+    r.namesOnTickets && ["Names", "Each ticket has the holder's name. Ask for ID if it doesn't match."],
+    r.raceNumbers && ["Race numbers", "Each runner's number is on their ticket."],
+    ["Transfers", r.transfers ? "Allowed. A sent ticket gets a new code and the old one stops working." : "Not allowed for this event."],
+    ["Resale", r.resale ? "Fair resale on TicketRoom only. A resold ticket gets a new code." : "Switched off for this event."],
+    r.refundPolicy && ["Refunds", `${r.refundPolicy} Refunds are paid by TicketRoom, never in cash at the door.`],
+    r.accessibility && ["Access", r.accessibility],
+  ].filter(Boolean);
+  return html`<dl class="wp-rules">${rows.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
+}
+function wpEvent(e) {
+  const o = e.organiser;
+  return html`<section class="card wp-ev" data-wp-ev="${e.id}">
+    <div class="wp-top"><div><h2 class="mb-0">${e.title}</h2><p class="small muted mb-0">${wpWhen(e.startsAt)}${e.doorsOpenAt ? ` · doors ${fmtTime(e.doorsOpenAt)}` : ""} · ${[e.venue, e.city].filter(Boolean).join(", ")}</p>
+      <p class="small mb-0">For ${o.name}${e.isTest ? html` <span class="badge warn">Test event</span>` : ""}</p></div></div>
+    <ul class="wp-roles">${e.roles.scan ? wpState(e.scanner, "Scan tickets at the gate") : ""}${e.roles.sell ? wpState(e.boxOffice, "Sell tickets at the box office") : ""}${e.roles.tags ? html`<li><span>Wristband top-up desk</span><span class="badge plain">At the event</span></li>` : ""}</ul>
+    ${e.roles.sell && e.payments.length ? html`<p class="small mb-0"><strong>Payments you can take:</strong> ${e.payments.map((m) => WP_PAY[m] || m).join(", ")}</p>` : ""}
+    <div class="row wp-actions">
+      ${e.roles.scan ? html`<a class="btn btn-primary" href="/scan?event=${encodeURIComponent(e.id)}">${svgIcon("scan", 18)} Open scanner</a>` : ""}
+      ${e.roles.sell ? html`<a class="btn ${e.roles.scan ? "btn-ghost" : "btn-primary"}" href="/scan?event=${encodeURIComponent(e.id)}&tool=box-office">Open box office</a>` : ""}
+      <button class="btn btn-ghost" data-wp-help="${e.id}">Get help with a customer</button></div>
+    ${e.teamNotes ? html`<div class="callout wp-notes"><strong>Notes from ${o.name}</strong><p class="mb-0">${e.teamNotes}</p></div>` : ""}
+    <details class="wp-more"><summary>Event rules</summary>${wpRules(e.rules)}</details>
+    <p class="tiny muted mb-0">Organiser: ${o.name}${o.phone ? html` · <a href="tel:${o.phone.replace(/\s+/g, "")}">${o.phone}</a>` : ""}${o.email ? html` · <a href="mailto:${o.email}">${o.email}</a>` : ""}</p>
+  </section>`;
+}
+function wpHelp(e, topics, reload) {
+  const who = (t) => t.to === "ticketroom" ? "Goes to TicketRoom customer care, who can see orders, codes and payments." : `Goes to ${e.organiser.name}, who runs this event.`;
+  const dlg = dialog("Get help with a customer", html`<form id="wph" class="stack" novalidate>
+    <p class="small muted mb-0">${e.title}</p>
+    <fieldset class="fb-kinds"><legend class="label">What's it about?</legend>
+      ${topics.map((t, i) => html`<label class="fb-kind"><input type="radio" name="topic" value="${t.key}" ${raw(i === 0 ? "checked" : "")}><span>${t.label}</span></label>`)}</fieldset>
+    <p class="small mb-0" data-wp-to>${who(topics[0])}</p>
+    <p class="callout warn small mb-0" data-wp-sos hidden>If anyone is in danger, call 112 from a mobile or get the venue's security first. Then log it here.</p>
+    <div class="grid-2"><div class="field"><label for="wpc">Customer's name <span class="muted">(optional)</span></label><input id="wpc" name="customer" maxlength="120" autocomplete="off"></div>
+      <div class="field"><label for="wpo">Order reference <span class="muted">(optional)</span></label><input id="wpo" name="orderRef" class="mono" maxlength="40" placeholder="TR-…" autocapitalize="characters" autocomplete="off"></div></div>
+    <div class="field"><label for="wpm">What happened?</label><textarea id="wpm" name="message" rows="4" minlength="10" maxlength="3000" required></textarea></div>
+    <button class="btn btn-primary">Send</button></form>`);
+  const f = $("#wph", dlg);
+  f.addEventListener("change", () => {
+    const t = topics.find((x) => x.key === f.topic.value) || topics[0];
+    $("[data-wp-to]", dlg).textContent = who(t);
+    $("[data-wp-sos]", dlg).hidden = t.key !== "conduct";
+  });
+  onSubmit(f, async (v) => {
+    const r = await post("/api/me/workplace/queries", { eventId: e.id, topic: v.topic, customer: v.customer || undefined, orderRef: v.orderRef || undefined, message: v.message });
+    dlg.close();
+    toast(`Sent to ${r.to}. Your reference is ${r.reference}.`, "good");
+    reload();
+  });
+}
+async function wpThread(ref, reload) {
+  const { query: q, messages } = await get(`/api/me/workplace/queries/${encodeURIComponent(ref)}`);
+  const dlg = dialog(q.subject, html`<div class="stack"><p class="small muted mb-0">${q.reference}${q.event_title ? ` · ${q.event_title}` : ""} · with ${q.with} · ${badge(q.status)}</p>
+    <ul class="fb-thread"><li class="fb-m mine"><span class="tiny muted">You · ${fmtDateTime(q.created_at)}</span><p>${q.body}</p></li>
+      ${messages.map((m) => html`<li class="fb-m ${m.from === "me" ? "mine" : ""}"><span class="tiny muted">${m.from === "me" ? "You" : m.from === "organiser" ? `${q.with}${m.name ? ` · ${m.name}` : ""}` : `TicketRoom${m.name ? ` · ${m.name}` : ""}`} · ${fmtDateTime(m.created_at)}</span><p>${m.body}</p></li>`)}</ul>
+    ${messages.some((m) => m.from !== "me") ? "" : html`<p class="small muted mb-0">No answer yet. You'll get an email when they reply.</p>`}
+    <form id="wpr" class="stack"><label for="wpr-m" class="label">Add to this query</label><textarea id="wpr-m" name="message" rows="3" maxlength="3000" required></textarea><div><button class="btn btn-ghost btn-sm">Send</button></div></form></div>`);
+  onSubmit($("#wpr", dlg), async (v) => { await post(`/api/me/workplace/queries/${encodeURIComponent(ref)}/messages`, { message: v.message }); dlg.close(); toast("Added. They've been told.", "good"); reload(); });
+}
+async function workplace() {
+  const d = await get("/api/me/workplace");
+  const reload = () => workplace();
+  render(main, html`${head("My workplace", "The events you work at for organisers on TicketRoom: what you can do, when, and the rules.")}
+    ${d.events.length ? html`<div class="stack">${d.events.map(wpEvent)}</div>` : html`<section class="card">${empty("You're not on an event team right now. When an organiser adds you to their event team, it shows here.")}</section>`}
+    ${d.events.length ? html`<section class="card mt wp-door"><h2>At the door</h2><ul class="small mb-0">
+      <li>Scan every ticket. Each one lets one person in once. If it says ALREADY SCANNED, it shows when it was first used: don't let them in on it, and get help if they say it's theirs.</li>
+      <li>A screenshot works like the ticket itself, but only the first scan counts.</li>
+      <li>Take cash or card only with a cash-up shift open, and close it when you finish.</li>
+      <li>Never give refunds at the door. TicketRoom pays refunds to the buyer.</li>
+      <li>Don't share your sign-in. Everything you scan or sell is recorded under your name.</li></ul></section>` : ""}
+    <section class="card mt"><h2>Your queries</h2>${d.queries.length ? html`<ul class="wp-qs">${d.queries.map((q) => html`<li><button class="wp-q" data-wp-q="${q.reference}"><span><strong>${q.subject}</strong><span class="tiny muted"> ${q.reference} · ${fmtDate(q.created_at)}${q.replies ? ` · ${plural(q.replies, "reply", "replies")}` : ""}</span></span>${badge(q.status)}</button></li>`)}</ul>`
+      : html`<p class="muted mb-0">None yet. Use "Get help with a customer" on an event above.</p>`}</section>`);
+  $$("[data-wp-help]").forEach((b) => b.addEventListener("click", () => wpHelp(d.events.find((e) => e.id === b.dataset.wpHelp), d.topics, reload)));
+  $$("[data-wp-q]").forEach((b) => b.addEventListener("click", () => wpThread(b.dataset.wpQ, reload).catch((err) => toast(err.message, "bad"))));
+}
+
 // ---------------- settings & privacy ----------------
 async function settings() {
   const u = await me(true);
@@ -833,13 +924,14 @@ function welcome() {
   // One account, one portal: organisers and staff have their own.
   if (accountType(u) !== "customer") return wrongAccountPage(u, "customer");
   nav();
+  if (u.staff_events?.length) $$("[data-wp-nav]").forEach((x) => x.removeAttribute("hidden"));
   get("/api/me/transfers").then((r) => transferCount(r.incoming.length), () => {});
   pullToRefresh(() => ["", "#/", "#/tickets"].includes(location.hash), () => tickets());
   installPrompt();
   wrappedInfo();
   router([
     ["/", tickets], ["/tickets", tickets], ["/saved", saved], ["/wrapped", wrapped], ["/orders", orders], ["/transfers", transfers], ["/waitlists", waitlists], ["/resale", resale], ["/claim/:token", claim], ["/pos-pay/:token", posQrPay], ["/balance", gate("accountWallet", balancePage)], ["/door-pay/:token", gate("accountWallet", doorPay)], ["/tags", gate("cashless", tags)],
-    ["/wallet", gate("cashless", wallets)], ["/wallet/:eventId", gate("cashless", wallet)], ["/refunds", refunds], ["/payment-methods", gate("payments", paymentMethods)], ["/settings", settings],
+    ["/wallet", gate("cashless", wallets)], ["/wallet/:eventId", gate("cashless", wallet)], ["/refunds", refunds], ["/payment-methods", gate("payments", paymentMethods)], ["/settings", settings], ["/workplace", workplace],
   ], () => { location.hash = "#/tickets"; });
 })();
 void poster;

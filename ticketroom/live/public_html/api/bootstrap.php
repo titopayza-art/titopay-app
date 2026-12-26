@@ -57,7 +57,7 @@ require TR_APP . '/lib/calendar.php';
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'feedback', 'finance', 'google', 'maps', 'move', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'wrapped'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'feedback', 'finance', 'google', 'maps', 'move', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'workplace', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -253,7 +253,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 87;
+const SCHEMA_VERSION = 88;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -696,6 +696,14 @@ const UPGRADES = [
     // bookings and accounts. On MySQL paid_at becomes VARCHAR(40) so it can be
     // indexed (it holds a 24-character time; nothing is cut).
     // MOVE by TicketRoom: run club alerts (routes/move.php).
+    // Notes the organiser writes for the event team, shown in each person's
+    // My workplace (routes/workplace.php).
+    88 => [
+        'ALTER TABLE events ADD COLUMN team_notes TEXT',
+        'mysql' => [
+            'ALTER TABLE events ADD COLUMN team_notes MEDIUMTEXT NULL',
+        ],
+    ],
     // Questions and replies on a feedback report through a private reply link (routes/feedback.php).
     87 => [
         'ALTER TABLE feedback ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0',

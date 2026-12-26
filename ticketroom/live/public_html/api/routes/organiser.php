@@ -1489,7 +1489,7 @@ route('GET', '/api/organiser/:orgId/events/:eventId/attendees', function ($a) {
 // ============================================================== event staff
 route('GET', '/api/organiser/:orgId/events/:eventId/staff', function ($a) {
     ['event' => $event] = event_access(require_auth(), $a['orgId'], $a['eventId'], ORG_ALL);
-    return ['staff' => team_list($event)];
+    return ['staff' => team_list($event), 'teamNotes' => $event['team_notes'] ?? null];
 });
 
 // Add a scanner / desk staff member, or change what they may do. The rules,
