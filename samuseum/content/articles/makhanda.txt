@@ -3,7 +3,7 @@ form: Profile
 years: About 1780 to 1819
 date: 2026-12-27
 art: war-horns
-summary: He led thousands of Xhosa fighters against a British military town in daylight, then gave himself up to stop the killing.
+summary: He led thousands of Xhosa fighters against a British garrison in 1819, then surrendered in the hope of ending the war.
 disputed: Counts of the attackers in 1819 run from about 6 000 to 10 000, and Xhosa deaths from several hundred to more than 1 000. The British called him Lynx. He is also known as Nxele, the left-handed.
 source: SAHO: Makhanda Nxele | https://sahistory.org.za/people/makhanda-nxele
 source: Wikipedia: Makhanda (prophet) | https://en.wikipedia.org/wiki/Makhanda_(prophet)

@@ -3,7 +3,7 @@ form: Profile
 years: 1869 to 1948
 date: 2026-12-27
 art: night-train
-summary: He arrived as a shy lawyer and left with a method that changed the world. He also left hard questions about race.
+summary: He arrived as a young lawyer and developed his method of peaceful resistance here. What he wrote about Africans is also part of the record.
 disputed: Gandhi’s early writings here used insulting words for Africans and asked that Indians be treated better than them. Some scholars say that his views changed as he grew older. Others say that this part of his record is too often left out.
 source: SAHO: Mohandas Karamchand Gandhi | https://www.sahistory.org.za/people/mohandas-mahatma-karamchand-gandhi
 source: SAHO: The 1913 campaign | https://sahistory.org.za/article/1913-satyagraha-campaign-resumes

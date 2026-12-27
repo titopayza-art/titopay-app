@@ -1,9 +1,9 @@
-title: Desmond Tutu, who scolded every government
+title: Desmond Tutu, critic of two governments
 form: Profile
 years: 1931 to 2021
 date: 2026-12-27
 art: cathedral
-summary: He fought apartheid without a weapon, listened to its victims for the Truth Commission, and then held the new leaders to the same standard.
+summary: He campaigned against apartheid, chaired the Truth Commission and later criticised the ANC in government.
 disputed: Some victims’ families say that the Truth Commission gave them stories but no justice, and that its call for reparations and prosecutions was ignored. Tutu agreed with much of that. He rejected the claim that he had been too kind to the killers.
 source: SAHO: Archbishop Emeritus Desmond Mpilo Tutu | https://sahistory.org.za/people/archbishop-emeritus-desmond-mpilo-tutu
 source: South African Government: Life and times of Desmond Tutu | https://www.gov.za/DesmondTutu-biography

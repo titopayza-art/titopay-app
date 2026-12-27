@@ -3,7 +3,7 @@ years: 1899 to 1902
 order: 1899
 art: camps
 status: published
-summary: British concentration camps killed tens of thousands of Boer women and children, and thousands of black South Africans whom the country then forgot.
+summary: About 28 000 Boers, most of them children, and at least 14 000 black South Africans died in British camps. The second group was left out of public memory for decades.
 figure: At least 14 154 | black deaths recorded in the camps, more than one in ten of the people held
 disputed: The recorded black death toll of 14 154 is a minimum. The researcher Garth Benneyworth, who examined graveyards, estimates at least 20 000. Boer deaths are usually given as 27 927, a figure compiled after the war.
 source: SAHO: Black concentration camps during the Anglo-Boer War 2 | https://www.sahistory.org.za/topic/black-concentration-camps-during-anglo-boer-war-2-1900-1902
@@ -27,4 +27,4 @@ Officials kept poor records. Deaths in these camps were highest around the end o
 
 A national monument to the Boer women and children was unveiled in Bloemfontein in 1913. Their suffering became central to Afrikaner nationalism. Almost nothing was said in public about the black camps, and many of their graveyards were ploughed over or lost.
 
-The peace treaty of 1902 put off the question of voting rights for black people until after the former republics had self-government. In practice that meant not at all. Black South Africans had suffered on both sides of the war and gained nothing from the peace.
+The peace treaty of 1902 put off the question of voting rights for black people until after the former republics had self-government. Those governments did not grant them.

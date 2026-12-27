@@ -1,9 +1,9 @@
-title: Steve Biko: the mind first
+title: Steve Biko and Black Consciousness
 form: Profile
 years: 1946 to 1977
 date: 2026-12-27
 art: pen
-summary: The medical student who told black South Africans to stop asking for approval, and died in police custody at 30.
+summary: He argued that black South Africans had to free their own minds and lead their own struggle. He died in police custody at 30.
 disputed: Police said that Biko hit his head in a scuffle. The first inquest blamed no one. In 1999 the Truth Commission refused amnesty to former officers, partly because it found that they had not told the full truth. A new inquest opened in August 2026. Look up its latest news before you quote an outcome.
 source: SAHO: Stephen Bantu Biko | https://sahistory.org.za/people/stephen-bantu-biko
 source: Truth and Reconciliation Commission: amnesty decision, 1999 | https://www.justice.gov.za/trc/decisions/1999/99_snyman.html
@@ -12,7 +12,7 @@ source: EWN: Reopened inquest set to get underway, 2026 | https://www.ewn.co.za/
 
 Steve Biko was born in the Eastern Cape in December 1946 and grew up in Ginsberg, the township outside King William’s Town. He went to Durban to study medicine. There he found that even the student groups that opposed apartheid were led by white students, who decided what black people needed.
 
-In 1968 and 1969 he and others broke away and formed the South African Students’ Organisation. Biko was its first president. He counted African, coloured and Indian people as black, because all were oppressed by the same law.
+In 1968 and 1969 he and others broke away and formed the South African Students’ Organisation. Biko was its first president. He counted African, coloured and Indian people as black, because apartheid laws discriminated against all of them.
 
 ## Black Consciousness
 

@@ -46,6 +46,12 @@ In a text, [words](/exhibit/sharpeville) makes a link to another page of the mus
 The 50 profiles and the day entries were written with AI from public sources. Read them against their
 sources before you rely on them, and put a name under "Checked by" when someone has.
 
+NO PROPAGANDA
+The rule is on the About page and applies to every writer: judge every side by the same standard, say who
+found what, include the facts that do not suit you, and do not call people heroes or villains. The Copilot
+check marks a piece "Needs care" if it reads as propaganda. Copilot has blind spots too, so ask two people
+who disagree about politics to read anything sensitive.
+
 THE COPILOT SAFETY CHECK
 Nothing can be published without one. If the text changes afterwards, it must be checked again.
 "Unsafe" always blocks publishing. "Needs care" needs your confirmation. Copilot never publishes anything.

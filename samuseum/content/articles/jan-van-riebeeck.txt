@@ -1,9 +1,9 @@
-title: Jan van Riebeeck, who came to build a shop and started a colony
+title: Jan van Riebeeck, first Dutch commander at the Cape
 form: Profile
 years: 1619 to 1677
 date: 2026-12-27
 art: tall-ship
-summary: He was sent to grow vegetables for passing ships. Ten years later the Khoekhoe had lost land they never got back.
+summary: He was sent to set up a supply station for ships. When he left ten years later it was a settlement on land where the Khoekhoe had grazed their cattle.
 disputed: Apartheid governments treated 1652 as the start of South African history. It was not. People had lived here for many thousands of years. The portrait long used for him on banknotes is thought to show another man.
 source: SAHO: Jan van Riebeeck | https://sahistory.org.za/people/jan-van-riebeeck
 source: SAHO: The arrival of Jan van Riebeeck | https://www.sahistory.org.za/article/arrival-jan-van-riebeeck-cape-6-april-1652

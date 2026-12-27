@@ -1,9 +1,9 @@
-title: Moshoeshoe, who built a nation from refugees
+title: Moshoeshoe, founder of the Basotho nation
 form: Profile
 years: About 1786 to 1870
 date: 2026-12-27
 art: basotho-mountain
-summary: He gave shelter to people broken by war, held off the Boers for years and asked a queen for protection.
+summary: He gathered people scattered by war, fought the Boers for his land and asked Britain for protection.
 disputed: Moshoeshoe’s birth year is an estimate. Lesotho says that the wars of the 1850s and 1860s stole its best farmland, now in the Free State. A member of its parliament asked for the land back as recently as 2023.
 source: SAHO: King Moshoeshoe I | https://sahistory.org.za/people/king-moshoeshoe-i
 source: SAHO: The Basotho | https://sahistory.org.za/article/basotho

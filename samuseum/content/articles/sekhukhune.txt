@@ -1,9 +1,9 @@
-title: King Sekhukhune, who beat back three armies
+title: King Sekhukhune, who fought the Boers and the British
 form: Profile
 years: 1814 to 1882
 date: 2026-12-27
 art: stone-fort
-summary: From a mountain stronghold the Pedi king defeated the Boers and then held off the British.
+summary: From a mountain stronghold the Pedi king held off several armies before he was defeated in 1879.
 disputed: Sekhukhune took the throne in 1861 from his half-brother Mampuru, whom many regarded as the rightful heir. That quarrel is still alive. In 2014 the Constitutional Court ruled in a dispute over the kingship.
 source: SAHO: King Sekhukhune | https://sahistory.org.za/people/king-sekhukhune
 source: Wikipedia: Sekhukhune | https://en.wikipedia.org/wiki/Sekhukhune

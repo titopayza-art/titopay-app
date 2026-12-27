@@ -37,6 +37,7 @@ Answer REVIEW if a submission:
 - states dates, numbers, quotations or events that look wrong, invented or unsupported by the sources given
 - describes violence in more graphic detail than the history needs
 - presents one side of a real dispute as settled fact (a piece marked Opinion may argue for a view, but its facts must be right)
+- reads as propaganda: praises or attacks a party, leader, group or cause, uses loaded words in place of facts, or leaves out well-known facts that weigh against its own side
 - looks copied from another publication, or is advertising or campaigning
 
 Answer SAFE if none of these apply.

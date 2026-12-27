@@ -1,9 +1,9 @@
-title: You have struck a rock
+title: The Women’s March of 1956
 years: 1956
 order: 1956
 art: march
 status: published
-summary: About 20 000 women walked to the seat of government to refuse the pass, and stood in silence for half an hour.
+summary: About 20 000 women walked to the seat of government to protest against passes, and stood in silence for half an hour.
 figure: About 20 000 | women at the Union Buildings on 9 August 1956
 disputed: The figure of 20 000 comes from the organisers and is widely accepted, though newspapers at the time gave lower numbers. No official count exists.
 source: SAHO: 20 000 women march to the Union Buildings | https://sahistory.org.za/node/59678

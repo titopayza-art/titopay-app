@@ -3,7 +3,7 @@ form: Profile
 years: About 1789 to 1835
 date: 2026-12-27
 art: valley
-summary: He rode into a British camp to talk peace, under a promise that he would be safe.
+summary: He went to a British camp to negotiate after being assured of his safety, and was shot a few weeks later.
 disputed: British officers said that Hintsa was shot while trying to escape. Witnesses told an official inquiry that he had asked for mercy. The inquiry cleared the soldiers but could not settle what happened to his body.
 source: Wikipedia: Hintsa kaKhawuta | https://en.wikipedia.org/wiki/Hintsa_kaKhawuta
 source: History Today: The Murder of Hintsa | https://www.historytoday.com/archive/feature/murder-hintsa
@@ -22,4 +22,4 @@ On 12 May he rode out under guard with Colonel Harry Smith, supposedly to help t
 
 An outcry followed in Britain. The government in London ordered the colony to give back land that it had just annexed, though only for some years. Hintsa’s son [Sarhili](/article/nongqawuse) became king.
 
-For the Xhosa the killing remained proof of what a colonial promise was worth. In 1996 a healer named Nicholas Gcaleka brought back a skull from Scotland that he believed was Hintsa’s. Scientists said it was not, but the loss it stood for was real.
+Among the Xhosa the killing is still remembered as a broken promise. In 1996 a healer named Nicholas Gcaleka brought back a skull from Scotland that he believed was Hintsa’s. Scientists said that it was not.

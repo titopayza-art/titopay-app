@@ -1,9 +1,9 @@
-title: Griffiths and Victoria Mxenge, murdered for their work
+title: Griffiths and Victoria Mxenge, two murdered lawyers
 form: Profile
 years: 1935 to 1985
 date: 2026-12-27
 art: desk-lamp
-summary: Both were lawyers for people whom the state wanted silenced. Both were killed near their home in Umlazi, four years apart.
+summary: Both defended opponents of apartheid. They were killed near their home in Umlazi, four years apart.
 disputed: Griffiths Mxenge’s killers confessed and received amnesty. Nobody has been convicted of Victoria Mxenge’s murder. A man who claimed to have been part of it told the Truth Commission that he was working for the police.
 source: SAHO: Victoria Nonyamezelo Mxenge | https://www.sahistory.org.za/people/victoria-nonyamezelo-mxenge
 source: SAHO: Griffiths Mxenge is murdered | https://www.sahistory.org.za/dated-event/griffiths-mxenge-murdered

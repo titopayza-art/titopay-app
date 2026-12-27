@@ -1,9 +1,9 @@
-title: Paul Kruger, and freedom for some
+title: Paul Kruger, president of the South African Republic
 form: Profile
 years: 1825 to 1904
 date: 2026-12-27
 art: top-hat
-summary: He stood up to the British Empire in the name of liberty. His republic denied liberty to most of the people in it.
+summary: He led a Boer republic against Britain. Its constitution ruled out equality between black and white people.
 disputed: Sources give several birthplaces in the northern Cape Colony. Stories of a hidden hoard, the “Kruger millions”, have never been proved.
 source: SAHO: Stephanus Johannes Paulus Kruger | https://www.sahistory.org.za/people/stephanus-johannes-paulus-kruger
 source: Encyclopedia.com: Paul Kruger | https://www.encyclopedia.com/people/history/southern-african-history-biographies/paul-kruger

@@ -1,9 +1,9 @@
-title: Emily Hobhouse, who told Britain what it was doing
+title: Emily Hobhouse, who reported on the camps
 form: Profile
 years: 1860 to 1926
 date: 2026-12-27
 art: camps
-summary: She travelled to a war zone to help its victims and was called a traitor at home for what she reported.
+summary: She travelled to a war zone to bring relief to Boer families. Her report led to an inquiry, and some newspapers at home called her a traitor.
 disputed: She did not visit the separate camps for black people. She said that she had no time, and asked others to do so. When her speech for the 1913 monument was reprinted in later years, a passage that remembered black victims was often left out.
 source: Bodleian Libraries, Oxford: Emily Hobhouse | https://treasures.bodleian.ox.ac.uk/treasures/emily-hobhouse/
 source: British Library: How Hobhouse exposed the crisis | https://www.bl.uk/stories/blogs/posts/methods-of-barbarism-how-emily-hobhouse-exposed-the-humanitarian-crisis-of-the-boer-war
@@ -25,4 +25,4 @@ She tried to return in October 1901. Soldiers kept her on her ship in Table Bay 
 
 She came back after the war and set up schools where Boer girls learned spinning and weaving. In 1913 she was asked to unveil the Women’s Monument in Bloemfontein. She was too ill to finish the journey, and her speech was read for her. It asked South Africans not to deny others the freedom that they had wanted for themselves.
 
-Afrikaners collected money to buy her a house in Cornwall. When she died in 1926 her ashes were buried at the monument. Few people in Britain noticed.
+Afrikaners collected money to buy her a house in Cornwall. When she died in 1926 her ashes were buried at the monument.

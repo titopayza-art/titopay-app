@@ -3,7 +3,7 @@ form: Profile
 years: 1916 to 2006
 date: 2026-12-27
 art: roadblock
-summary: He told white South Africans to adapt or die. He changed some laws and sent soldiers into the townships.
+summary: He told white South Africans to adapt or die. He repealed some apartheid laws and governed under a state of emergency.
 disputed: The Truth Commission found that he had made gross violations possible and was accountable for them. He denied it. Historians still argue about why he turned back from bigger reforms in his 1985 speech in Durban.
 source: SAHO: Pieter Willem Botha | https://sahistory.org.za/people/pieter-willem-botha
 source: Truth and Reconciliation Commission: the case of P.W. Botha | https://sabctrc.saha.org.za/reports/volume1/chapter7/subsection13.htm

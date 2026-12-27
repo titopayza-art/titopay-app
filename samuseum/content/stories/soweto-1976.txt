@@ -1,4 +1,4 @@
-title: The children of June
+title: The Soweto uprising
 years: 1976
 order: 1976
 art: soweto
@@ -9,6 +9,7 @@ disputed: The government first gave 23 dead for 16 June. Totals for the whole up
 source: SAHO: June 16 casualties | https://sahistory.org.za/taxonomy/people-level-3/june-16-casualties
 source: Origins, Ohio State University: Soweto Students Rise Up Against Apartheid | https://origins.osu.edu/read/soweto-students-rise-against-apartheid
 source: The Heritage Portal: accounts of the death toll | https://www.theheritageportal.co.za/node/3963
+source: Truth and Reconciliation Commission: Melville Edelstein | https://sabctrc.saha.org.za/victims/edelstein_melville_leonard.htm
 
 Under Bantu Education, black children were taught in overcrowded classes with a fraction of the money spent on white pupils. Hendrik Verwoerd, who designed the system, said in 1954 that there was no place for black people in white society above the level of certain forms of labour.
 
@@ -24,7 +25,7 @@ The photographer Sam Nzima took a picture of Hector being carried by an older pu
 
 ## It spreads
 
-By nightfall Soweto was burning. The protests reached Alexandra, Cape Town and towns across the country, and went on into 1977. Most of the dead were young and most had been shot by police.
+Protesters killed two white officials that day. One was Melville Edelstein, a sociologist who had published a study of what young people in Soweto thought. Government offices, beer halls and vehicles were burned. The protests reached Alexandra, Cape Town and towns across the country, and went on into 1977. Most of the dead were young and most had been shot by police.
 
 Thousands of young people left South Africa to join the liberation movements in exile. The order on Afrikaans was withdrawn within weeks.
 

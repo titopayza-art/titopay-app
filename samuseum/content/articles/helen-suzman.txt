@@ -3,7 +3,7 @@ form: Profile
 years: 1917 to 2009
 date: 2026-12-27
 art: one-seat
-summary: From 1961 to 1974 she was the only member of Parliament who consistently opposed apartheid.
+summary: From 1961 to 1974 she was her party’s only member of Parliament, and opposed apartheid there.
 disputed: Activists criticised her for working inside a whites-only parliament and for opposing sanctions. For years her party wanted a vote limited by education or property. Many former prisoners still spoke of her with gratitude.
 source: SAHO: Helen Suzman | https://sahistory.org.za/people/helen-suzman
 source: Irish Times: Courageous anti-apartheid campaigner | https://www.irishtimes.com/news/courageous-anti-apartheid-campaigner-in-sa-1.1232015
@@ -19,7 +19,7 @@ For the next 13 years she sat alone. She voted against detention without trial w
 
 ## Prisons
 
-She used her position to go where others could not. In 1967 she visited Robben Island and spoke to [Nelson Mandela](/article/nelson-mandela), who told her about a brutal warder. Conditions improved afterwards. She also visited banned people, squatter camps and places from which people were being removed.
+She used her position to go where others could not. In 1967 she visited Robben Island and spoke to [Nelson Mandela](/article/nelson-mandela), who told her about a warder who mistreated prisoners. Conditions improved afterwards. She also visited banned people, squatter camps and places from which people were being removed.
 
 Colleagues joined her in 1974. She retired in 1989 after 36 years. After 1994 she went on criticising those in power, including the ANC over Aids and Zimbabwe.
 

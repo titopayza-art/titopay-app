@@ -1,9 +1,9 @@
-title: Walter Sisulu, who made other leaders
+title: Walter Sisulu, organiser of the ANC
 form: Profile
 years: 1912 to 2003
 date: 2026-12-27
 art: quarry
-summary: He recruited Nelson Mandela, planned the campaigns and stayed out of the light.
+summary: He brought Nelson Mandela into politics, planned the campaigns of the 1950s and spent 26 years in prison.
 disputed: Historians still discuss who first proposed the move to armed struggle, and when. Sisulu, Mandela and others had talked about it for years before 1961.
 source: SAHO: Walter Ulyate Sisulu | https://sahistory.org.za/people/walter-ulyate-sisulu
 source: SAHO: Rivonia Trial | https://sahistory.org.za/article/rivonia-trial-1963-1964

@@ -1,9 +1,9 @@
-title: Miriam Makeba, sent into exile for singing
+title: Miriam Makeba, 30 years in exile
 form: Profile
 years: 1932 to 2008
 date: 2026-12-27
 art: microphone
-summary: South Africa took away her passport. She sang about home for 30 years until she could go back.
+summary: Her passport was cancelled in 1960. She became famous abroad and spoke against apartheid at the United Nations.
 disputed: The date on which her music was first banned at home is reported differently. She said that her American concerts were cancelled because of her marriage to Stokely Carmichael.
 source: SAHO: Miriam Makeba | https://sahistory.org.za/people/miriam-makeba
 source: SAHO: Miriam Makeba is born | https://sahistory.org.za/dated-event/grammy-award-winner-miriam-makeba-born-johannesburg

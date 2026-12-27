@@ -1,9 +1,9 @@
-title: Who paid for the gold
+title: Gold, and the men who dug it
 years: 1867 to 1946
 order: 1886
 art: gold
 status: published
-summary: Diamonds and gold made South Africa rich through a labour system designed to keep black miners poor.
+summary: Diamonds and gold made South Africa rich. Taxes, passes and contracts kept black miners’ pay low.
 figure: 10 times or more | what white miners were paid, on average, compared with black miners
 disputed: The union said about 100 000 miners joined the 1946 strike. Later counts put the figure between about 60 000 and 75 000. The official death toll was nine; some accounts give twelve or more.
 source: World History Encyclopedia: Witwatersrand Gold and the Creation of South Africa | https://www.worldhistory.org/article/2927/witwatersrand-gold--the-creation-of-south-africa/
@@ -13,7 +13,7 @@ Diamonds were found near the Orange River in 1867 and at what became Kimberley s
 
 The gold was plentiful but deep, and spread thinly through hard rock. The world price was fixed. The mining companies could not raise the price, so they cut the cost of the people who dug it out.
 
-## A system, not an accident
+## Taxes, passes and contracts
 
 Colonial governments imposed hut and poll taxes that had to be paid in cash. Families who had lived by farming now had to send men to earn wages. The mines hired them on contracts of several months, across South Africa, Mozambique, Lesotho and beyond.
 

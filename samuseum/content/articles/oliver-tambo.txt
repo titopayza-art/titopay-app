@@ -1,9 +1,9 @@
-title: Oliver Tambo, who kept the ANC alive in exile
+title: Oliver Tambo, ANC leader in exile
 form: Profile
 years: 1917 to 1993
 date: 2026-12-27
 art: suitcase
-summary: He left South Africa in 1960 to win support abroad and came home 30 years later. In between he held a banned movement together.
+summary: He left South Africa in 1960 to win support abroad and came home 30 years later. He led the ANC for most of the time that it was banned.
 disputed: Sources differ on whether he was expelled from Fort Hare in 1940 or 1942, and on when he formally became ANC president after acting in the post from 1967. His responsibility for abuses in the ANC’s camps is still argued about. He set up an inquiry in 1984, but its report stayed secret until 1993.
 source: SAHO: Oliver Reginald Tambo | https://sahistory.org.za/people/oliver-reginald-tambo
 source: SAHO: Oliver Tambo timeline | https://www.sahistory.org.za/article/oliver-reginald-tambo-timeline-1917-2011

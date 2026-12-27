@@ -1,9 +1,9 @@
-title: Cecil Rhodes, who bought a country
+title: Cecil Rhodes, mining magnate and prime minister
 form: Profile
 years: 1853 to 1902
 date: 2026-12-27
 art: gold
-summary: He used diamonds to buy power and power to take land. Some of his laws came long before apartheid and looked very like it.
+summary: He controlled the diamond trade, governed the Cape and took over what became Zimbabwe and Zambia. His laws limited black people’s votes and land.
 disputed: Admirers say that he was a man of his time and point to the scholarships. Critics answer that people of his own time, black and white, opposed what he did. Some quotations passed around under his name cannot be traced to him.
 source: SAHO: Cecil John Rhodes | https://sahistory.org.za/people/cecil-john-rhodes
 source: Encyclopedia.com: Cecil Rhodes | https://www.encyclopedia.com/people/history/british-and-irish-history-biographies/cecil-john-rhodes
@@ -17,7 +17,7 @@ He became prime minister of the Cape Colony in 1890. In 1892 his government rais
 
 ## Company rule
 
-Rhodes believed that the English were the finest race in the world and should rule as much of it as possible. His British South Africa Company got a mining concession from King Lobengula of the Ndebele by deception, and then invaded his kingdom in 1893. When the Ndebele and Shona rose against it in 1896, thousands were killed. The company named the country Rhodesia. It is now Zimbabwe and Zambia.
+Rhodes believed that the English were the finest race in the world and should rule as much of it as possible. His British South Africa Company got a mining concession from King Lobengula of the Ndebele, who said that he had been misled about what he signed. It invaded his kingdom in 1893. When the Ndebele and Shona rose against it in 1896, thousands were killed. The company named the country Rhodesia. It is now Zimbabwe and Zambia.
 
 His fall came quickly. He had secretly backed the raid led by his friend Leander Starr Jameson against [Paul Kruger’s](/article/paul-kruger) republic. It failed, and he resigned as prime minister in January 1896.
 

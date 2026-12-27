@@ -1,9 +1,9 @@
-title: Ruth First, the reporter they could not stop
+title: Ruth First, reporter and researcher
 form: Profile
 years: 1925 to 1982
 date: 2026-12-27
 art: typewriter
-summary: She exposed forced labour on potato farms, survived 117 days in solitary detention, and was killed by a parcel bomb in 1982.
+summary: She reported on forced labour on potato farms, was held for 117 days without charge, and was killed by a parcel bomb in 1982.
 disputed: Sources give 1977 or 1978 for the start of her work in Maputo. The two security policemen who received amnesty for her murder said that they were following orders. Her family opposed the amnesty and did not believe that they had told the whole truth.
 source: SAHO: Ruth Heloise First | https://sahistory.org.za/people/ruth-heloise-first
 source: Jewish Women’s Archive: Ruth First | https://jwa.org/people/first-ruth

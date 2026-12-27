@@ -3,7 +3,7 @@ form: Profile
 years: Born 1942
 date: 2026-12-27
 art: far-horizon
-summary: He helped to negotiate the end of apartheid and led a growing economy. His doubts about Aids science cost lives.
+summary: He helped to negotiate the end of apartheid and was president for nine years. A Harvard study linked delays in Aids treatment to more than 330 000 deaths.
 disputed: A Harvard study in 2008 estimated that delays in treatment had led to more than 330 000 early deaths. Mbeki has never accepted that he denied the link between HIV and Aids, and says that he only asked questions. He is alive, and this article covers his public record only.
 source: Harvard School of Public Health: the cost of delay | https://www.hsph.harvard.edu/news/magazine/spr09aids/
 source: South African Government: Mbeki’s speech on the constitution, 1996 | https://www.gov.za/af/about-government/tm-mbeki-adoption-rsa-constitution-bill

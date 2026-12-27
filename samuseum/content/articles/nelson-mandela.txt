@@ -1,9 +1,9 @@
-title: Nelson Mandela, the man and the myth
+title: Nelson Mandela, prisoner and president
 form: Profile
 years: 1918 to 2013
 date: 2026-12-27
 art: open-gate
-summary: Lawyer, soldier, prisoner, president. He asked to be remembered as a person who made mistakes, and he named some of them.
+summary: A lawyer who turned to armed struggle, spent 27 years in prison and became the first president chosen in an election open to all.
 disputed: Some people say the settlement he led left wealth and land mostly in white hands. Others answer that it prevented a civil war. When he died, the ANC and the Communist Party said that he had been a party member in the early 1960s. He had denied it.
 source: Nelson Mandela Foundation: Biography | https://nelsonmandela.org/biography
 source: South African Government: Life and times of Mandela | https://www.gov.za/mandela100/biography
@@ -17,7 +17,7 @@ Rolihlahla Mandela was born on 18 July 1918 at Mvezo, on the Mbashe River in the
 
 ## From protest to sabotage
 
-Police shot dead 69 people [at Sharpeville](/exhibit/sharpeville) in 1960 and the ANC was banned. Mandela argued that peaceful protest had run out of road. In 1961 he became the first commander of Umkhonto we Sizwe, the ANC’s armed wing. It began with sabotage against power lines and government buildings.
+Police shot dead 69 people [at Sharpeville](/exhibit/sharpeville) in 1960 and the ANC was banned. Mandela argued that peaceful protest had run out of road. In 1961 he became the first commander of Umkhonto we Sizwe, the ANC’s armed wing. It began with sabotage against power lines and government buildings. In the 1980s, while he was in prison, its bombs also killed civilians.
 
 He went into hiding, travelled through Africa for support and military training, and was arrested near Howick in August 1962. While he was in prison, police raided the group’s farm at Rivonia. He was tried again, this time for his life. He told the court:
 

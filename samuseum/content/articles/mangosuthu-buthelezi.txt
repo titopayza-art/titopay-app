@@ -1,9 +1,9 @@
-title: Mangosuthu Buthelezi, ally and enemy
+title: Mangosuthu Buthelezi, leader of Inkatha
 form: Profile
 years: 1928 to 2023
 date: 2026-12-27
 art: green-hills
-summary: He refused to accept a fake independence for KwaZulu. His movement also fought a war with the ANC in which thousands died.
+summary: He refused independence for KwaZulu under apartheid. Supporters of Inkatha and of the ANC fought a conflict in which thousands died.
 disputed: The Truth Commission held him accountable for serious abuses by Inkatha. He never accepted this and challenged the finding in court. His supporters say that no evidence shows that he ordered violence, and that Inkatha members were murdered in large numbers too.
 source: The Conversation: A man of immense political talent and contradictions | https://theconversation.com/mangosuthu-buthelezi-was-a-man-of-immense-political-talent-and-contradictions-181081
 source: Business Day: The complicated legacy, 2023 | https://www.businesslive.co.za/bd/opinion/2023-09-09-obituary-the-complicated-legacy-of-mangosuthu-gatsha-buthelezi/

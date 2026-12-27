@@ -3,7 +3,7 @@ form: Profile
 years: 1956 to 1979
 date: 2026-12-27
 art: fruit-tree
-summary: He fired no shot. The court sentenced him to death because he had been there.
+summary: He did not fire the shots that killed two civilians in 1977. A court held him responsible under the rule of common purpose.
 disputed: Reports of his last words come from other people and differ slightly. A claim shared online that the judge was the father of a politician is false, according to Africa Check.
 source: SAHO: Solomon Kalushi Mahlangu | https://sahistory.org.za/people/solomon-kalushi-mahlangu
 source: Mail & Guardian: Hanged for murders he didn’t commit, 1999 | https://mg.co.za/article/1999-04-09-hanged-for-murders-he-didnt-commit/

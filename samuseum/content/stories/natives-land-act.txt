@@ -1,4 +1,4 @@
-title: Seven percent
+title: The Natives Land Act
 years: 1913 to 1936
 order: 1913
 art: land

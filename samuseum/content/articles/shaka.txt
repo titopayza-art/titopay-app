@@ -1,9 +1,9 @@
-title: Shaka, behind the legend
+title: Shaka, founder of the Zulu kingdom
 form: Profile
 years: About 1787 to 1828
 date: 2026-12-27
 art: great-shield
-summary: He built the Zulu kingdom in about twelve years. Most of the famous stories about him come from men with a reason to exaggerate.
+summary: He built the kingdom in about twelve years. Many of the best-known stories about him come from traders who wanted Britain to take the land.
 disputed: Historians no longer agree that Shaka alone caused the wars and migrations of the 1820s, called the mfecane or difaqane. Drought, competition for trade, and slave and cattle raiding also played a part. How large each part was is still argued. His death is dated 22 or 24 September 1828.
 source: SAHO: Shaka Zulu | https://sahistory.org.za/people/shaka-zulu
 source: Elizabeth Eldredge, The Creation of the Zulu Kingdom, 1815–1828 | https://cambridge.org/core/books/creation-of-the-zulu-kingdom-18151828/B8D56BDA08FFB09833820A6F256538B6
