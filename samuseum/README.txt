@@ -42,7 +42,7 @@ WHAT GOES WHERE
 - Today in History: one or two sentences for a day of the year. Every day has at least one entry.
 You can correct any exhibit or article that came with the site from Studio > Published.
 In a text, [words](/exhibit/sharpeville) makes a link to another page of the museum.
-The five profiles and the day entries were written with AI from public sources. Read them against their
+The 14 profiles and the day entries were written with AI from public sources. Read them against their
 sources before you rely on them, and put a name under "Checked by" when someone has.
 
 THE COPILOT SAFETY CHECK
