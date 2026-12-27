@@ -1,5 +1,6 @@
 title: Charlotte Maxeke, who sang her way to a degree
 form: Profile
+years: 1871 to 1939
 date: 2026-12-27
 art: burning-pass
 summary: A choir singer stranded in America came home with a science degree and led women against the pass laws.

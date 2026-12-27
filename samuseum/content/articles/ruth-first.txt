@@ -1,5 +1,6 @@
 title: Ruth First, the reporter they could not stop
 form: Profile
+years: 1925 to 1982
 date: 2026-12-27
 art: typewriter
 summary: She exposed forced labour on potato farms, survived 117 days in solitary detention, and was killed by a parcel bomb in 1982.

@@ -1,5 +1,6 @@
 title: Nelson Mandela, the man and the myth
 form: Profile
+years: 1918 to 2013
 date: 2026-12-27
 art: open-gate
 summary: Lawyer, soldier, prisoner, president. He asked to be remembered as a person who made mistakes, and he named some of them.

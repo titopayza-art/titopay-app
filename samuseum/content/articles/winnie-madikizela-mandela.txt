@@ -1,5 +1,6 @@
 title: Winnie Madikizela-Mandela: courage, and a hard record
 form: Profile
+years: 1936 to 2018
 date: 2026-12-27
 art: brandfort
 summary: She was jailed, tortured and banished while her husband was in prison. The Truth Commission later held her accountable for crimes in Soweto. Both are true.

@@ -1,5 +1,6 @@
 title: Desmond Tutu, who scolded every government
 form: Profile
+years: 1931 to 2021
 date: 2026-12-27
 art: cathedral
 summary: He fought apartheid without a weapon, listened to its victims for the Truth Commission, and then held the new leaders to the same standard.

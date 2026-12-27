@@ -37,12 +37,13 @@ check Email Deliverability there. "Reset link" in Studio works without email.
 
 WHAT GOES WHERE
 - Exhibits: the main story, shown in the order it happened.
-- Articles: single topics, newest first. Each is a Profile, Explainer, Heritage news or Opinion.
+- Articles: profiles are grouped by period, oldest first. Other articles come before them, newest first.
+  Each is a Profile, Explainer, Heritage news or Opinion.
   Opinion pieces carry a notice that the view is the writer's, not the museum's.
 - Today in History: one or two sentences for a day of the year. Every day has at least one entry.
 You can correct any exhibit or article that came with the site from Studio > Published.
 In a text, [words](/exhibit/sharpeville) makes a link to another page of the museum.
-The 14 profiles and the day entries were written with AI from public sources. Read them against their
+The 50 profiles and the day entries were written with AI from public sources. Read them against their
 sources before you rely on them, and put a name under "Checked by" when someone has.
 
 THE COPILOT SAFETY CHECK

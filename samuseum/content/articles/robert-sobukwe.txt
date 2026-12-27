@@ -1,5 +1,6 @@
 title: Robert Sobukwe, the man they would not release
 form: Profile
+years: 1924 to 1978
 date: 2026-12-27
 art: lone-house
 summary: Parliament passed a law that kept one man in prison after his sentence had ended.

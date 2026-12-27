@@ -1,5 +1,6 @@
 title: Steve Biko: the mind first
 form: Profile
+years: 1946 to 1977
 date: 2026-12-27
 art: pen
 summary: The medical student who told black South Africans to stop asking for approval, and died in police custody at 30.

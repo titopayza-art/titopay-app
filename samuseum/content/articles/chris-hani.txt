@@ -1,5 +1,6 @@
 title: Chris Hani, and the murder that nearly stopped the election
 form: Profile
+years: 1942 to 1993
 date: 2026-12-27
 art: river-crossing
 summary: The soldier who criticised his own leaders was murdered outside his home in 1993, a year before the first election.

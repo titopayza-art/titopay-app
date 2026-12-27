@@ -1,5 +1,6 @@
 title: Sarah Baartman: taken in 1810, brought home in 2002
 form: Profile
+years: About 1789 to 1815
 date: 2026-12-27
 art: aloes
 summary: A Khoekhoe woman was put on show in London and Paris, and kept in a museum after her death. It took South Africa eight years to get her back.

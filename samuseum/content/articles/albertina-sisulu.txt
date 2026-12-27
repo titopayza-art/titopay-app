@@ -1,5 +1,6 @@
 title: Albertina Sisulu: nurse, organiser, prisoner
 form: Profile
+years: 1918 to 2011
 date: 2026-12-27
 art: nurses-bag
 summary: She raised a family and led a movement while banned from meeting people, and while her husband spent 26 years in prison.

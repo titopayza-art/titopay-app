@@ -1,5 +1,6 @@
 title: Sol Plaatje, who wrote it down
 form: Profile
+years: 1876 to 1932
 date: 2026-12-27
 art: bicycle
 summary: He had little schooling, spoke at least seven languages, and recorded what the Land Act did while it was happening.

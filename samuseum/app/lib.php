@@ -33,7 +33,7 @@ function pieces(string $kind): array {
         $slug = basename($f, '.txt');
         $list[$slug] = parse_story(file_get_contents($f)) + ['slug' => $slug, 'kind' => $kind, 'by' => '', 'used_ai' => true];
     }
-    foreach (items() as $it) if ($it['kind'] === $kind && $it['live']) $list[$it['slug']] = $it['live'] + ['slug' => $it['slug'], 'kind' => $kind, 'years' => '', 'figure' => '', 'form' => '', 'date' => ''];
+    foreach (items() as $it) if ($it['kind'] === $kind && $it['live']) $list[$it['slug']] = ($kind === 'article' ? ['years' => $list[$it['slug']]['years'] ?? ''] : []) + $it['live'] + ['slug' => $it['slug'], 'kind' => $kind, 'years' => '', 'figure' => '', 'form' => '', 'date' => ''];
     return $all[$kind] = $list;
 }
 /* Exhibits, in the order the history happened. */
@@ -47,6 +47,16 @@ function articles(): array {
     $all = pieces('article');
     uasort($all, fn($a, $b) => strcmp($b['date'], $a['date']) ?: strcmp($a['title'], $b['title']));
     return $all;
+}
+/* Profiles with life dates, grouped by year of birth and oldest first. */
+const PERIODS = ['kingdoms' => ['Kingdoms and conquest', 1850], 'union' => ['Mines, Union and the first organisers', 1900], 'apartheid' => ['Apartheid and the people who fought it', 1930], 'later' => ['The last years of apartheid, and after', 9999]];
+function born(array $s): int { return preg_match('/\d{4}/', $s['years'], $m) ? (int)$m[0] : 0; }
+function profiles(): array {
+    $all = array_filter(articles(), fn($a) => $a['form'] === 'Profile' && born($a));
+    uasort($all, fn($a, $b) => born($a) <=> born($b) ?: strcmp($a['title'], $b['title']));
+    $groups = array_fill_keys(array_keys(PERIODS), []);
+    foreach ($all as $slug => $a) foreach (PERIODS as $k => [, $before]) if (born($a) < $before) { $groups[$k][$slug] = $a; break; }
+    return array_filter($groups);
 }
 const FORMS = ['Profile', 'Explainer', 'Heritage news', 'Opinion'];
 function piece_path(string $kind, string $slug): string { return ($kind === 'article' ? '/article/' : '/exhibit/') . $slug; }

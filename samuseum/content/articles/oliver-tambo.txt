@@ -1,5 +1,6 @@
 title: Oliver Tambo, who kept the ANC alive in exile
 form: Profile
+years: 1917 to 1993
 date: 2026-12-27
 art: suitcase
 summary: He left South Africa in 1960 to win support abroad and came home 30 years later. In between he held a banned movement together.

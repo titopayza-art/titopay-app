@@ -1,5 +1,6 @@
 title: Albert Luthuli, and the truth about his death
 form: Profile
+years: About 1898 to 1967
 date: 2026-12-27
 art: cane-line
 summary: Africa’s first Nobel Peace Prize winner was said to have been hit by a train. In 2025 a court ruled that he had been beaten to death.

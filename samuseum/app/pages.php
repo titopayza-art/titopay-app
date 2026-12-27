@@ -33,7 +33,7 @@ function event_list(array $ev, string $tag = 'h3'): string {
 }
 function article_list(array $list, string $tag = 'h2'): string {
     $o = '<ul class="arts">';
-    foreach ($list as $a) $o .= '<li><a href="/article/' . h($a['slug']) . '"><img src="' . h(story_img($a)) . '" alt="" loading="lazy"><span><small>' . h($a['form']) . "</small><$tag>" . h($a['title']) . "</$tag><span>" . h($a['summary']) . '</span>' . ($a['by'] ? '<small>By ' . h($a['by']) . '</small>' : '') . '</span></a></li>';
+    foreach ($list as $a) $o .= '<li><a href="/article/' . h($a['slug']) . '"><img src="' . h(story_img($a)) . '" alt="" loading="lazy"><span><small>' . h($a['years'] ?: $a['form']) . "</small><$tag>" . h($a['title']) . "</$tag><span>" . h($a['summary']) . '</span>' . ($a['by'] ? '<small>By ' . h($a['by']) . '</small>' : '') . '</span></a></li>';
     return $o . '</ul>';
 }
 function donate_band(): string {
@@ -43,7 +43,7 @@ function route(string $p): void {
     if ($p === '/') { home(); return; }
     if ($p === '/exhibits') { exhibits(); return; }
     if (preg_match('~^/exhibit/([a-z0-9-]+)$~', $p, $m) && isset(stories()[$m[1]])) { page_story(stories()[$m[1]]); return; }
-    if ($p === '/articles') { page('Articles', '<section class="band indigo"><h1>Articles</h1><p class="lede">Profiles, explainers, heritage news and signed opinion. Every article lists its sources.</p></section><section class="band">' . article_list(articles()) . '</section>' . donate_band(), ['desc' => 'Profiles, explainers and opinion on South African history and heritage.']); return; }
+    if ($p === '/articles') { articles_page(); return; }
     if (preg_match('~^/article/([a-z0-9-]+)$~', $p, $m) && isset(articles()[$m[1]])) { page_story(articles()[$m[1]]); return; }
     if ($p === '/today') { today(); return; }
     if ($p === '/search') { search(); return; }
@@ -80,15 +80,24 @@ function home(): void {
 function exhibits(): void {
     page('Exhibits', '<section class="band indigo"><h1>Exhibits</h1><p class="lede">In the order it happened. Every exhibit lists its sources and says where historians disagree.</p></section><div class="posters">' . implode('', array_map('poster', stories())) . '</div>' . donate_band());
 }
+function articles_page(): void {
+    $people = profiles(); $rest = array_diff_key(articles(), ...array_values($people)); $jump = $o = '';
+    if ($rest) $o .= '<section class="band">' . article_list($rest) . '</section>';
+    foreach ($people as $k => $list) {
+        $jump .= '<li><a href="#' . $k . '">' . h(PERIODS[$k][0]) . '</a></li>';
+        $o .= '<section class="band period" id="' . $k . '"><h2>' . h(PERIODS[$k][0]) . '</h2>' . article_list($list, 'h3') . '</section>';
+    }
+    page('Articles', '<section class="band indigo"><h1>Articles</h1><p class="lede">People who shaped South Africa, for better and for worse, with explainers, heritage news and signed opinion. Every article lists its sources.</p>' . ($jump ? '<nav aria-label="Periods"><ul class="jump">' . $jump . '</ul></nav>' : '') . '</section>' . $o . donate_band(), ['desc' => 'Profiles of the people who shaped South Africa, with explainers and opinion on its history and heritage.']);
+}
 function page_story(array $s): void {
     $article = $s['kind'] === 'article'; $all = array_values($article ? articles() : stories()); $i = array_search($s['slug'], array_column($all, 'slug'));
-    $top = $article ? $s['form'] . ($s['date'] ? ', ' . date('j F Y', strtotime($s['date'])) : '') : $s['years']; ob_start(); ?>
+    $top = $article ? $s['form'] . ($s['years'] ? ', ' . lcfirst($s['years']) : '') . (!$s['years'] && $s['date'] ? ', ' . date('j F Y', strtotime($s['date'])) : '') : $s['years']; ob_start(); ?>
 <article><header class="shead"><div><p><?= h($top) ?></p><h1><?= h($s['title']) ?></h1><p class="lede"><?= h($s['summary']) ?></p></div><figure<?= $s['art'] === 'sharpeville' && !$s['image'] ? ' class="whole"' : '' ?>><img src="<?= h(story_img($s)) ?>" alt=""><?= $s['credit'] ? '<figcaption>' . h($s['credit']) . '</figcaption>' : '' ?></figure></header>
 <div class="band read"><div class="prose"><?= $s['form'] === 'Opinion' ? '<p class="note">This is an opinion. The views are the writer’s own, not the museum’s.</p>' : '' ?><?= prose($s['body']) ?></div><aside>
 <?php if ($s['figure']) { [$a, $b] = array_pad(array_map('trim', explode('|', $s['figure'], 2)), 2, ''); echo '<p class="fig"><b>' . h($a) . '</b> ' . h($b) . '</p>'; }
 if ($s['disputed']) echo '<div class="dis"><h2>Where the record disagrees</h2><p>' . inline($s['disputed']) . '</p></div>';
 if ($s['sources']) { echo '<h2>Sources</h2><ul>'; foreach ($s['sources'] as $x) echo '<li>' . ($x['u'] ? '<a href="' . h($x['u']) . '" rel="noopener">' . h($x['t']) . '</a>' : h($x['t'])) . '</li>'; echo '</ul>'; } ?>
-<p class="by"><?= $s['by'] ? 'By <b>' . h($s['by']) . '</b>, volunteer contributor' . ($s['used_ai'] ? ', with AI assistance' : '') . '.' : 'Written with AI assistance.' ?> <?= $s['checked_by'] ? 'Checked by ' . h($s['checked_by']) . '.' : 'Not yet checked by a historian.' ?> <a href="/about">How we work</a></p></aside></div></article>
+<p class="by"><?= $s['by'] ? 'By <b>' . h($s['by']) . '</b>, volunteer contributor' . ($s['used_ai'] ? ', with AI assistance' : '') . '.' : 'Written with AI assistance.' ?> <?= $s['checked_by'] ? 'Checked by ' . h($s['checked_by']) . '.' : 'Not yet checked by a historian.' ?><?= $article && $s['years'] && $s['date'] ? ' Published ' . date('j F Y', strtotime($s['date'])) . '.' : '' ?> <a href="/about">How we work</a></p></aside></div></article>
 <?php $nx = $all[$i + 1] ?? $all[0]; if ($nx['slug'] !== $s['slug']) echo '<a class="next" href="' . h(piece_path($nx['kind'], $nx['slug'])) . '"><img src="' . h(story_img($nx)) . '" alt="" loading="lazy"><span><small>' . ($article ? 'Next article' : 'Next exhibit') . '</small><b>' . h($nx['title']) . '</b></span></a>';
     echo donate_band(); page($s['title'], ob_get_clean(), ['desc' => excerpt($s['summary'], 158)]);
 }

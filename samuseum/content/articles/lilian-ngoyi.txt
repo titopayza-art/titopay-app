@@ -1,5 +1,6 @@
 title: Lilian Ngoyi, the machinist who led the march
 form: Profile
+years: 1911 to 1980
 date: 2026-12-27
 art: sewing-machine
 summary: Four years after joining the ANC, a factory worker was leading 20 000 women to the prime minister’s door.
