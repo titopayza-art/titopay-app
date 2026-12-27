@@ -43,7 +43,7 @@ function frame(array $me, string $title, string $error, string $body, string $ac
 <script src="<?= asset('site.js') ?>" defer></script></body></html><?php
 }
 function new_buttons(): string {
-    return '<a class="button" href="/studio/edit?kind=day">New day entry</a><a class="button primary" href="/studio/edit?kind=story">New exhibit</a>';
+    return '<a class="button" href="/studio/edit?kind=day">New day entry</a><a class="button" href="/studio/edit?kind=article">New article</a><a class="button primary" href="/studio/edit?kind=story">New exhibit</a>';
 }
 function text_input(string $name, string $label, string $value = '', string $hint = '', string $attributes = ''): string {
     $describe = $hint ? " aria-describedby=\"$name-hint\"" : '';
@@ -63,7 +63,8 @@ function audit_mark(array $item): string {
 }
 function item_title(array $item): string {
     $f = $item['fields'];
-    return h($f['title'] ?: 'Untitled') . '<small>' . ($item['kind'] === 'day' ? day_label($f['day']) . ' ' . h($f['year']) : 'Exhibit, ' . h($f['years'])) . '</small>';
+    $about = match ($item['kind']) { 'day' => day_label($f['day']) . " {$f['year']}", 'article' => trim("Article, {$f['form']}", ', '), default => trim("Exhibit, {$f['years']}", ', ') };
+    return h($f['title'] ?: 'Untitled') . '<small>' . h($about) . '</small>';
 }
 
 /* ---------- Signing in ---------- */
@@ -110,7 +111,7 @@ function view_work(array $me, string $error): void {
     frame($me, 'My work', $error, $rows ? "<table><thead><tr><th>Title</th><th>Status</th><th>Updated</th></tr></thead><tbody>$rows</tbody></table>" : '<p class="empty">You have not written anything yet. Start with a day entry; it only needs a date, two sentences and a source.</p>', '<a class="button" href="/studio/copilot">Draft with Copilot</a>' . new_buttons());
 }
 function view_edit(array $me, string $error): void {
-    $kind = (query('kind') ?: input('kind')) === 'day' ? 'day' : 'story';
+    $kind = kind_from(query('kind') ?: input('kind'));
     $id = query('id') ?: input('id');
     $replaces = query('replaces') ?: input('replaces');
     $item = new_item($kind, $me);
@@ -119,9 +120,9 @@ function view_edit(array $me, string $error): void {
         $item = item($id);
         if (!$item || !can_edit($me, $item)) { frame($me, 'Not available', $error, '<p>This piece does not exist, or it is being reviewed. <a href="/studio/work">See your work</a></p>'); return; }
         $kind = $item['kind'];
-    } elseif ($replaces !== '' && is_editor($me) && isset(stories()[$replaces])) {
-        $item['fields'] = array_intersect_key(stories()[$replaces], $item['fields']);
-        $item['used_ai'] = stories()[$replaces]['used_ai'];
+    } elseif ($replaces !== '' && is_editor($me) && $kind !== 'day' && isset(pieces($kind)[$replaces])) {
+        $item['fields'] = array_intersect_key(pieces($kind)[$replaces], $item['fields']);
+        $item['used_ai'] = pieces($kind)[$replaces]['used_ai'];
     }
     if ($error !== '' && input('do') !== 'delete') {   /* Keep what was typed. A chosen photograph has to be chosen again. */
         $_FILES = [];
@@ -131,11 +132,11 @@ function view_edit(array $me, string $error): void {
     $f = $item['fields'];
     $body = $item['note'] && $item['status'] === 'changes' ? '<div class="note"><h2>Note from the editor</h2><p>' . nl2br(h($item['note'])) . '</p></div>' : '';
     $body .= '<form class="edit" method="post" enctype="multipart/form-data" action="/studio/edit' . ($item['id'] ? "?id={$item['id']}" : "?kind=$kind") . '">' . token() . '<input type="hidden" name="id" value="' . $item['id'] . '"><input type="hidden" name="kind" value="' . $kind . '"><input type="hidden" name="replaces" value="' . h($item['id'] ? '' : $replaces) . '">';
-    $body .= $kind === 'day' ? day_form($f) : story_form($f);
+    $body .= $kind === 'day' ? day_form($f) : story_form($kind, $f);
     $body .= tick('used_ai', 'I used an AI tool to help write this. It will be shown with your credit.', $item['used_ai']);
     $body .= '<div class="buttons"><button class="button primary" name="do" value="submit">Send for review</button><button class="button" name="do" value="save" formnovalidate>Save draft</button>';
     if ($item['id'] && !$item['live']) $body .= '<button class="link danger" name="do" value="delete" formnovalidate data-confirm="Delete this draft? This cannot be undone.">Delete</button>';
-    frame($me, $f['title'] ?: ($kind === 'day' ? 'New day entry' : 'New exhibit'), $error, $body . '</div></form>');
+    frame($me, $f['title'] ?: ['day' => 'New day entry', 'article' => 'New article', 'story' => 'New exhibit'][$kind], $error, $body . '</div></form>');
 }
 function day_form(array $f): string {
     $month = (int)substr($f['day'] ?: date('m-d'), 0, 2);
@@ -148,18 +149,22 @@ function day_form(array $f): string {
         . text_box('text', 'What happened', $f['text'], 4, 'One or two sentences, in your own words.', 'maxlength="700" required')
         . text_input('source', 'Link to a source', $f['source'], 'A page that gives this exact date.', 'type="url" placeholder="https://" required');
 }
-function story_form(array $f): string {
+/* Exhibits and articles share this form. An exhibit has a place in time and a key figure; an article has a type. */
+function story_form(string $kind, array $f): string {
     $sources = implode("\n", array_map(fn($s) => rtrim("{$s['t']} | {$s['u']}", ' |'), $f['sources']));
-    $names = ['default' => 'Shweshwe pattern', 'bell' => 'Slave bell', 'camps' => 'Tents', 'first-people' => 'Mapungubwe hill', 'gold' => 'Mine headgear', 'isandlwana' => 'Isandlwana', 'land' => 'Divided land', 'march' => 'Women’s March', 'removals' => 'Missing houses', 'sharpeville' => 'Candles', 'soweto' => 'School pupils', 'trc' => 'Empty chair', 'vote' => 'Voting queue'];
+    $names = ['default' => 'Shweshwe pattern', 'bell' => 'Slave bell', 'bicycle' => 'Bicycle', 'burning-pass' => 'Burning pass', 'lone-house' => 'House on Robben Island', 'pen' => 'Pen and page', 'sewing-machine' => 'Sewing machine', 'camps' => 'Tents', 'first-people' => 'Mapungubwe hill', 'gold' => 'Mine headgear', 'isandlwana' => 'Isandlwana', 'land' => 'Divided land', 'march' => 'Women’s March', 'removals' => 'Missing houses', 'sharpeville' => 'Candles', 'soweto' => 'School pupils', 'trc' => 'Empty chair', 'vote' => 'Voting queue'];
     $options = '';
     foreach (drawings() as $art) $options .= '<option value="' . $art . '"' . ($art === $f['art'] ? ' selected' : '') . '>' . h($names[$art] ?? $art) . '</option>';
+    $types = '<option value="">Choose</option>';
+    foreach (FORMS as $form) $types .= "<option" . ($form === ($f['form'] ?? '') ? ' selected' : '') . ">$form</option>";
+    $article = $kind === 'article';
     return text_input('title', 'Title', $f['title'], '', 'maxlength="120" required')
-        . '<div class="row">' . text_input('years', 'Years covered', $f['years'], '', 'placeholder="1899 to 1902" maxlength="60" required') . text_input('order', 'Year it began', (string)$f['order'], '', 'inputmode="numeric" maxlength="4" required') . '</div>'
+        . ($article ? "<div class=\"field\"><label for=\"form\">Type of article</label><p class=\"hint\" id=\"form-hint\">Choose Opinion if you argue for a view. Readers will be told that it is yours.</p><select id=\"form\" name=\"form\" aria-describedby=\"form-hint\" required>$types</select></div>" : '<div class="row">' . text_input('years', 'Years covered', $f['years'], '', 'placeholder="1899 to 1902" maxlength="60" required') . text_input('order', 'Year it began', (string)$f['order'], '', 'inputmode="numeric" maxlength="4" required') . '</div>')
         . text_box('summary', 'Summary', $f['summary'], 2, 'One sentence that says what the reader will learn.', 'maxlength="300" required')
         . text_box('body', 'Text', $f['body'], 18, 'Leave an empty line between paragraphs. Start a heading with ## and a quotation with &gt;.', 'required')
         . text_box('sources', 'Sources', $sources, 5, 'One on each line: name of the source | https://link', 'required')
         . text_box('disputed', 'Where the record disagrees (optional)', $f['disputed'], 3, 'If historians give different figures or accounts, say who says what.', 'maxlength="800"')
-        . text_input('figure', 'Key figure (optional)', $f['figure'], 'The number, then what it counts: 849 | amnesty applications granted', 'maxlength="200"')
+        . ($article ? '' : text_input('figure', 'Key figure (optional)', $f['figure'], 'The number, then what it counts: 849 | amnesty applications granted', 'maxlength="200"'))
         . "<div class=\"field\"><label for=\"art\">Drawing</label><p class=\"hint\" id=\"art-hint\">Used when there is no photograph.</p><select id=\"art\" name=\"art\" aria-describedby=\"art-hint\">$options</select></div>"
         . '<div class="row"><div class="field"><label for="photo">Photograph (optional)</label><p class="hint">JPG, PNG or WebP, up to 4 MB.</p><input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp">' . ($f['image'] ? '<img class="thumb" src="/uploads/' . h($f['image']) . '" alt="Current photograph">' . tick('remove_photo', 'Remove this photograph') : '') . '</div>'
         . text_input('credit', 'Photographer and permission', $f['credit'], 'Needed if you add a photograph.', 'maxlength="200"') . '</div>';
@@ -167,14 +172,18 @@ function story_form(array $f): string {
 function view_copilot(array $me, string $error): void {
     $missing = [];
     for ($day = date('m-d'), $i = 0; $i < 366 && count($missing) < 10; $i++, $day = shift_day($day, 1)) if (!isset(events()[$day])) $missing[] = $day;
+    $dates = $missing;
+    if (!$dates) for ($day = date('m-d'), $i = 0; $i < 366 && count($dates) < 10; $i++, $day = shift_day($day, 1)) if (count(events()[$day]) === 1) $dates[] = $day;
+    $known = $missing ? '' : ' We already have: ' . implode('; ', array_map(fn($d) => day_label($d) . ', ' . plain(events()[$d][0]['title']), $dates)) . '. Give a different event.';
     $rules = 'Use only facts you can support with a real, published source. Do not invent quotations, numbers, names or links. Write in your own words; do not copy sentences from the sources.';
     $story = "Write an exhibit for a South African history museum website about: [YOUR TOPIC]\n\n$rules If historians disagree on a figure, say so and say who counted. Plain English for a Grade 10 reader, 350 to 500 words. No opinions and no slogans.\n\nReply with plain text in exactly this layout, nothing before or after:\n\ntitle: short title\nyears: 1960, or 1899 to 1902\norder: the year it began, digits only\nsummary: one sentence\nfigure: one key number | what it counts\ndisputed: what historians disagree about, one or two sentences\nsource: name of source | https://full-link\nsource: name of source | https://full-link\n\nFirst paragraph.\n\n## A short heading\n\nMore paragraphs, with an empty line between each.";
-    $days = 'List real events in South African history for these dates (month-day): ' . implode(', ', $missing) . "\n\n$rules Leave a date out if you are not certain of the exact day.\n\nReply with one event on each line, nothing else, in exactly this layout:\nMM-DD|year|short title|one or two sentences|https://source-link";
+    $article = "Write a short article for a South African history museum website about: [YOUR TOPIC]\n\n$rules If sources disagree, say so. Plain English for a Grade 10 reader, 250 to 450 words. No slogans.\n\nReply with plain text in exactly this layout, nothing before or after:\n\ntitle: short title\nform: Profile, Explainer or Heritage news\nsummary: one sentence\ndisputed: what sources disagree about, or leave empty\nsource: name of source | https://full-link\nsource: name of source | https://full-link\n\nFirst paragraph.\n\n## A short heading\n\nMore paragraphs, with an empty line between each.";
+    $days = 'List real events in South African history for these dates (month-day): ' . implode(', ', $dates) . ".$known\n\n$rules Leave a date out if you are not certain of the exact day.\n\nReply with one event on each line, nothing else, in exactly this layout:\nMM-DD|year|short title|one or two sentences|https://source-link";
     $panel = fn(string $kind, string $title, string $intro, string $prompt) => "<section class=\"panel\"><h2>$title</h2><p>$intro</p>"
         . text_box("prompt-$kind", 'Copy this into Copilot', $prompt, 8, '', 'readonly') . '<div class="buttons"><button class="button" type="button" data-copy="prompt-' . $kind . '">Copy</button><a href="https://copilot.microsoft.com" target="_blank" rel="noopener">Open Copilot</a></div>'
         . '<form method="post" action="/studio/copilot">' . token() . '<input type="hidden" name="kind" value="' . $kind . '"><div class="field"><label for="answer-' . $kind . '">Paste its answer</label><textarea id="answer-' . $kind . '" name="answer" rows="7" required>' . h(input('kind') === $kind ? input('answer', 40000) : '') . '</textarea></div><button class="button primary" name="do" value="import">Make drafts</button></form></section>';
     frame($me, 'Draft with Copilot', $error, '<p class="lead">Copilot invents dates, quotations and links. What you import is a private draft. Check every fact before you send it.</p><div class="pair">'
-        . $panel('day', 'Day entries', 'Asks for the next ten days that have no entry.', $days) . $panel('story', 'An exhibit', 'Replace [YOUR TOPIC] first.', $story) . '</div>');
+        . $panel('day', 'Day entries', $missing ? 'Asks for the next ten days that have no entry.' : 'Every day has an entry. This asks for more events on the days with only one.', $days) . $panel('article', 'An article', 'Replace [YOUR TOPIC] first. Write opinion yourself; it has to be yours.', $article) . $panel('story', 'An exhibit', 'Replace [YOUR TOPIC] first.', $story) . '</div>');
 }
 
 /* ---------- Reviewing ---------- */
@@ -207,8 +216,8 @@ function view_item(array $me, string $error): void {
         $text = '<p class="meta">' . day_label($f['day']) . ' ' . h($f['year']) . '</p><p>' . inline($f['text']) . '</p>';
         $sources = [['t' => $f['source'], 'u' => $f['source']]];
     } else {
-        $text = '<p class="meta">' . h($f['years']) . '</p><p class="lead">' . h($f['summary']) . '</p>' . ($f['image'] ? '<figure><img src="/uploads/' . h($f['image']) . '" alt=""><figcaption>' . h($f['credit']) . '</figcaption></figure>' : '') . prose($f['body']);
-        if ($f['figure']) $text .= '<h2>Key figure</h2><p>' . h(str_replace(' | ', ' ', $f['figure'])) . '</p>';
+        $text = '<p class="meta">' . h($f['form'] ?? $f['years']) . '</p><p class="lead">' . h($f['summary']) . '</p>' . ($f['image'] ? '<figure><img src="/uploads/' . h($f['image']) . '" alt=""><figcaption>' . h($f['credit']) . '</figcaption></figure>' : '') . prose($f['body']);
+        if (!empty($f['figure'])) $text .= '<h2>Key figure</h2><p>' . h(str_replace(' | ', ' ', $f['figure'])) . '</p>';
         if ($f['disputed']) $text .= '<h2>Where the record disagrees</h2><p>' . inline($f['disputed']) . '</p>';
         $sources = $f['sources'];
     }
@@ -216,7 +225,7 @@ function view_item(array $me, string $error): void {
     foreach ($sources as $s) $text .= '<li>' . ($s['u'] ? '<a href="' . h($s['u']) . '" target="_blank" rel="noopener nofollow">' . h($s['t']) . '</a>' : h($s['t']) . ' (no link)') . '</li>';
     $text .= '</ul>';
 
-    $side = '<dl><dt>Status</dt><dd>' . status_mark($item['status']) . '</dd><dt>By</dt><dd>' . h($item['author_name'] ?: 'Museum') . '</dd><dt>AI used</dt><dd>' . ($item['used_ai'] ? 'Yes' : 'No') . '</dd>' . ($item['live'] ? '<dt>On the site</dt><dd><a href="' . ($item['kind'] === 'story' ? "/exhibit/{$item['slug']}" : "/today?d={$item['live']['day']}") . '">View</a></dd>' : '') . '</dl>';
+    $side = '<dl><dt>Status</dt><dd>' . status_mark($item['status']) . '</dd><dt>By</dt><dd>' . h($item['author_name'] ?: 'Museum') . '</dd><dt>AI used</dt><dd>' . ($item['used_ai'] ? 'Yes' : 'No') . '</dd>' . ($item['live'] ? '<dt>On the site</dt><dd><a href="' . ($item['kind'] === 'day' ? "/today?d={$item['live']['day']}" : piece_path($item['kind'], $item['slug'])) . '">View</a></dd>' : '') . '</dl>';
     if ($item['note']) $side .= '<h2>Editor’s note</h2><p>' . nl2br(h($item['note'])) . '</p>';
     if ($item['status'] === 'submitted' && $editor) $side .= review_panel($item);
     elseif ($item['status'] === 'submitted') $side .= '<form method="post" action="/studio/item?id=' . $item['id'] . '">' . token() . '<input type="hidden" name="id" value="' . $item['id'] . '"><button class="button" name="do" value="withdraw">Take back to edit</button></form>';
@@ -234,7 +243,7 @@ function review_panel(array $item): string {
     elseif ($audit['verdict'] === 'unsafe') $out .= '<p>This cannot be published as it stands.</p>';
     else {
         $out .= tick('checked', 'I opened the sources and checked the names, dates and numbers') . ($audit['verdict'] === 'review' ? tick('accept', 'I have dealt with Copilot’s concerns') : '');
-        if ($item['kind'] === 'story') $out .= text_input('checked_by', 'Checked by (optional)', '', 'A historian or other expert, named publicly with their agreement.', 'maxlength="120"');
+        if ($item['kind'] !== 'day') $out .= text_input('checked_by', 'Checked by (optional)', '', 'A historian or other expert, named publicly with their agreement.', 'maxlength="120"');
         $out .= '<button class="button primary" name="do" value="publish">Publish</button>';
     }
     return $out . '<hr>' . text_box('note', 'Note to the contributor', input('note', 2000), 4, 'Needed to send it back or decline it.') . '<div class="buttons"><button class="button" name="do" value="return">Send back</button><button class="link danger" name="do" value="decline">Decline</button></div></form></section>';
@@ -242,12 +251,12 @@ function review_panel(array $item): string {
 function view_published(array $me): void {
     $bySlug = [];
     foreach (items() as $i) if ($i['slug'] !== '') $bySlug[$i['slug']] = $i['id'];
-    $rows = '';
-    foreach (stories() as $s) $rows .= '<tr><td data-label="Title"><a href="' . (isset($bySlug[$s['slug']]) ? "/studio/item?id={$bySlug[$s['slug']]}" : '/studio/edit?kind=story&amp;replaces=' . h($s['slug'])) . '">' . h($s['title']) . '<small>' . h($s['years']) . '</small></a></td><td data-label="By">' . h($s['by'] ?: 'Museum') . '</td><td data-label="Checked by">' . h($s['checked_by'] ?: 'Not checked') . '</td></tr>';
+    $rows = ['story' => '', 'article' => ''];
+    foreach ([...stories(), ...articles()] as $s) $rows[$s['kind']] .= '<tr><td data-label="Title"><a href="' . (isset($bySlug[$s['slug']]) ? "/studio/item?id={$bySlug[$s['slug']]}" : "/studio/edit?kind={$s['kind']}&amp;replaces=" . h($s['slug'])) . '">' . h($s['title']) . '<small>' . h($s['years'] ?: $s['form']) . '</small></a></td><td data-label="By">' . h($s['by'] ?: 'Museum') . '</td><td data-label="Checked by">' . h($s['checked_by'] ?: 'Not checked') . '</td></tr>';
     $days = '';
     foreach (items() as $i) if ($i['kind'] === 'day' && $i['live']) $days .= '<tr><td data-label="Title"><a href="/studio/item?id=' . $i['id'] . '">' . h($i['live']['title']) . '<small>' . day_label($i['live']['day']) . ' ' . h($i['live']['year']) . '</small></a></td><td data-label="By">' . h($i['live']['by'] ?: 'Museum') . '</td><td data-label="Published">' . when($i['published']) . '</td></tr>';
     $table = fn(string $third, string $body) => "<table><thead><tr><th>Title</th><th>By</th><th>$third</th></tr></thead><tbody>$body</tbody></table>";
-    frame($me, 'Published', '', '<h2>Exhibits</h2>' . $table('Checked by', $rows) . '<h2>Day entries added here</h2>' . ($days ? $table('Published', $days) : '<p class="empty">None yet. The entries that came with the site are in content/events.txt.</p>'), new_buttons());
+    frame($me, 'Published', '', '<h2>Exhibits</h2>' . $table('Checked by', $rows['story']) . '<h2>Articles</h2>' . $table('Checked by', $rows['article']) . '<h2>Day entries added here</h2>' . ($days ? $table('Published', $days) : '<p class="empty">None yet. The entries that came with the site are in content/events.txt.</p>'), new_buttons());
 }
 
 /* ---------- People, donations, account ---------- */

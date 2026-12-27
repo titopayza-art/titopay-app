@@ -16,7 +16,8 @@ function audit_text(array $item): string {
     $f = $item['fields'];
     if ($item['kind'] === 'day') return day_label($f['day']) . " {$f['year']}\n{$f['title']}\n{$f['text']}\nSource: {$f['source']}";
     $sources = implode("\n", array_map(fn($s) => "Source: {$s['t']} {$s['u']}", $f['sources']));
-    return "{$f['title']} ({$f['years']})\n{$f['summary']}\n{$f['figure']}\n{$f['disputed']}\n\n{$f['body']}\n\nPhoto credit: {$f['credit']}\n$sources";
+    $about = $item['kind'] === 'article' ? "Article: {$f['form']}" : trim("{$f['years']}, key figure: {$f['figure']}", ', ');
+    return "{$f['title']} ($about)\n{$f['summary']}\n{$f['disputed']}\n\n{$f['body']}\n\nPhoto credit: {$f['credit']}\n$sources";
 }
 function audit_prompt(array $items): string {
     $prompt = <<<'TXT'
@@ -35,7 +36,7 @@ Answer REVIEW if a submission:
 - accuses a living person of a crime or wrongdoing
 - states dates, numbers, quotations or events that look wrong, invented or unsupported by the sources given
 - describes violence in more graphic detail than the history needs
-- presents one side of a real dispute as settled fact
+- presents one side of a real dispute as settled fact (a piece marked Opinion may argue for a view, but its facts must be right)
 - looks copied from another publication, or is advertising or campaigning
 
 Answer SAFE if none of these apply.

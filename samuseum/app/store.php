@@ -76,9 +76,9 @@ function new_item(string $kind, array $author): array {
     ];
 }
 function blank_fields(string $kind): array {
-    return $kind === 'day'
-        ? ['day' => '', 'year' => '', 'title' => '', 'text' => '', 'source' => '']
-        : ['title' => '', 'years' => '', 'order' => '', 'summary' => '', 'figure' => '', 'disputed' => '', 'body' => '', 'sources' => [], 'art' => 'default', 'image' => '', 'credit' => ''];
+    if ($kind === 'day') return ['day' => '', 'year' => '', 'title' => '', 'text' => '', 'source' => ''];
+    if ($kind === 'article') return ['title' => '', 'form' => '', 'summary' => '', 'disputed' => '', 'body' => '', 'sources' => [], 'art' => 'default', 'image' => '', 'credit' => ''];
+    return ['title' => '', 'years' => '', 'order' => '', 'summary' => '', 'figure' => '', 'disputed' => '', 'body' => '', 'sources' => [], 'art' => 'default', 'image' => '', 'credit' => ''];
 }
 /* Changes whenever the text changes, so an old safety check can never cover new words. */
 function fingerprint(array $item): string { return hash('sha256', json_encode([$item['kind'], $item['fields']], JSON_INVALID_UTF8_SUBSTITUTE)); }
@@ -93,8 +93,9 @@ function field_errors(string $kind, array $f): array {
         if ($f['source'] === '') $errors[] = 'Add a link to a source, starting with https://';
         return $errors;
     }
-    if ($f['years'] === '') $errors[] = 'Say which years it covers.';
-    if (!preg_match('/^\d{1,4}$/', (string)$f['order'])) $errors[] = 'Enter the year it began, in digits.';
+    if ($kind === 'article' && !in_array($f['form'], FORMS, true)) $errors[] = 'Say what kind of article it is.';
+    if ($kind === 'story' && $f['years'] === '') $errors[] = 'Say which years it covers.';
+    if ($kind === 'story' && !preg_match('/^\d{1,4}$/', (string)$f['order'])) $errors[] = 'Enter the year it began, in digits.';
     if ($f['summary'] === '') $errors[] = 'Add a one-sentence summary.';
     if (mb_strlen($f['body']) < 200) $errors[] = 'The text is too short to publish.';
     if (!$f['sources']) $errors[] = 'Add at least one source.';
@@ -103,13 +104,14 @@ function field_errors(string $kind, array $f): array {
 }
 function make_slug(string $title, string $id): string {
     $ascii = strtolower(iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $title) ?: '');
-    $slug = trim(substr(trim(preg_replace('/[^a-z0-9]+/', '-', $ascii), '-'), 0, 60), '-') ?: 'exhibit';
-    $taken = isset(stories()[$slug]) || in_array($slug, array_column(items(), 'slug'), true);
+    $slug = trim(substr(trim(preg_replace('/[^a-z0-9]+/', '-', $ascii), '-'), 0, 60), '-') ?: 'piece';
+    $taken = isset(stories()[$slug]) || isset(articles()[$slug]) || in_array($slug, array_column(items(), 'slug'), true);
     return $taken ? "$slug-" . substr($id, 0, 4) : $slug;
 }
 function publish_item(array $item, string $checkedBy): array {
     $live = $item['fields'] + ['by' => $item['author_name'], 'used_ai' => $item['used_ai'], 'checked_by' => $checkedBy];
-    if ($item['kind'] === 'story' && $item['slug'] === '') $item['slug'] = make_slug($item['fields']['title'], $item['id']);
+    if ($item['kind'] === 'article') $live['date'] = pieces('article')[$item['slug']]['date'] ?? date('Y-m-d');   /* A corrected article keeps its first date. */
+    if ($item['kind'] !== 'day' && $item['slug'] === '') $item['slug'] = make_slug($item['fields']['title'], $item['id']);
     return ['live' => $live, 'status' => 'published', 'note' => '', 'published' => date('c')] + $item;
 }
 

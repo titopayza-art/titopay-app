@@ -188,6 +188,7 @@ function handle(array $me, string $do): void {
 }
 function need_contributor_account(array $me): void { if ($me['role'] === 'owner') throw new Refused('The main editor’s details are set in config.php.'); }
 
+function kind_from(string $value): string { return in_array($value, ['day', 'article'], true) ? $value : 'story'; }
 function read_fields(string $kind, array $before): array {
     if ($kind === 'day') {
         return ['day' => sprintf('%02d-%02d', (int)input('month'), (int)input('dom')), 'year' => (int)input('year') ?: '', 'title' => line('title', 120), 'text' => line('text', 700), 'source' => web_link(input('source', 500))];
@@ -201,11 +202,12 @@ function read_fields(string $kind, array $before): array {
     $image = input('remove_photo') === '1' ? '' : $before['image'];
     $upload = $_FILES['photo'] ?? null;
     if ($upload && $upload['error'] !== UPLOAD_ERR_NO_FILE) $image = save_photo($upload);
-    return [
-        'title' => line('title', 120), 'years' => line('years', 60), 'order' => line('order', 4), 'summary' => line('summary', 300),
+    $fields = [
+        'title' => line('title', 120), 'form' => in_array(input('form'), FORMS, true) ? input('form') : '', 'years' => line('years', 60), 'order' => line('order', 4), 'summary' => line('summary', 300),
         'figure' => line('figure', 200), 'disputed' => line('disputed', 800), 'body' => input('body', 20000), 'sources' => $sources,
         'art' => in_array(input('art'), drawings(), true) ? input('art') : 'default', 'image' => $image, 'credit' => line('credit', 200),
     ];
+    return array_intersect_key($fields, blank_fields($kind));
 }
 function save_photo(array $upload): string {
     if ($upload['error'] !== UPLOAD_ERR_OK || $upload['size'] > 4 * 1024 * 1024 || !is_uploaded_file($upload['tmp_name'])) throw new Refused('The photograph must be under 4 MB. Please choose it again.');
@@ -221,7 +223,7 @@ function drawings(): array {
 }
 function action_save(array $me, bool $submit): never {
     $id = input('id');
-    $kind = input('kind') === 'day' ? 'day' : 'story';
+    $kind = kind_from(input('kind'));
     if ($id !== '') {
         $item = my_item($me, $id);
         if (!can_edit($me, $item)) throw new Refused('This piece is being reviewed. Take it back first if you want to change it.');
@@ -230,10 +232,10 @@ function action_save(array $me, bool $submit): never {
         $slug = input('replaces');
         if ($slug !== '') {
             need_editor($me);
-            if (!isset(stories()[$slug])) throw new Refused('That exhibit could not be found.');
-            foreach (items() as $other) if ($other['slug'] === $slug) throw new Refused('Someone has already started editing this exhibit. Open it from Published.');
+            if ($kind === 'day' || !isset(pieces($kind)[$slug])) throw new Refused('That piece could not be found.');
+            foreach (items() as $other) if ($other['slug'] === $slug) throw new Refused('Someone has already started editing this piece. Open it from Published.');
             $item['slug'] = $slug;
-            $item['author_name'] = stories()[$slug]['by'];
+            $item['author_name'] = pieces($kind)[$slug]['by'];
         }
     }
     $item['fields'] = read_fields($item['kind'], $item['fields']);
@@ -268,13 +270,15 @@ function action_delete(array $me): never {
 }
 function action_import(array $me): never {
     $answer = input('answer', 40000);
-    if (input('kind') === 'story') {
+    $kind = kind_from(input('kind'));
+    if ($kind !== 'day') {
         $s = parse_story($answer);
         if ($s['title'] === '' || $s['body'] === '') throw new Refused('This does not follow the layout in the prompt. It needs a “title:” line, a blank line, then the text.');
-        $item = new_item('story', $me);
+        $item = new_item($kind, $me);
         $item['fields'] = array_intersect_key($s, $item['fields']);
         $item['fields']['image'] = '';
-        $item['fields']['order'] = $s['order'] === 9999 ? '' : (string)$s['order'];
+        if ($kind === 'story') $item['fields']['order'] = $s['order'] === 9999 ? '' : (string)$s['order'];
+        elseif (!in_array($s['form'], FORMS, true)) $item['fields']['form'] = '';
         $item['used_ai'] = true;
         save_item($item);
         go("/studio/edit?id={$item['id']}", 'Copilot’s draft is below. Open every source and correct it before you send it.');
@@ -330,7 +334,7 @@ function action_decide(array $me, string $do): never {
         if ($errors = field_errors($item['kind'], $item['fields'])) throw new Refused(implode(' ', $errors));
         $item = publish_item($item, line('checked_by', 120));
         save_item($item);
-        $path = $item['kind'] === 'story' ? "/exhibit/{$item['slug']}" : "/today?d={$item['fields']['day']}";
+        $path = $item['kind'] === 'day' ? "/today?d={$item['fields']['day']}" : piece_path($item['kind'], $item['slug']);
         send_mail($tell, 'Your piece is published', "“{$title}” is now in the museum, with your name on it:\n" . site_link($path) . "\n\nThank you.");
         go("/studio/item?id={$item['id']}", 'Published.');
     }

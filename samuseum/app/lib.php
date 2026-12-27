@@ -7,12 +7,12 @@ function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'
 function asset(string $p): string { return "/assets/$p?v=" . @filemtime(ROOT . "/assets/$p"); }
 function excerpt(string $s, int $n): string { return mb_strlen($s) <= $n ? $s : rtrim(preg_replace('/\s+\S*$/u', '', mb_substr($s, 0, $n)), ' ,.;:') . '…'; }
 
-/* ---------- Articles: header lines, a blank line, then the text ---------- */
+/* ---------- Exhibits and articles: header lines, a blank line, then the text ---------- */
 function parse_story(string $raw): array {
     $raw = trim(str_replace(["\r\n", "\r"], "\n", $raw));
     $raw = trim(preg_replace('/^```\w*\n|\n```$/', '', $raw));
     [$head, $body] = array_pad(preg_split('/\n\s*\n/', $raw, 2), 2, '');
-    $s = ['title' => '', 'years' => '', 'order' => 9999, 'art' => '', 'image' => '', 'credit' => '', 'summary' => '', 'figure' => '', 'disputed' => '', 'checked_by' => '', 'status' => 'draft', 'sources' => [], 'body' => trim($body)];
+    $s = ['title' => '', 'form' => '', 'date' => '', 'years' => '', 'order' => 9999, 'art' => '', 'image' => '', 'credit' => '', 'summary' => '', 'figure' => '', 'disputed' => '', 'checked_by' => '', 'status' => 'draft', 'sources' => [], 'body' => trim($body)];
     foreach (explode("\n", $head) as $l) {
         if (!preg_match('/^\**([a-z_ ]+?)\**\s*:\**\s*(.*)$/i', trim($l), $m)) continue;
         $k = str_replace(' ', '_', strtolower($m[1])); $v = trim($m[2]);
@@ -24,29 +24,41 @@ function parse_story(string $raw): array {
     if ($s['image'] && !preg_match('/^[a-f0-9]{16}\.(jpg|png|webp)$/', $s['image'])) $s['image'] = '';
     return $s;
 }
-/* Exhibits that ship with the site, plus everything published from Studio. A Studio version replaces a shipped one with the same slug. */
-function stories(): array {
-    static $all;
-    if ($all !== null) return $all;
-    $all = [];
-    foreach (glob(ROOT . '/content/stories/*.txt') ?: [] as $f) {
+/* What ships with the site, plus everything published from Studio. A Studio version replaces a shipped one with the same slug. */
+function pieces(string $kind): array {
+    static $all = [];
+    if (isset($all[$kind])) return $all[$kind];
+    $list = [];
+    foreach (glob(ROOT . '/content/' . ($kind === 'article' ? 'articles' : 'stories') . '/*.txt') ?: [] as $f) {
         $slug = basename($f, '.txt');
-        $all[$slug] = parse_story(file_get_contents($f)) + ['slug' => $slug, 'by' => '', 'used_ai' => true];
+        $list[$slug] = parse_story(file_get_contents($f)) + ['slug' => $slug, 'kind' => $kind, 'by' => '', 'used_ai' => true];
     }
-    foreach (items() as $it) {
-        if ($it['kind'] !== 'story' || !$it['live']) continue;
-        $all[$it['slug']] = $it['live'] + ['slug' => $it['slug']];
-    }
+    foreach (items() as $it) if ($it['kind'] === $kind && $it['live']) $list[$it['slug']] = $it['live'] + ['slug' => $it['slug'], 'kind' => $kind, 'years' => '', 'figure' => '', 'form' => '', 'date' => ''];
+    return $all[$kind] = $list;
+}
+/* Exhibits, in the order the history happened. */
+function stories(): array {
+    $all = pieces('story');
     uasort($all, fn($a, $b) => (int)$a['order'] <=> (int)$b['order'] ?: strcmp($a['title'], $b['title']));
     return $all;
 }
+/* Articles, newest first. */
+function articles(): array {
+    $all = pieces('article');
+    uasort($all, fn($a, $b) => strcmp($b['date'], $a['date']) ?: strcmp($a['title'], $b['title']));
+    return $all;
+}
+const FORMS = ['Profile', 'Explainer', 'Heritage news', 'Opinion'];
+function piece_path(string $kind, string $slug): string { return ($kind === 'article' ? '/article/' : '/exhibit/') . $slug; }
 function story_img(array $s): string { return $s['image'] ? "/uploads/{$s['image']}" : asset("art/{$s['art']}.svg"); }
 function inline(string $t): string {
     $t = h($t);
     $t = preg_replace('/\*\*(.+?)\*\*/u', '<strong>$1</strong>', $t);
     $t = preg_replace('/(?<!\w)\*(\S.*?)\*(?!\w)/u', '<em>$1</em>', $t);
-    return preg_replace('~\[([^\]]+)\]\((https?://[^)\s]+)\)~', '<a href="$2" rel="noopener">$1</a>', $t);
+    $t = preg_replace('~\[([^\]]+)\]\((https?://[^)\s]+)\)~', '<a href="$2" rel="noopener">$1</a>', $t);
+    return preg_replace('~\[([^\]]+)\]\((/[a-z][a-z0-9/-]*)\)~', '<a href="$2">$1</a>', $t);   /* Links to other pages of the museum. */
 }
+function plain(string $t): string { return preg_replace(['/\*+/', '~\[([^\]]+)\]\([^)]*\)~'], ['', '$1'], $t); }
 function prose(string $b): string {
     $o = '';
     foreach (preg_split('/\n\s*\n/', trim($b)) as $p) {

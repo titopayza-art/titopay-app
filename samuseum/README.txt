@@ -27,13 +27,23 @@ The Donate page says "not open yet" until Payfast or bank details are filled in.
 VOLUNTEER CONTRIBUTORS
 1. People apply at samuseum.co.za/contribute.
 2. You approve or decline them in Studio > Contributors. They get the answer by email.
-3. They write exhibits or day entries and send them for review.
+3. They write exhibits, articles or day entries and send them for review.
 4. You run the Copilot safety check, read the piece, open its sources, then publish it, send it back
    with a note, or decline it. Their name appears on the piece and on the Contributors page.
 You can make a trusted contributor an editor. Editors review work and approve people. Only you can
 appoint editors, create password reset links and see donations.
 Email is sent by your web host. If messages do not arrive, create no-reply@samuseum.co.za in cPanel and
 check Email Deliverability there. "Reset link" in Studio works without email.
+
+WHAT GOES WHERE
+- Exhibits: the main story, shown in the order it happened.
+- Articles: single topics, newest first. Each is a Profile, Explainer, Heritage news or Opinion.
+  Opinion pieces carry a notice that the view is the writer's, not the museum's.
+- Today in History: one or two sentences for a day of the year. Every day has at least one entry.
+You can correct any exhibit or article that came with the site from Studio > Published.
+In a text, [words](/exhibit/sharpeville) makes a link to another page of the museum.
+The five profiles and the day entries were written with AI from public sources. Read them against their
+sources before you rely on them, and put a name under "Checked by" when someone has.
 
 THE COPILOT SAFETY CHECK
 Nothing can be published without one. If the text changes afterwards, it must be checked again.
