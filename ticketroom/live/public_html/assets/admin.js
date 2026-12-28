@@ -1,6 +1,6 @@
 // TicketRoom back office. The server enforces every permission; the UI only
 // hides what a role cannot do.
-import { refreshButtons, categoryLabel, barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime, copyLinkHtml, wireCopyLink } from "/assets/core.js";
+import { legalLine, refreshButtons, categoryLabel, barChart, paintMeters, rankList, funnel, features, svgIcon, html, raw, render, $, $$, get, post, put, patch, del, api, money, moneyExact, plural, parseRand, fmtDate, fmtDateTime, header, requireUser, toast, onSubmit, badge, empty, spinner, dialog, confirmDialog, router, roles, me, gate, matchPasswords, emailLinkPage, qrPanel, ApiError, toLocalInput, fromLocalInput, fmtTime, copyLinkHtml, wireCopyLink } from "/assets/core.js";
 import { teamSection, teamActivity } from "/assets/team.js";
 // Today in South Africa, as YYYY-MM-DD.
 const saDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" });
@@ -1599,11 +1599,15 @@ async function siteSettings() {
       <p class="small muted mb-0">Inserted into the Terms, Privacy Policy and PAIA pages. Complete these before launch (CIPC registration, VAT number if registered, address and Information Officer registered with the Information Regulator).</p>
       <form class="stack" id="f-lg"><div class="grid-2">
         <div class="field"><label for="lg-n">Legal entity name</label><input id="lg-n" name="entityName" required maxlength="160" value="${s.legal.entityName}" ${ro}></div>
-        <div class="field"><label for="lg-r">Company registration number <span class="muted">(kept for your records; not shown on the website or in emails)</span></label><input id="lg-r" name="registrationNumber" maxlength="40" value="${s.legal.registrationNumber || ""}" placeholder="2026/123456/07" ${ro}></div>
+        <div class="field"><label for="lg-r">Company registration number</label><input id="lg-r" name="registrationNumber" maxlength="40" value="${s.legal.registrationNumber || ""}" placeholder="2026/123456/07" ${ro}></div>
         <div class="field"><label for="lg-v">VAT number</label><input id="lg-v" name="vatNumber" maxlength="40" value="${s.legal.vatNumber || ""}" ${ro}></div>
         <div class="field"><label for="lg-i">Information Officer</label><input id="lg-i" name="informationOfficer" maxlength="120" value="${s.legal.informationOfficer || ""}" ${ro}></div>
         <div class="field"><label for="lg-a">Physical address</label><input id="lg-a" name="physicalAddress" maxlength="300" value="${s.legal.physicalAddress || ""}" ${ro}></div>
         <div class="field"><label for="lg-p">Postal address</label><input id="lg-p" name="postalAddress" maxlength="300" value="${s.legal.postalAddress || ""}" ${ro}></div></div>
+        <h3 class="mb-0">Website footer</h3>
+        <label class="check"><input type="checkbox" name="showRegistration" ${raw(s.legal.showRegistration ? "checked" : "")} ${ro}><span>Show the registration number in the footer</span></label>
+        <div class="field"><label for="lg-f">Extra footer line <span class="muted">(optional, for example a parent company)</span></label><input id="lg-f" name="footerNote" maxlength="80" value="${s.legal.footerNote || ""}" ${ro}></div>
+        <p class="small muted mb-0">The footer reads: <strong data-lg-preview>${legalLine(s.legal)}</strong></p>
         <input type="hidden" name="website" value="${s.legal.website || "ticketroom.co.za"}">
         <div class="row"><button class="btn btn-dark" ${ro}>Save legal details</button><a class="btn btn-ghost" href="/legal/terms" target="_blank">Preview documents</a></div></form></section>
 
@@ -1666,7 +1670,8 @@ async function siteSettings() {
   });
   $("#f-sp").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); save("support", { email: v.email, phone: v.phone || undefined, responseTime: v.responseTime, signupAlerts: (v.signupAlerts || "").trim() }, "Contact details saved."); });
   $("#f-ai").addEventListener("submit", (e) => { e.preventDefault(); save("chatbot", { enabled: e.target.enabled.checked, aiEnabled: e.target.aiEnabled.checked, greeting: e.target.greeting.value }, "Website chat saved."); });
-  $("#f-lg").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); for (const k of Object.keys(v)) if (!v[k]) delete v[k]; save("legal", v, "Legal details saved."); });
+  $("#f-lg").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); for (const k of Object.keys(v)) if (!v[k]) delete v[k]; v.showRegistration = e.target.showRegistration.checked; save("legal", v, "Legal details saved."); });
+  $("#f-lg").addEventListener("input", (e) => { const f = e.currentTarget; $("[data-lg-preview]").textContent = legalLine({ entityName: f.entityName.value, registrationNumber: f.registrationNumber.value, showRegistration: f.showRegistration.checked, footerNote: f.footerNote.value }); });
   $("#f-vat").addEventListener("submit", (e) => {
     e.preventDefault();
     const f = e.target, rate = Number(String(f.rate.value).replace(",", "."));

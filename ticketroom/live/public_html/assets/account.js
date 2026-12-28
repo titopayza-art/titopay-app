@@ -12,7 +12,7 @@ const nav = () => render($("#sidenav"), html`
   <div class="sect">Tickets</div><a href="#/tickets">My tickets</a><a href="#/orders">Orders</a><a href="#/transfers">Transfers</a><a href="#/waitlists">Waitlists</a><a href="#/resale">Resale</a><a href="#/saved">Saved events</a><a href="#/wrapped" data-wr-nav hidden>Your year</a>
   <div class="sect" data-feature="cashless">Cashless</div><a href="#/wallet" data-feature="cashless">Wallets</a><a href="#/tags" data-feature="cashless">Tags & wristbands</a>
   <div class="sect">Account</div><a href="#/balance" data-feature="accountWallet">TicketRoom wallet</a><a href="#/refunds">Refunds & support</a><a href="#/payment-methods" data-feature="payments">Payment methods</a><a href="#/settings">Settings & privacy</a>
-  <div class="sect" data-wp-nav hidden>Work</div><a href="#/workplace" data-wp-nav hidden>My workplace</a>`);
+  <div class="sect">Work</div><a href="#/workplace" data-wp-nav data-no-tab>My workplace</a>`);
 
 // Tickets people have sent you and you haven't accepted yet: a count on Transfers.
 function transferCount(n) {
@@ -151,7 +151,7 @@ async function tickets() {
       ${many ? html`<div class="tk-dots no-print"><span class="dots" aria-hidden="true">${upcoming.map((_, i) => html`<i class="${i ? "" : "on"}"></i>`)}</span><span data-pos>Ticket 1 of ${upcoming.length}. Swipe for the next one.</span></div>` : ""}`
       : empty("No upcoming tickets yet.", html`<a class="btn btn-primary" href="/">Browse events</a>`)}
     ${past.length ? html`<h2 class="mt-lg">Past & inactive</h2><div class="table-wrap"><table><thead><tr><th>Event</th><th>Date</th><th>Ticket</th><th>Status</th></tr></thead><tbody>
-      ${past.map((t) => html`<tr><td>${t.title}</td><td>${fmtDate(t.starts_at)}</td><td class="mono">${t.code}</td><td>${badge(t.revoked_reason === "resold" ? "resold" : t.revoked_reason === "released" ? "handed back" : t.status)}</td></tr>`)}</tbody></table></div>` : ""}`);
+      ${past.map((t) => html`<tr><td>${t.title}</td><td>${fmtDate(t.starts_at)}</td><td class="mono">${t.code}</td><td>${badge(t.revoked_reason === "resold" ? "resold" : t.revoked_reason === "released" ? "handed back" : t.status === "valid" && new Date(t.ends_at) <= now ? "event ended" : t.status)}</td></tr>`)}</tbody></table></div>` : ""}`);
   if (!offline) wrappedBanner();
   const swipe = $("[data-swipe].many");
   swipe?.addEventListener("scroll", () => {
@@ -766,18 +766,18 @@ async function wpThread(ref, reload) {
   onSubmit($("#wpr", dlg), async (v) => { await post(`/api/me/workplace/queries/${encodeURIComponent(ref)}/messages`, { message: v.message }); dlg.close(); toast("Added. They've been told.", "good"); reload(); });
 }
 async function workplace() {
-  const d = await get("/api/me/workplace");
+  const [d, u] = await Promise.all([get("/api/me/workplace"), me()]);
   const reload = () => workplace();
   render(main, html`${head("My workplace", "The events you work at for organisers on TicketRoom: what you can do, when, and the rules.")}
-    ${d.events.length ? html`<div class="stack">${d.events.map(wpEvent)}</div>` : html`<section class="card">${empty("You're not on an event team right now. When an organiser adds you to their event team, it shows here.")}</section>`}
+    ${d.events.length ? html`<div class="stack">${d.events.map(wpEvent)}</div>` : html`<section class="card">${empty(html`You're not on an event team right now. When an organiser adds you to their team with <strong>${u?.email || "this email address"}</strong>, the event shows here with your scanner, box office and the event's rules.`)}</section>`}
     ${d.events.length ? html`<section class="card mt wp-door"><h2>At the door</h2><ul class="small mb-0">
       <li>Scan every ticket. Each one lets one person in once. If it says ALREADY SCANNED, it shows when it was first used: don't let them in on it, and get help if they say it's theirs.</li>
       <li>A screenshot works like the ticket itself, but only the first scan counts.</li>
       <li>Take cash or card only with a cash-up shift open, and close it when you finish.</li>
       <li>Never give refunds at the door. TicketRoom pays refunds to the buyer.</li>
       <li>Don't share your sign-in. Everything you scan or sell is recorded under your name.</li></ul></section>` : ""}
-    <section class="card mt"><h2>Your queries</h2>${d.queries.length ? html`<ul class="wp-qs">${d.queries.map((q) => html`<li><button class="wp-q" data-wp-q="${q.reference}"><span><strong>${q.subject}</strong><span class="tiny muted"> ${q.reference} · ${fmtDate(q.created_at)}${q.replies ? ` · ${plural(q.replies, "reply", "replies")}` : ""}</span></span>${badge(q.status)}</button></li>`)}</ul>`
-      : html`<p class="muted mb-0">None yet. Use "Get help with a customer" on an event above.</p>`}</section>`);
+    ${d.events.length || d.queries.length ? html`<section class="card mt"><h2>Your queries</h2>${d.queries.length ? html`<ul class="wp-qs">${d.queries.map((q) => html`<li><button class="wp-q" data-wp-q="${q.reference}"><span><strong>${q.subject}</strong><span class="tiny muted"> ${q.reference} · ${fmtDate(q.created_at)}${q.replies ? ` · ${plural(q.replies, "reply", "replies")}` : ""}</span></span>${badge(q.status)}</button></li>`)}</ul>`
+      : html`<p class="muted mb-0">None yet. Use "Get help with a customer" on an event above.</p>`}</section>` : ""}`);
   $$("[data-wp-help]").forEach((b) => b.addEventListener("click", () => wpHelp(d.events.find((e) => e.id === b.dataset.wpHelp), d.topics, reload)));
   $$("[data-wp-q]").forEach((b) => b.addEventListener("click", () => wpThread(b.dataset.wpQ, reload).catch((err) => toast(err.message, "bad"))));
 }
@@ -923,7 +923,8 @@ function welcome() {
   // One account, one portal: organisers and staff have their own.
   if (accountType(u) !== "customer") return wrongAccountPage(u, "customer");
   nav();
-  if (u.staff_events?.length) $$("[data-wp-nav]").forEach((x) => x.removeAttribute("hidden"));
+  // On an event team: My workplace gets its own tab on phones (it is always in the menu).
+  if (u.staff_events?.length) $$("[data-wp-nav]").forEach((x) => x.removeAttribute("data-no-tab"));
   get("/api/me/transfers").then((r) => transferCount(r.incoming.length), () => {});
   pullToRefresh(() => ["", "#/", "#/tickets"].includes(location.hash), () => tickets());
   installPrompt();

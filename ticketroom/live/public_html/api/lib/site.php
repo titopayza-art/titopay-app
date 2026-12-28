@@ -27,7 +27,10 @@ function setting_defaults(): array
             'note' => 'Monday to Friday, 9am to 5pm. Closed on weekends and public holidays.',
         ],
         'support' => ['email' => 'hello@ticketroom.co.za', 'phone' => '', 'responseTime' => '24 to 48 hours', 'signupAlerts' => 'ticketroom.rsa@gmail.com'],
-        'legal' => ['entityName' => 'TicketRoom (Pty) Ltd', 'registrationNumber' => '2026/811077/07', 'vatNumber' => '', 'physicalAddress' => '', 'postalAddress' => '', 'informationOfficer' => '', 'website' => 'ticketroom.co.za'],
+        'legal' => ['entityName' => 'TicketRoom (Pty) Ltd', 'registrationNumber' => '2026/811077/07', 'vatNumber' => '', 'physicalAddress' => '', 'postalAddress' => '', 'informationOfficer' => '', 'website' => 'ticketroom.co.za',
+            // Website footer: the registration number is shown only when switched on; the
+            // optional line (for example a parent company) follows the company name.
+            'showRegistration' => false, 'footerNote' => ''],
         'emails' => ['reminderDayBefore' => true, 'reminderSoon' => true, 'abandonedCheckout' => true, 'abandonedDelayHours' => 1, 'scannerGuide' => true],
         'chatbot' => ['enabled' => true, 'aiEnabled' => true, 'greeting' => "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or listing your own event."],
         // AI Chatbot (lib/ai.php): Gemini is off until turned on. Prices are US cents per
@@ -184,7 +187,8 @@ function setting_clean(string $key, $v): array
             return $c;
         case 'legal':
             return check($v, ['entityName' => R::str(['max' => 160]), 'registrationNumber' => R::str(['optional' => true, 'max' => 40]), 'vatNumber' => R::str(['optional' => true, 'max' => 40]),
-                'physicalAddress' => R::str(['optional' => true, 'max' => 300]), 'postalAddress' => R::str(['optional' => true, 'max' => 300]), 'informationOfficer' => R::str(['optional' => true, 'max' => 120]), 'website' => R::str(['max' => 120])]);
+                'physicalAddress' => R::str(['optional' => true, 'max' => 300]), 'postalAddress' => R::str(['optional' => true, 'max' => 300]), 'informationOfficer' => R::str(['optional' => true, 'max' => 120]), 'website' => R::str(['max' => 120]),
+                'showRegistration' => R::bool(['optional' => true, 'fallback' => false]), 'footerNote' => R::str(['optional' => true, 'max' => 80])]);
         case 'emails': return check($v, ['reminderDayBefore' => R::bool(), 'reminderSoon' => R::bool(), 'abandonedCheckout' => R::bool(), 'abandonedDelayHours' => R::int(['min' => 1, 'max' => 24]), 'scannerGuide' => R::bool(['optional' => true, 'fallback' => true])]);
         case 'chatbot': return check($v, ['enabled' => R::bool(), 'aiEnabled' => R::bool(), 'greeting' => R::str(['max' => 300])]);
         case 'ai':
@@ -403,6 +407,60 @@ function assistant_small_talk(string $question, bool $smart, string $lang = 'en'
     }
     return null;
 }
+// Questions about someone's own tickets, and a confused follow-up ("Huh?") to one.
+const ASSISTANT_MINE_RE = '/\b(?:my|mine)\b.{0,40}\b(?:tickets?|orders?|bookings?|qr(?: ?codes?)?|pass(?:es)?)\b|\bwhere\b.{0,20}\btickets?\b|\b(?:can\'?t|cannot|can not|didn\'?t|did not|haven\'?t|have not|not)\b.{0,20}\b(?:find|see|get|got|receive|received|showing|show|arrived?)\b.{0,30}\btickets?\b|\bi\s+(?:bought|paid|purchased|booked|ordered)\b/iu';
+const ASSISTANT_HUH_RE = '/^\s*(?:huh|eh|what|wat|hmm+|sorry|pardon|come again|meaning|explain|i\'?m confused|confused|i (?:do not|don\'?t) (?:understand|get it)|what do you mean|\?+)\s*[?!.]*\s*$/iu';
+function assistant_about_mine(string $question, array $history): bool
+{
+    if (preg_match(ASSISTANT_MINE_RE, $question)) return true;
+    if (!preg_match(ASSISTANT_HUH_RE, $question)) return false;
+    foreach (array_reverse($history) as $h) if (($h['role'] ?? '') === 'user') return (bool) preg_match(ASSISTANT_MINE_RE, (string) ($h['text'] ?? ''));
+    return false;
+}
+// "Huh?" after an answer: said again more simply, without guessing (no AI).
+function assistant_unclear(string $question, array $history): ?array
+{
+    if (!preg_match(ASSISTANT_HUH_RE, $question)) return null;
+    $prev = '';
+    foreach (array_reverse($history) as $h) if (($h['role'] ?? '') === 'user') { $prev = (string) ($h['text'] ?? ''); break; }
+    if ($prev !== '' && preg_match(ASSISTANT_MINE_RE, $prev)) {
+        return ['source' => 'kb', 'callback' => false, 'link' => '/account#/tickets', 'linkLabel' => 'Sign in to see my tickets', 'suggestions' => ['How do I buy tickets?'],
+            'text' => "Sorry, I wasn't clear. Your tickets are in your TicketRoom account. Sign in with the email address you used at checkout, then open My tickets: each ticket is there with its QR code. Your confirmation email has them too."];
+    }
+    return ['source' => 'kb', 'callback' => false, 'suggestions' => ["What's on this weekend?", 'Where are my tickets?', 'How do refunds work?'],
+        'text' => "Sorry, I wasn't clear. What would you like help with? You can ask about events, tickets you bought, refunds or listing your own event."];
+}
+// A signed-in customer asking about their tickets: answered from their own
+// account (never sent to an AI service), with their upcoming events listed.
+function assistant_my_tickets(array $u, bool $again = false): array
+{
+    $name = first_name($u['fullName'] ?? $u['full_name'] ?? '');
+    $hi = $name !== 'there' ? "Hi $name, you're signed in." : "You're signed in.";
+    $now = now_iso();
+    $where = "FROM tickets t JOIN events e ON e.id = t.event_id WHERE t.owner_user_id = ? AND t.status = 'valid' AND COALESCE(t.visit_ends_at, e.ends_at) > ?";
+    $n = row("SELECT COUNT(*) AS tickets, COUNT(DISTINCT t.event_id) AS events $where", [$u['id'], $now]);
+    $count = fn(int $k, string $one) => $k . ' ' . $one . ($k === 1 ? '' : 's');
+    if ((int) $n['tickets'] > 0) {
+        $list = rows("SELECT e.title, COALESCE(t.visit_starts_at, e.starts_at) AS starts_at, COUNT(*) AS n $where
+                       GROUP BY e.id, e.title, COALESCE(t.visit_starts_at, e.starts_at) ORDER BY starts_at LIMIT 5", [$u['id'], $now]);
+        $lines = array_map(fn($r) => "• {$r['title']}, " . when_str($r['starts_at']) . ', ' . $count((int) $r['n'], 'ticket'), $list);
+        $more = (int) $n['events'] > count($list) ? "\n• and " . $count((int) $n['events'] - count($list), 'more event') : '';
+        // "Huh?" after this answer: the same, said more simply.
+        if ($again) return ['source' => 'account', 'callback' => false, 'link' => '/account#/tickets', 'linkLabel' => 'Open My tickets', 'suggestions' => ['Can I send a ticket to a friend?'],
+            'text' => "Sorry, I wasn't clear. You have " . $count((int) $n['tickets'], 'ticket') . ($list && (int) $n['events'] === 1 ? " for {$list[0]['title']}" : '') . '. They are saved in your TicketRoom account under My tickets. Tap Open My tickets below and each ticket opens with its QR code, ready to scan at the door.'];
+        return ['source' => 'account', 'callback' => false, 'link' => '/account#/tickets', 'linkLabel' => 'Open My tickets', 'suggestions' => ['Can I send a ticket to a friend?', 'How do refunds work?'],
+            'text' => "$hi You have " . $count((int) $n['tickets'], 'ticket') . ' for ' . $count((int) $n['events'], 'upcoming event') . ":\n" . implode("\n", $lines) . "$more\n\n"
+                . 'Open My tickets to show the QR codes. Open them once before you leave home and they still work if the signal at the venue is bad.'];
+    }
+    $pending = (int) val("SELECT COUNT(*) FROM orders WHERE user_id = ? AND status = 'pending_payment' AND created_at > ?", [$u['id'], iso_in(-86400)]);
+    $last = row("SELECT e.title, COALESCE(t.visit_starts_at, e.starts_at) AS starts_at FROM tickets t JOIN events e ON e.id = t.event_id
+                  WHERE t.owner_user_id = ? AND COALESCE(t.visit_ends_at, e.ends_at) <= ? ORDER BY starts_at DESC LIMIT 1", [$u['id'], $now]);
+    return ['source' => 'account', 'callback' => true, 'link' => $pending ? '/account#/orders' : '/account#/tickets', 'linkLabel' => $pending ? 'Open Orders' : 'Open My tickets', 'suggestions' => ["What's on this weekend?"],
+        'text' => "$hi There are no upcoming tickets on this account."
+            . ($last ? " Your last event was {$last['title']} on " . sa_time($last['starts_at'], 'j F Y') . '.' : '')
+            . ($pending ? ' You have an order waiting for payment: finish it under Orders.' : '')
+            . "\n\nIf you bought with a different email address, sign out and sign in with that one. If you paid and your tickets are missing after 15 minutes, request a callback and our team will sort it out."];
+}
 const ASSISTANT_HUMAN_RE = '/\b(call ?back|call me|phone me|speak to|talk to|human|real person|agent|consultant|complain|complaint|escalate)\b/i';
 // Which AI service may answer now: 'gemini' (AI Chatbot), 'claude' (the older
 // option in config.php), or null (the standard answers only).
@@ -435,10 +493,15 @@ function assistant_reply(string $question, array $history, string $conversation,
     $top = $ranked[0] ?? null;
     $out = null;
     $ai = null;
-    $chat = assistant_small_talk($question, $cfg['chatbot']['enabled'] && ai_blocked($cfg['ai']) === null, $say);
-    $asked = !$chat && (bool) preg_match(ASSISTANT_HUMAN_RE, $question);
-    $engine = !$chat && !$asked && !empty($gate['ai']) ? assistant_ai_engine($cfg) : null;
-    if ($chat) {
+    // A signed-in customer asking about their own tickets is answered from their account.
+    $who = user();
+    $mine = $who && account_type($who) === 'customer' && assistant_about_mine($question, $history) && !preg_match(ASSISTANT_HUMAN_RE, $question) ? assistant_my_tickets($who, (bool) preg_match(ASSISTANT_HUH_RE, $question)) : null;
+    $chat = $mine ? null : (assistant_unclear($question, $history) ?? assistant_small_talk($question, $cfg['chatbot']['enabled'] && ai_blocked($cfg['ai']) === null, $say));
+    $asked = !$mine && !$chat && (bool) preg_match(ASSISTANT_HUMAN_RE, $question);
+    $engine = !$mine && !$chat && !$asked && !empty($gate['ai']) ? assistant_ai_engine($cfg) : null;
+    if ($mine) {
+        $out = $mine;
+    } elseif ($chat) {
         $out = $chat;
     } elseif ($asked) {
         // The chat opens the callback form right under this reply.
@@ -467,18 +530,19 @@ function assistant_reply(string $question, array $history, string $conversation,
     $sameQuestion = mb_strtolower(trim($question, " ?.\t\n"));
     $related = array_slice(array_map(fn($x) => $x['article']['question'], array_values(array_filter($ranked, fn($x) => $x['score'] >= 3 && $x['article']['id'] !== $articleId
         && mb_strtolower(trim($x['article']['question'], " ?.")) !== $sameQuestion))), 0, 3);
-    // Questions are kept without email addresses, phone, ID or card numbers (POPIA).
+    // Questions are kept without email addresses, phone, ID or card numbers (POPIA). An
+    // answer from the person's own account is a standard answer (kb) in the log.
     q('INSERT INTO chat_messages (conversation, question, answer, source, article_id, created_at, ai_model, tokens_in, tokens_out, ai_tools, escalated, latency_ms, ai_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        [$conversation, mb_substr(ai_redact($question), 0, 500), mb_substr($out['text'], 0, 2000), $out['source'], $articleId, now_iso(), $ai['model'] ?? null,
+        [$conversation, mb_substr(ai_redact($question), 0, 500), mb_substr($out['text'], 0, 2000), $out['source'] === 'account' ? 'kb' : $out['source'], $articleId, now_iso(), $ai['model'] ?? null,
          isset($ai['tokensIn']) ? $ai['tokensIn'] : null, isset($ai['tokensOut']) ? $ai['tokensOut'] : null, !empty($ai['tools']) ? json_encode($ai['tools']) : null,
          $asked || !empty($out['escalated']) ? 1 : 0, $ai['latencyMs'] ?? null, $ai['note'] ?? null]);
-    if ($chat || (!$related && !empty($out['suggestions']))) $related = $out['suggestions'] ?? [];
+    if ($chat || $mine || (!$related && !empty($out['suggestions']))) $related = $out['suggestions'] ?? [];
     // Past a personal limit: the notice, with the standard answer when there is one.
     $notice = ($gate['notice'] ?? null) === 'limit' ? 'limit' : null;
     if ($notice && $out['source'] === 'fallback') { $out['text'] = AIG_LIMIT_TEXT; $out['callback'] = false; $related = []; }
     // The language of the reply, for screen readers: Gemini follows the person, so it is only known when picked.
     $replyLang = $out['source'] === 'ai' ? ($lang !== 'auto' && isset(SA_LANGS[$lang]) ? $lang : null) : (sa_say($say, 'greet') !== null || $say === 'en' ? $say : null);
-    return ['id' => last_id(), 'text' => $out['text'], 'link' => $out['article']['link_url'] ?? null, 'callback' => (bool) $out['callback'], 'lang' => $replyLang, 'notice' => $notice,
+    return ['id' => last_id(), 'text' => $out['text'], 'link' => $out['link'] ?? $out['article']['link_url'] ?? null, 'linkLabel' => $out['linkLabel'] ?? null, 'callback' => (bool) $out['callback'], 'lang' => $replyLang, 'notice' => $notice,
         'suggestions' => $related, 'hours' => $hours, 'source' => $out['source'], 'cards' => $out['cards'] ?? [], 'ticketHelp' => (bool) ($out['ticketHelp'] ?? false), 'callbackForm' => !empty($out['callbackForm'])];
 }
 // Optional smart answers: Claude, grounded only in the knowledge base. Called

@@ -457,7 +457,7 @@ async function main() {
       assert(/^\/events\/[a-z0-9-]+$/.test(card.href) && /(From R\d[\d ]*\.\d{2}|Free|Sold out|Details)/.test(card.text) && card.h >= 44, js(card));
       await vp.fill("#chat-in", "Where are my tickets?");
       await vp.press("#chat-in", "Enter");
-      await vp.waitForSelector(".chat-secure a[href='/account']", { timeout: 20000 });
+      await vp.waitForSelector(".chat-secure a[href='/account#/tickets']", { timeout: 20000 });
       assert(!(await vp.$(".msg.typing")), "typing dots left behind");
       // Asking for a call: the form opens in the chat and the reference comes back as a reply.
       q(`DELETE FROM rate_limits WHERE "key" LIKE 'callback%'`);

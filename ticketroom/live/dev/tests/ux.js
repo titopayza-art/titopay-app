@@ -673,7 +673,9 @@ async function linkSweep(F, sessions) {
   // nothing is hidden off the edge any more, and Account opens every section.
   await test("U11 the portal menu on a phone shows everything there is (tab bar, then Account)", () => onPage(PHONE, sessions.customer, "/account#/tickets", async (p) => {
     const r = await p.evaluate(() => ({ strip: getComputedStyle(document.querySelector(".side") || document.querySelector("#sidenav")).display, tabs: [...document.querySelectorAll(".tabbar a, .tabbar button")].map((e) => e.innerText.trim()), over: document.querySelector(".tabbar").scrollWidth > document.querySelector(".tabbar").clientWidth + 1 }));
-    assert(r.strip === "none" && r.tabs.length === 4 && r.tabs[3] === "Account" && !r.over, JSON.stringify(r));
+    // Four tabs, or five for someone on an event team (Workplace), then Account.
+    const team = r.tabs.includes("Workplace");
+    assert(r.strip === "none" && r.tabs.length === (team ? 5 : 4) && r.tabs.at(-1) === "Account" && (!team || r.tabs[1] === "Workplace") && !r.over, JSON.stringify(r));
     await p.locator(".tabbar .tab-more").click();
     const menu = await p.$$eval("dialog[open] .sheet-nav a", (as) => as.map((a) => a.getAttribute("href")));
     const all = await p.$$eval("#sidenav a", (as) => as.map((a) => a.getAttribute("href")));

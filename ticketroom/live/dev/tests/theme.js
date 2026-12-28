@@ -4,6 +4,7 @@
 //   TH3 in dark mode the ticket and its QR code stay white so they scan
 //   TH4 the light page is unchanged where nothing was asked for (body, cards, text)
 //   TH5 no company registration number on the website, legal pages or emails
+//       (unless an admin switches it on for the footer: tests/footer.js)
 //
 //   node tests/theme.js <dir from serve.sh> <port>
 const fs = require("fs");
@@ -121,9 +122,12 @@ const REG = /811077|Reg\.\s*no\.|registration number 20/i;
         assert(!REG.test(html), `legal/${slug}: ${html.match(REG)}`);
       }
       await ctx.close();
-      for (const f of ["api/lib/messaging.php", "api/routes/organiser.php", "assets/core.js", "assets/legal.js"]) {
+      for (const f of ["api/lib/messaging.php", "api/routes/organiser.php", "assets/legal.js"]) {
         assert(!REG.test(fs.readFileSync(path.join(WEB, f), "utf8")), `${f} still has the number`);
       }
+      // The footer can show it only when an admin switches it on (Site settings, Legal
+      // details); the number itself is never written into the page code.
+      assert(!/811077/.test(fs.readFileSync(path.join(WEB, "assets/core.js"), "utf8")), "assets/core.js has the number written in");
       // A real email from the outbox (the sign-up above sent one).
       const rows = require("child_process").execFileSync("php", [path.join(__dirname, "..", "dbq.php"), DATA, "SELECT body FROM message_outbox ORDER BY created_at DESC LIMIT 20", "[]"], { encoding: "utf8" });
       const bodies = JSON.parse(rows || "[]").map((r) => r.body);

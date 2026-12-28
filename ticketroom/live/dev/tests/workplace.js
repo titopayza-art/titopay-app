@@ -181,7 +181,10 @@ async function signUp(email, name) {
         const card = p.locator(`[data-wp-ev="${E.id}"]`);
         const text = await card.innerText();
         assert(/Scan tickets at the gate/.test(text) && /Sell tickets at the box office/.test(text) && /Cash, Yoco/.test(text) && /Meet at gate B/.test(text), `card text ${text.slice(0, 300)}`);
-        assert(await p.locator('a[href="#/workplace"]').count() === 1, "menu link missing");
+        assert(await p.locator('#sidenav a[href="#/workplace"]').count() === 1, "menu link missing");
+        // On an event team, My workplace has its own tab on a phone.
+        await p.waitForSelector('.tabbar a[href="#/workplace"]', { timeout: 5000 }).catch(() => {});
+        assert(await p.locator('.tabbar a[href="#/workplace"]').count() === 1, "no Workplace tab on the phone");
         const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert(wide <= 1, `sideways scroll ${wide}px (${scheme})`);
         if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `workplace-phone-${scheme}.png`), fullPage: true });
@@ -233,13 +236,20 @@ async function signUp(email, name) {
       if (SHOTS) await op.locator("[data-team-notes]").screenshot({ path: path.join(SHOTS, "organiser-team-notes.png") });
       assert(!oerr.length, `organiser page errors: ${oerr.join(" | ")}`);
       await oc.close();
-      // Someone not on a team has no Work menu.
-      const nc = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      // Someone not on a team: My workplace is in the menu and says how to join a team
+      // (with their own email); on a phone it has no tab of its own.
+      const nc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
       await nc.addCookies(Object.entries(outsider.cookies).map(([name, value]) => ({ name, value, url: BASE })));
       const np = await nc.newPage();
       await np.goto(`${BASE}/account#/tickets`);
-      await np.waitForSelector("#sidenav a[href='#/tickets']");
-      assert(!(await np.locator("a[href='#/workplace']").isVisible()), "Work menu shown to someone not on a team");
+      await np.waitForSelector(".tabbar a[href='#/tickets']");
+      assert(await np.locator("#sidenav a[href='#/workplace']").count() === 1, "My workplace missing from the menu");
+      assert(await np.locator(".tabbar a[href='#/workplace']").count() === 0, "Workplace tab shown to someone not on a team");
+      await np.goto(`${BASE}/account#/workplace`);
+      await np.waitForSelector("main .empty");
+      const ntxt = await np.locator("main").innerText();
+      assert(/not on an event team/.test(ntxt) && /outsider\+[^@\s]+@example\.test/.test(ntxt), `empty workplace: ${ntxt.slice(0, 240)}`);
+      assert(!/Your queries/.test(ntxt), "queries card shown with no events and no queries");
       await nc.close();
     } finally { await browser.close(); }
   });

@@ -162,11 +162,19 @@ const ids = [];
     "consent is stored once with time, text version and the text's hash", consent);
   await A.c.call("POST", `${A.base}/verification/consent`, { accept: true, version: v.electronic.consent.version });
   ok(q("SELECT count(*) AS n FROM kyc_consents WHERE organiser_id = ?", [A.orgId])[0].n === 1, "asked once: a second consent adds nothing");
+  // Every web request runs due background jobs after its reply has gone out, so the
+  // checks may start as soon as the submit has answered. Hold that job back while the
+  // queue is looked at; the worker (cron --all) below still runs it.
+  const hold = (until) => q("SELECT count(*) AS n FROM job_runs WHERE name = 'verification-checks'")[0].n > 0
+    ? q("UPDATE job_runs SET last_run = ? WHERE name = 'verification-checks'", [until])
+    : q("INSERT INTO job_runs (name, last_run) VALUES ('verification-checks', ?)", [until]);
+  hold(Math.floor(Date.now() / 1000) + 600);
   const sub = await A.c.call("POST", `${A.base}/events/${evA.id}/submit`, {});
   ok(sub.status === "pending_approval", "with consent the event is submitted");
   const queued = q("SELECT check_type, status FROM kyc_checks WHERE organiser_id = ? ORDER BY check_type", [A.orgId]);
   ok(queued.length === 2 && queued.every((x) => x.status === "queued"), "the checks are queued, not run in the request", queued);
   ok((await mock("/__mock/calls")).calls.length === callsBefore, "VerifyNow was not called during the request");
+  hold(0);
   ok(await drain(A.orgId), "the background worker finishes the checks");
   const saidA = latest(A.orgId, "said");
   ok(saidA.status === "passed" && latest(A.orgId, "aml_person").status === "passed", "SA ID and sanctions checks pass", [saidA.status, latest(A.orgId, "aml_person").status]);

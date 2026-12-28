@@ -587,7 +587,7 @@ export const badge = (status) => {
     // electronic checks (VerifyNow)
     not_started: "plain", passed: "good", review: "warn", error: "bad", running: "warn", superseded: "plain",
     // Promote
-    posted: "good", ended: "plain",
+    posted: "good", ended: "plain", "event ended": "plain",
     // Waitlists and TicketRoom Exchange
     resold: "info", "handed back": "plain", sold: "good", "paid to you": "good", "up for resale": "warn", "offered to waitlist": "warn", "being paid": "warn", waiting: "warn", offered: "warn", left: "plain", closed: "plain", "ticket offered": "info", manual_pending: "warn" };
   const text = String(status || "").replace(/_/g, " ");
@@ -898,7 +898,7 @@ export function footer(el) {
       <details class="footer-links footer-sec" open><summary><h4>Organisers & vendors</h4></summary><ul><li><a href="/sell">Sell tickets</a></li><li><a href="/advertise">Advertise your business</a></li><li><a href="/organisers">Organiser portal</a></li><li data-feature="pos"><a href="/pos">Vendor POS</a></li></ul></details>
       <details class="footer-company footer-sec" open><summary><h4>Company</h4></summary><ul><li><a href="/about">About TicketRoom</a></li><li><a href="/partners">Retail &amp; Partners</a></li><li><a href="/careers">Careers</a></li></ul></details>
     </div><div class="footer-legal-row"><span class="footer-legal-title">Legal</span><ul class="footer-legal-links"><li><a href="/legal/terms-of-use">Terms of Use</a></li><li><a href="/legal/terms">Terms and Conditions</a></li><li><a href="/legal/privacy">Privacy Policy</a></li><li><a href="/legal/cookies">Cookie Policy</a></li><li><a href="/legal/paia">PAIA manual</a></li><li><a href="/unsubscribe">Unsubscribe</a></li><li><button type="button" class="btn-link footer-link" data-cookie-settings>Cookie settings</button></li></ul></div>
-    <div class="legal-line"><div class="legal-details"><span class="legal-identity">© ${new Date().getFullYear()} TicketRoom (Pty) Ltd</span><span class="legal-rights">All rights reserved.</span></div><div class="legal-actions" data-legal-actions><button type="button" class="country-btn footer-link" data-country><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>${countryLabel()}</span><span class="country-chevron">${svgIcon("chevron", 14)}</span></button></div></div></div>`);
+    <div class="legal-line"><div class="legal-details"><span class="legal-identity" data-legal-identity>${legalLine()}</span><span class="legal-rights">All rights reserved.</span></div><div class="legal-actions" data-legal-actions><button type="button" class="country-btn footer-link" data-country><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>${countryLabel()}</span><span class="country-chevron">${svgIcon("chevron", 14)}</span></button></div></div></div>`);
   $("[data-sub]", el).append(subscribeForm("footer"));
   // Phones: the link sections fold away (tap a heading to open). Wider screens show them all.
   const wide = matchMedia("(min-width: 800px)");
@@ -910,7 +910,24 @@ export function footer(el) {
   $("[data-legal-actions]", el).append(themeButton("country-btn footer-link theme-btn"));
   cookieBanner();
   siteExtras().catch(() => {});
+  siteInfo().then((s) => {
+    const x = $("[data-legal-identity]", el);
+    if (!s?.legal || !x) return;
+    // Each part on its own: a narrow screen breaks the line between parts, never
+    // inside the name or the number (the extra line may wrap if it is long). The
+    // dots between parts are drawn by tr.css and hidden at the start of a line.
+    const span = ([t, keep]) => Object.assign(document.createElement("span"), { textContent: t, className: keep ? "nowrap" : "" });
+    x.replaceChildren(...legalParts(s.legal).map(span));
+  }).catch(() => {});
 }
+// The company line at the foot of every page, from Site settings, Legal details:
+// [text, kept on one line].
+function legalParts(L = {}) {
+  const reg = L.showRegistration && String(L.registrationNumber || "").trim();
+  const note = String(L.footerNote || "").trim();
+  return [[`© ${new Date().getFullYear()} ${String(L.entityName || "").trim() || "TicketRoom (Pty) Ltd"}`, true], reg && [`Reg. no. ${reg}`, true], note && [note, false]].filter(Boolean);
+}
+export const legalLine = (L) => legalParts(L).map(([t]) => t).join(" · ");
 
 // ---------- feedback and problem reports ----------
 // What it is about, what happened, an optional screenshot (made smaller on the device
@@ -1231,7 +1248,7 @@ function chatText(t) {
     const own = u.host === location.host || /(^|\.)ticketroom\.co\.za$/.test(u.hostname);
     const maps = u.hostname === "www.google.com" && u.pathname.startsWith("/maps");
     if (!own && !maps) return html`${part}`;
-    return html`<a href="${own ? u.pathname + u.search + u.hash : u.href}"${raw(own ? "" : ' target="_blank" rel="noopener"')}>${own ? u.pathname : "Open the map"}</a>${rest}`;
+    return html`<a href="${own ? u.pathname + u.search + u.hash : u.href}"${raw(own ? "" : ' target="_blank" rel="noopener"')}>${own ? u.host + (u.pathname === "/" ? "" : u.pathname) : "Open the map"}</a>${rest}`;
   });
 }
 // An event the assistant found: drawn from TicketRoom's own data, not from the AI's words.
@@ -1278,6 +1295,9 @@ const CHAT_LIMIT_TEXT = "You\u2019ve reached the current AI conversation limit. 
 const CHAT_VERIFY_TEXT = "Please complete a quick security check to continue.";
 function chatWidget(s) {
   const KEY = "tr_chat_v1";
+  // Who is signed in (already known to the page): a greeting by name, and the tickets box knows.
+  let who = null;
+  me().then((u) => { who = u; }).catch(() => {});
   let state; try { state = JSON.parse(store.get(KEY) || "null"); } catch { state = null; }
   if (!state?.conversation) state = { conversation: idem().replace(/[^A-Za-z0-9]/g, "").slice(0, 24), log: [] };
   // South Africa's official languages: "auto" answers in the language people write in.
@@ -1305,9 +1325,9 @@ function chatWidget(s) {
   const bubble = (m) => {
     const el = document.createElement("div");
     el.className = `msg ${m.role}`;
-    render(el, html`<p${raw(/^[a-z]{2,3}$/.test(m.lang || "") ? ` lang="${m.lang}"` : "")}>${chatText(m.text)}</p>${m.link ? html`<a class="small" href="${m.link}">Open this page ${svgIcon("arrow", 14)}</a>` : ""}
+    render(el, html`<p${raw(/^[a-z]{2,3}$/.test(m.lang || "") ? ` lang="${m.lang}"` : "")}>${chatText(m.text)}</p>${m.link ? html`<a class="small" href="${m.link}">${m.linkLabel || "Open this page"} ${svgIcon("arrow", 14)}</a>` : ""}
       ${m.cards?.length ? html`<div class="chat-cards">${m.cards.map(chatCard)}</div>` : ""}
-      ${m.ticketHelp ? html`<div class="chat-secure"><p class="small mb-0"><strong>Your tickets</strong><br>For your privacy the assistant cannot see orders or tickets. Sign in with the email you used at checkout to see them, each with its QR code. Your confirmation email also has them as a PDF.</p><a class="btn btn-primary btn-sm" href="/account">Open My tickets</a></div>` : ""}
+      ${m.ticketHelp ? html`<div class="chat-secure"><p class="small mb-0"><strong>Your tickets</strong><br>${who ? "You're signed in: your tickets are under My tickets, each with its QR code. If you bought with another email address, sign in with that one." : "Sign in with the email address you used at checkout to see them, each with its QR code. Your confirmation email also has them as a PDF."}</p><a class="btn btn-primary btn-sm" href="/account#/tickets">Open My tickets</a></div>` : ""}
       ${m.notice === "limit" ? html`<div class="row chat-limit"><a class="btn btn-ghost btn-sm" href="/help">Help Centre</a><a class="btn btn-ghost btn-sm" href="/contact">Contact support</a></div>` : ""}
       ${m.callback ? html`<button class="chat-action" data-cbq>${svgIcon("phone", 14)}Request a callback</button>` : ""}
       ${m.suggestions?.length ? html`<div class="chips">${m.suggestions.map((q) => html`<button class="chip" data-q="${q}">${q}</button>`)}</div>` : ""}
@@ -1357,7 +1377,9 @@ function chatWidget(s) {
   const draw = () => {
     log.textContent = "";
     const l = langOf();
-    bubble({ role: "assistant", lang: l?.greet ? l.code : "", text: l?.greet || s.chatbot.greeting || "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or selling tickets." });
+    const greeting = s.chatbot.greeting || "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or selling tickets.";
+    const first = String(who?.full_name || "").trim().split(/\s+/)[0];
+    bubble({ role: "assistant", lang: l?.greet ? l.code : "", text: l?.greet || (first ? (/^Hi\b,?/.test(greeting) ? greeting.replace(/^Hi\b,?/, `Hi ${first},`) : `Hi ${first}. ${greeting}`) : greeting) });
     $("#chat-in").placeholder = l?.placeholder || "Ask a question…";
     state.log.forEach(bubble);
     $(".chat-starters", panel).hidden = state.log.length > 0;
@@ -1416,7 +1438,7 @@ function chatWidget(s) {
       if (r.verify) { const ok = await startSession(true); r = await send(ok ? {} : { standard: true }); if (r.verify) r = await send({ standard: true }); }
       typing.remove(); live?.remove();
       if (r.notice === "limit" && r.text !== CHAT_LIMIT_TEXT) { const n = { role: "assistant", text: CHAT_LIMIT_TEXT, notice: "limit" }; state.log.push(n); bubble(n); }
-      const m = { role: "assistant", id: r.id, text: r.text, lang: r.lang || "", link: r.link, callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp, notice: r.text === CHAT_LIMIT_TEXT ? "limit" : undefined };
+      const m = { role: "assistant", id: r.id, text: r.text, lang: r.lang || "", link: r.link, linkLabel: r.linkLabel || "", callback: r.callback, suggestions: r.suggestions, cards: r.cards || [], ticketHelp: !!r.ticketHelp, notice: r.text === CHAT_LIMIT_TEXT ? "limit" : undefined };
       state.log.push(m); bubble(m);
       // "Call me back": the form opens under the reply, with the question before it.
       if (r.callbackForm) openCallback(state.log.filter((x) => x.role === "user").slice(-2, -1)[0]?.text || "");
@@ -2381,7 +2403,7 @@ if (typeof window !== "undefined" && typeof MutationObserver !== "undefined") {
 // The bar is drawn from the side menu, so counts and switched-off features
 // follow it.
 const TABS = {
-  customer: { tabs: [["#/tickets", "My tickets"], ["#/orders", "Orders"], ["#/transfers", "Transfers"]], more: ["Account", "user"], title: "Your account", home: "/tickets" },
+  customer: { tabs: [["#/tickets", "My tickets"], ["#/workplace", "Workplace"], ["#/orders", "Orders"], ["#/transfers", "Transfers"]], more: ["Account", "user"], title: "Your account", home: "/tickets" },
   organiser: { tabs: [["#/", "Dashboard"], ["#/events", "Events"], ["/scan", "Scanner"], ["#/finance", "Finance"], ["#/team", "Team"]], more: ["More", "more"], title: "Menu" },
   admin: { tabs: [["#/", "Overview"], ["#/lookup", "Orders"], ["#/organisers", "Organisers"], ["#/events", "Events"], ["#/support", "Support"]], more: ["More", "more"], title: "Menu" },
 };
@@ -2396,7 +2418,7 @@ function tabBar(portal) {
     bar.setAttribute("aria-label", "Sections");
     document.body.append(bar);
     document.body.classList.add("has-tabbar");
-    new MutationObserver(drawTabBar).observe($("#sidenav"), { childList: true, subtree: true, characterData: true });
+    new MutationObserver(drawTabBar).observe($("#sidenav"), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-no-tab"] });
     features().then(drawTabBar);
   }
   drawTabBar();
@@ -2404,7 +2426,7 @@ function tabBar(portal) {
 function drawTabBar() {
   const bar = $(".tabbar"), side = $("#sidenav"), cfg = TABS[tabPortal];
   if (!bar || !side || !cfg) return;
-  const tabs = cfg.tabs.map(([href, label]) => [side.querySelector(`a[href="${href}"]`), href, label]).filter(([a]) => shownLink(a)).slice(0, 4);
+  const tabs = cfg.tabs.map(([href, label]) => [side.querySelector(`a[href="${href}"]`), href, label]).filter(([a]) => shownLink(a) && !a.hasAttribute("data-no-tab")).slice(0, 4);
   // Something waiting in a section that has no tab of its own: a dot on More.
   const elsewhere = $$(".count", side).some((c) => shownLink(c.closest("a")) && !tabs.some(([a]) => a.contains(c)));
   // Drawn again only when a tab, a count or the dot changed, so the bar does not blink.

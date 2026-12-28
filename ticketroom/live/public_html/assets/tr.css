@@ -366,7 +366,9 @@ body.venue .link-card a:not(.btn) { color: #F6C46B; }
 .footer-legal-links .footer-link { color: #DCE5F5; font: inherit; }
 .legal-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; border-top: 1px solid rgba(255,255,255,.1); margin-top: 16px; padding-top: 16px; font-size: .76rem; }
 .legal-details { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 18px; color: #AFC0DD; }
-.legal-identity { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.legal-identity { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 18px; overflow: hidden; }
+.legal-identity > span + span { position: relative; }
+.legal-identity > span + span::before { content: "·"; position: absolute; left: -11px; color: #7183A1; }
 .legal-rights { color: #8799B7; }
 .legal-details > * + * { position: relative; }
 .legal-details > .legal-rights::before { content: "·"; position: absolute; left: -11px; color: #7183A1; }
