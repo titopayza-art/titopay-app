@@ -199,7 +199,9 @@ route('POST', '/api/public/events/:slug/view', function ($a) {
     $eventId = val("SELECT id FROM events WHERE slug = ? AND status = 'published' AND is_test = 0 AND ends_at > ?", [$a['slug'], now_iso()]);
     if (!$eventId) return ['saved' => false];
     q('INSERT INTO recently_viewed_events (user_id, event_id, viewed_at) VALUES (?,?,?) ON CONFLICT(user_id,event_id) DO UPDATE SET viewed_at = excluded.viewed_at', [$u['id'], $eventId, now_iso()]);
-    q('DELETE FROM recently_viewed_events WHERE user_id = ? AND event_id NOT IN (SELECT event_id FROM recently_viewed_events WHERE user_id = ? ORDER BY viewed_at DESC LIMIT 20)', [$u['id'], $u['id']]);
+    // Keep the 20 most recent. (MySQL refuses LIMIT inside IN (...), so find the 20th time first.)
+    $cut = val('SELECT viewed_at FROM recently_viewed_events WHERE user_id = ? ORDER BY viewed_at DESC LIMIT 1 OFFSET 19', [$u['id']]);
+    if ($cut) q('DELETE FROM recently_viewed_events WHERE user_id = ? AND viewed_at < ?', [$u['id'], $cut]);
     return ['saved' => true];
 });
 route('GET', '/api/public/recently-viewed', function () {
