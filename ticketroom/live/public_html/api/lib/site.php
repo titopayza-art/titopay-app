@@ -542,7 +542,7 @@ function assistant_reply(string $question, array $history, string $conversation,
     if ($notice && $out['source'] === 'fallback') { $out['text'] = AIG_LIMIT_TEXT; $out['callback'] = false; $related = []; }
     // The language of the reply, for screen readers: Gemini follows the person, so it is only known when picked.
     $replyLang = $out['source'] === 'ai' ? ($lang !== 'auto' && isset(SA_LANGS[$lang]) ? $lang : null) : (sa_say($say, 'greet') !== null || $say === 'en' ? $say : null);
-    return ['id' => last_id(), 'text' => $out['text'], 'link' => $out['link'] ?? $out['article']['link_url'] ?? null, 'linkLabel' => $out['linkLabel'] ?? null, 'callback' => (bool) $out['callback'], 'lang' => $replyLang, 'notice' => $notice,
+    return ['id' => last_id(), 'text' => $out['text'], 'link' => $out['link'] ?? $out['article']['link_url'] ?? null, 'linkLabel' => $out['linkLabel'] ?? (($out['article']['link_url'] ?? null) === '/account#/tickets' ? 'Open My tickets' : null), 'callback' => (bool) $out['callback'], 'lang' => $replyLang, 'notice' => $notice,
         'suggestions' => $related, 'hours' => $hours, 'source' => $out['source'], 'cards' => $out['cards'] ?? [], 'ticketHelp' => (bool) ($out['ticketHelp'] ?? false), 'callbackForm' => !empty($out['callbackForm'])];
 }
 // Optional smart answers: Claude, grounded only in the knowledge base. Called

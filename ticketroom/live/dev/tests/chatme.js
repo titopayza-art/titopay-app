@@ -11,6 +11,8 @@
 //       (sign in, My tickets); a lone "Huh ?" asks what they need; no AI
 //   CM4 in the chat panel: a greeting by name, the button label, and links
 //       shown as an address (never a bare "/account" or "/")
+//   CM5 "How do refunds work?" says how to ask (My tickets, Can't go?), that
+//       the service fee comes back only on a cancellation, and opens My tickets
 const path = require("path");
 const crypto = require("crypto");
 const { chromium } = require("playwright");
@@ -108,6 +110,15 @@ const aiRows = (conv) => Number(sql(DATA, "SELECT count(*) AS n FROM chat_messag
       assert(!errors.length, `page errors: ${errors.join(" | ")}`);
       await ctx.close();
     } finally { await browser.close(); }
+  });
+
+  await test("CM5 the refund answer says how to ask and opens My tickets", async () => {
+    const c = await chatter(new Client(BASE, DATA)); await c.refreshCsrf();
+    const r = await chat(c, "How do refunds work?");
+    assert(r.source === "kb", `source: ${js(r)}`);
+    assert(/full refund automatically, service fee included/.test(r.text) && /open My tickets, tap Can't go\? on the ticket, then Ask for a refund/.test(r.text), `text: ${r.text}`);
+    assert(/service fee is refunded only when an event is cancelled/.test(r.text) && !/call you/.test(r.text), `fee rule: ${r.text}`);
+    assert(r.link === "/account#/tickets" && r.linkLabel === "Open My tickets", `button: ${js(r)}`);
   });
 
   console.log(`\n${passes} passed, ${failures} failed`);

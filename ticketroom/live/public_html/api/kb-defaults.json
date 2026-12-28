@@ -143,8 +143,9 @@
    "cancel my ticket",
    "return"
   ],
-  "a": "If an event is cancelled, you get your money back automatically. Otherwise refunds follow the organiser's refund policy on the event page, and the service fee is only refunded when an event is cancelled or the law requires it. If you think you're owed a refund, ask us to call you.",
-  "cb": true
+  "a": "If an event is cancelled, you get a full refund automatically, service fee included, to the card or account you paid with. Otherwise refunds follow the organiser's refund policy on the event page. To ask for one, open My tickets, tap Can't go? on the ticket, then Ask for a refund. We check it against the policy and email you the answer. If the event was postponed or changed in a big way, say so in your request. The service fee is refunded only when an event is cancelled, when we made a mistake, or when the law requires it. If the event allows it, you can also sell your ticket on TicketRoom Exchange or pass it to a friend.",
+  "cb": true,
+  "l": "/account#/tickets"
  },
  {
   "q": "The event was cancelled or postponed",

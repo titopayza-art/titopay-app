@@ -253,7 +253,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 90;
+const SCHEMA_VERSION = 91;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -722,6 +722,14 @@ const UPGRADES = [
         "UPDATE kb_articles SET answer = REPLACE(answer, 'and the standard R10.00 service fee may be covered', 'and the standard service fee (R10.00 per paid ticket online, R25.00 at the box office) may be covered') WHERE answer LIKE '%and the standard R10.00 service fee may be covered%'",
         'mysql' => [
             "UPDATE kb_articles SET answer = REPLACE(answer, 'and the standard R10.00 service fee may be covered', 'and the standard service fee (R10.00 per paid ticket online, R25.00 at the box office) may be covered') WHERE answer LIKE '%and the standard R10.00 service fee may be covered%'",
+        ],
+    ],
+    // The refund help article says how to ask (My tickets, Can't go?) instead of
+    // asking for a call; only where it still has the original words.
+    91 => [
+        "UPDATE kb_articles SET answer = 'If an event is cancelled, you get a full refund automatically, service fee included, to the card or account you paid with. Otherwise refunds follow the organiser''s refund policy on the event page. To ask for one, open My tickets, tap Can''t go? on the ticket, then Ask for a refund. We check it against the policy and email you the answer. If the event was postponed or changed in a big way, say so in your request. The service fee is refunded only when an event is cancelled, when we made a mistake, or when the law requires it. If the event allows it, you can also sell your ticket on TicketRoom Exchange or pass it to a friend.', link_url = '/account#/tickets' WHERE question = 'Can I get a refund?' AND answer = 'If an event is cancelled, you get your money back automatically. Otherwise refunds follow the organiser''s refund policy on the event page, and the service fee is only refunded when an event is cancelled or the law requires it. If you think you''re owed a refund, ask us to call you.'",
+        'mysql' => [
+            "UPDATE kb_articles SET answer = 'If an event is cancelled, you get a full refund automatically, service fee included, to the card or account you paid with. Otherwise refunds follow the organiser''s refund policy on the event page. To ask for one, open My tickets, tap Can''t go? on the ticket, then Ask for a refund. We check it against the policy and email you the answer. If the event was postponed or changed in a big way, say so in your request. The service fee is refunded only when an event is cancelled, when we made a mistake, or when the law requires it. If the event allows it, you can also sell your ticket on TicketRoom Exchange or pass it to a friend.', link_url = '/account#/tickets' WHERE question = 'Can I get a refund?' AND answer = 'If an event is cancelled, you get your money back automatically. Otherwise refunds follow the organiser''s refund policy on the event page, and the service fee is only refunded when an event is cancelled or the law requires it. If you think you''re owed a refund, ask us to call you.'",
         ],
     ],
     // Questions and replies on a feedback report through a private reply link (routes/feedback.php).
