@@ -479,7 +479,7 @@ function tpl_text(string $name, array $a): array
 ", array_map(fn($t) => "- $t", $d['tips'])) . "
 
 "
-                    . "See the full numbers: $B/organiser#/events/{$e['id']}/reports
+                    . "See the full numbers: $B/organisers#/events/{$e['id']}/reports
 
 "
                     . "You get this update every 5 days while the event is selling. The owner can switch it off in the organiser portal under Settings." . FOOTER];
@@ -505,7 +505,7 @@ function tpl_text(string $name, array $a): array
             $have = $people || $devices
                 ? 'So far ' . ($people ? ($people === 1 ? '1 person on your event team can scan' : "$people people on your event team can scan") : '') . ($people && $devices ? ' and ' : '') . ($devices ? ($devices === 1 ? '1 device is linked' : "$devices devices are linked") : '') . '. Check that this is enough for your gates.'
                 : 'Nobody can scan tickets for this event yet. Add your scanners now so the doors open on time.';
-            $url = base_url() . "/organiser#/events/{$e['id']}/staff";
+            $url = base_url() . "/organisers#/events/{$e['id']}/staff";
             return ['subject' => "Set up your ticket scanners for {$e['title']}",
                 'body' => $hi . "{$e['title']} starts on " . when_str($e['starts_at']) . ". $have\n\n"
                     . "Add people who scan with their own phone:\n"
@@ -526,7 +526,7 @@ function tpl_text(string $name, array $a): array
                 'body' => "Hi,\n\nA new organiser has signed up on TicketRoom.\n\nOrganisation: {$a['organisation']}\nName: {$a['name']}\nEmail: {$a['email']}\nPhone: " . ($a['phone'] ?: 'not given') . "\n\nThey are waiting for verification. Review them in the admin portal: " . base_url() . "/admin#/organisers" . FOOTER];
         case 'posterReverted':
             return ['subject' => "We put back the earlier poster for {$a['event']['title']}",
-                'body' => $hi . "We looked at the new poster for {$a['event']['title']} and put the earlier one back, because the new one did not meet our event listing rules (for example it was unclear, misleading, or not suitable for all ages).\n\nYou can upload another poster at any time under Details. It shows straight away.\n\nOpen your event: " . base_url() . "/organiser#/events/{$a['event']['id']}/details\n\nQuestions? Reply to this email or write to hello@ticketroom.co.za." . FOOTER];
+                'body' => $hi . "We looked at the new poster for {$a['event']['title']} and put the earlier one back, because the new one did not meet our event listing rules (for example it was unclear, misleading, or not suitable for all ages).\n\nYou can upload another poster at any time under Details. It shows straight away.\n\nOpen your event: " . base_url() . "/organisers#/events/{$a['event']['id']}/details\n\nQuestions? Reply to this email or write to hello@ticketroom.co.za." . FOOTER];
         case 'transferDone':
             return ['subject' => "Your ticket for {$a['event']['title']} has been accepted",
                 'body' => "{$a['toEmail']} has accepted the ticket you sent for {$a['event']['title']}. The QR code on your copy no longer works." . FOOTER];
@@ -699,7 +699,7 @@ function tpl_text(string $name, array $a): array
             $w = setting('wishes');
             $first = first_name($a['name'] ?? null);
             return ['subject' => (string) $w['subject'],
-                'body' => $hi . str_replace('{firstName}', $first, (string) $w['message']) . "\n\nSee what's on: $B/events"
+                'body' => $hi . str_replace('{firstName}', $first, (string) $w['message']) . "\n\nSee what's on: $B/"
                     . "\n\nYou get this once a year because you added your birthday to your TicketRoom account. To stop it, remove your birthday under Account, Settings: $B/account#/settings" . FOOTER];
         case 'autopilotDigest':
             $list = fn(array $xs) => implode("\n", array_map(fn($x) => "- $x", $xs));

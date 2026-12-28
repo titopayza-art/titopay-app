@@ -221,7 +221,7 @@ function wallet_pass_json(array $t, array $a, bool $void = false): array
         ['key' => 'venue', 'label' => 'Venue', 'value' => trim(implode(', ', array_filter([$t['venue_name'], $t['address'], $t['city']])))],
         ...array_map(fn($x) => ['key' => $x[0], 'label' => $x[1], 'value' => $x[2]], wallet_getting_there($t)),
         ['key' => 'organiser', 'label' => 'Organiser', 'value' => (string) $t['organiser']],
-        ['key' => 'terms', 'label' => 'Terms', 'value' => WALLET_TERMS . ' ' . base_url() . '/terms'],
+        ['key' => 'terms', 'label' => 'Terms', 'value' => WALLET_TERMS . ' ' . base_url() . '/legal/terms'],
         ['key' => 'support', 'label' => 'Help', 'value' => 'Email ' . WALLET_SUPPORT . ' or visit ' . base_url() . '/contact'],
         ['key' => 'footer', 'label' => 'TicketRoom', 'value' => WALLET_FOOTER],
     ];
@@ -330,7 +330,7 @@ function wallet_google_payload(array $t, string $issuer, bool $void = false): ar
         ['id' => 'order', 'header' => 'Order', 'body' => (string) $t['reference']],
         ['id' => 'when', 'header' => 'Date', 'body' => $starts->format('D j M Y, H:i') . ' (SAST)'],
         ...array_map(fn($x) => ['id' => str_replace('_', '-', $x[0]), 'header' => $x[1], 'body' => $x[2]], wallet_getting_there($t)),
-        ['id' => 'terms', 'header' => 'Terms', 'body' => WALLET_TERMS . ' ' . base_url() . '/terms'],
+        ['id' => 'terms', 'header' => 'Terms', 'body' => WALLET_TERMS . ' ' . base_url() . '/legal/terms'],
         ['id' => 'support', 'header' => 'Help', 'body' => 'Email ' . WALLET_SUPPORT . '. ' . WALLET_FOOTER],
     ];
     if ($test) array_unshift($modules, ['id' => 'test', 'header' => 'TEST', 'body' => $test]);

@@ -398,7 +398,7 @@ async function home() {
     const n = await disc.show(shownEvents);
     const note = $("[data-map-note]");
     note.hidden = n === undefined;
-    note.textContent = n ? `${n} of the ${shownEvents.length} events in the list have a pin.${eventOffset < eventTotal ? " Show more events in the list to add them to the map." : ""}` : "None of these events have a map pin yet. Switch back to the list to see them.";
+    note.textContent = n ? `${n} of the ${plural(shownEvents.length, "event")} in the list ${n === 1 ? "has" : "have"} a pin.${eventOffset < eventTotal ? " Show more events in the list to add them to the map." : ""}` : "None of these events have a map pin yet. Switch back to the list to see them.";
   };
   M.config().then((cfg) => {
     if (!cfg.discoveryMap || (!cfg.browserKey && cfg.provider !== "own")) return;
@@ -449,13 +449,13 @@ async function home() {
       if (few) $("#grid").append(moreSoon());
     }
     eventOffset = offset + events.length;
-    $("[data-result-count]").textContent = total ? `Showing ${eventOffset} of ${total} events` : "";
+    $("[data-result-count]").textContent = total ? `Showing ${eventOffset} of ${plural(total, "event")}` : "";
     $("[data-more-wrap]").hidden = eventOffset >= total || events.length === 0;
     // A phone shows the first few events of the plain list, so the page stays short; a search or filter shows them all.
     const trim = !append && !seeAll && !filterChips(state).length && !state.q && matchMedia(PHONE_TRIM).matches && events.length > TRIM_TO;
     $("#grid").classList.toggle("is-trimmed", trim);
     $("[data-see-all-wrap]").hidden = !trim;
-    if (trim) { $("[data-see-all]").textContent = `See all ${total} events`; $("[data-more-wrap]").hidden = true; $("[data-result-count]").hidden = true; } else $("[data-result-count]").hidden = false;
+    if (trim) { $("[data-see-all]").textContent = `See all ${plural(total, "event")}`; $("[data-more-wrap]").hidden = true; $("[data-result-count]").hidden = true; } else $("[data-result-count]").hidden = false;
     showMap();
     moreButton.disabled = false; moreButton.textContent = "Show more events";
     $("[data-filters-again]")?.addEventListener("click", () => filtersSheet(state, load));
@@ -874,7 +874,7 @@ async function eventPage(slug, opts = {}) {
         else {
           const typeId = sec.ticketTypeId, mine = [...picked.values()].filter((x) => x.typeId === typeId).length;
           if (picked.size >= MAX_SEATS) { toast(`You can choose up to ${MAX_SEATS} seats in one order.`, "bad"); return; }
-          if (mine >= typeMax(typeId)) { toast(`You can choose up to ${typeMax(typeId)} ${sec.ticketType} seats.`, "bad"); return; }
+          if (mine >= typeMax(typeId)) { toast(`You can choose up to ${typeMax(typeId)} ${sec.ticketType} seat${typeMax(typeId) === 1 ? "" : "s"}.`, "bad"); return; }
           picked.set(id, { id, short: `${sec.name} ${b.dataset.short}`, label: b.dataset.full, typeId });
         }
         draw();
@@ -1568,7 +1568,7 @@ async function careersPage() {
 // ---------------- legal ----------------
 // Small markup: blank line = paragraph, "- " = bullet, **bold**. Text is escaped first.
 function markup(text) {
-  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
   const out = [];
   let para = [], list = [];
   const flush = () => {

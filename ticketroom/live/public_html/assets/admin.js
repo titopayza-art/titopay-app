@@ -157,7 +157,7 @@ async function wrappedAdmin() {
   if (!canEdit) return;
   onSubmit($("#wr-form"), async (v, f) => {
     const body = { enabled: !!f.enabled.checked, emailOn: !!f.emailOn.checked, year: v.year ? Number(v.year) : undefined, theme: v.theme || undefined };
-    if (body.emailOn && !s.emailOn && !(await confirmDialog("Start the emails?", `About ${n(k.canEmail)} customers who agreed to emails from TicketRoom will get their year by email, once each.`, { confirm: "Start the emails" }))) return;
+    if (body.emailOn && !s.emailOn && !(await confirmDialog("Start the emails?", `About ${plural(k.canEmail, "customer")} who agreed to emails from TicketRoom will get their year by email, once each.`, { confirm: "Start the emails" }))) return;
     await put("/api/admin/wrapped", body);
     toast("Saved.", "good");
     wrappedAdmin();
@@ -1349,7 +1349,8 @@ async function feedbackPage() {
   }));
 }
 
-async function support() {
+// #/support/<id> (Autopilot links to a case): the list, with that case open.
+async function support(p = {}) {
   const { cases } = await get("/api/admin/support");
   const open = cases.filter((c) => ["open", "in_progress"].includes(c.status));
   render(main, html`${head("Support & callbacks", `${open.length} open · ${open.filter((c) => c.overdue).length} overdue · ${open.filter((c) => c.handled_by === "organiser").length} with organisers. Callback requests promise a response within 24 to 48 hours.`)}
@@ -1360,6 +1361,7 @@ async function support() {
       <td>${badge(c.status)}${c.handled_by === "organiser" ? html`<div class="tiny"><span class="badge amber plain badge-wrap">With ${c.organiser_name}</span></div>` : ""}${c.assignee ? html`<div class="tiny muted">${c.assignee}</div>` : ""}</td>
       <td><button class="btn btn-ghost btn-sm" data-c="${c.id}">Open</button></td></tr>`))}`);
   $$("[data-c]").forEach((b) => b.addEventListener("click", () => supportCase(b.dataset.c)));
+  if (p.id) supportCase(p.id).catch(() => toast("That support case could not be found.", "bad"));
 }
 async function supportCase(id) {
   const { case: c, messages, suggestions } = await get(`/api/admin/support/${id}`);
@@ -1377,7 +1379,7 @@ async function supportCase(id) {
         <div class="field"><label for="sr-note">Note for the organiser <span class="muted">(optional)</span></label><textarea id="sr-note" name="note" maxlength="1000"></textarea></div>
         <label class="check"><input type="checkbox" name="tellCustomer" checked><span>Tell the customer it's with the organiser</span></label>
         <button class="btn btn-primary">Send to organiser</button></form>` : ""}
-      <form class="row" data-status><label class="sr-only" for="sr-st">Status</label><select id="sr-st" name="status">${["open", "in_progress", "resolved", "closed"].map((s) => html`<option ${raw(s === c.status ? "selected" : "")}>${s}</option>`)}</select><button class="btn btn-ghost btn-sm">Update status</button></form>` : ""}
+      <form class="row" data-status><label class="sr-only" for="sr-st">Status</label><select id="sr-st" name="status">${[["open", "Open"], ["in_progress", "In progress"], ["resolved", "Resolved"], ["closed", "Closed"]].map(([s, l]) => html`<option value="${s}" ${raw(s === c.status ? "selected" : "")}>${l}</option>`)}</select><button class="btn btn-ghost btn-sm">Update status</button></form>` : ""}
   </div>`, { wide: true, onClose: support });
   if ($("[data-reply]", dlg)) onSubmit($("[data-reply]", dlg), async (v) => { await post(`/api/admin/support/${id}/reply`, { message: v.message, resolve: !!v.resolve }); toast("Reply emailed to the customer.", "good"); dlg.close(); });
   $("[data-ask-cop]", dlg)?.addEventListener("click", () => { dlg.close(); askCopilot(`Read inquiry ${c.reference} and draft a reply to the customer.`); });
@@ -2308,7 +2310,7 @@ function practiceTickets(e, tickets) {
     return twoStepCard($("#two-step"), { forced: true });
   }
   nav();
-  refreshButtons(router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/feedback", feedbackPage], ["/promotions", promotions],
+  refreshButtons(router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/support/:id", (p) => support(p)], ["/feedback", feedbackPage], ["/promotions", promotions],
     ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/organiser-changes", () => organiserChanges()], ["/wrapped", wrappedAdmin], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/autopilot", autopilotPage], ["/calendar", () => calendarPage(main, { head, canEdit: isA() })], ["/copilot", () => copilotPage(main, { head })], ["/ai-providers", () => aiProvidersPage(main, { head })], ["/maps", () => mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, confirmDialog }).adminPage(main, { head })], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; }));
 })();
 

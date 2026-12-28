@@ -10,7 +10,8 @@
 // 4.5:1, an em dash or exclamation mark in visible text, raw slugs, codes or
 // JSON in visible text, an empty card, a repeated id, a lower-case status
 // badge, a tap target under 40 px on a phone, or a scrolling tab strip with no
-// sign that there is more. Then one test per U item.
+// sign that there is more. Then a link sweep (see linkSweep), then one test
+// per U item.
 //
 // TR_ONLY=U5 runs only the tests whose name starts with that (TR_ONLY=crawl:
 // only the crawler). TR_UX_SHOTS=<folder> saves a screenshot of each portal's
@@ -207,9 +208,10 @@ function pageAudit({ phone, portal, HYPE_SOURCE }) {
     if (worst < 3) out.icons.push(`${worst.toFixed(2)}:1 icon in ${describe(svg.parentElement)}`);
   }
   // Words and punctuation the style guide rules out, raw codes and JSON. Text a
-  // person typed (marked data-user-text, such as a Copilot conversation title) is theirs, not the site's.
+  // person typed (marked data-user-text, such as a Copilot conversation title) is theirs, not the site's;
+  // a technical name set as code on purpose (a cookie name in the cookie policy) is not a raw code.
   let txt = document.body.innerText;
-  for (const u of document.querySelectorAll("[data-user-text]")) { const s = u.innerText.trim(); if (s) txt = txt.split(s).join(" "); }
+  for (const u of document.querySelectorAll("[data-user-text], code")) { const s = u.innerText.trim(); if (s) txt = txt.split(s).join(" "); }
   for (const m of txt.matchAll(/[^\n]{0,30}[—!][^\n]{0,30}/g)) out.words.push(`"${m[0].trim()}"`);
   for (const m of txt.matchAll(new RegExp(HYPE_SOURCE, "giu"))) out.words.push(`filler: "${m[0]}"`);
   const rawRes = [
@@ -432,6 +434,125 @@ async function crawl(F, sessions) {
   }
 }
 
+// ---------------------------------------------------------------- links
+// Every link, image, file and download on every page each role can reach,
+// followed from each portal's home page (signed out, customer, organiser,
+// admin, event team, vendor till, retail partner). A page must open: not a
+// 404, not "Page not found", not bounced back to the portal's home because
+// the route is unknown, not a switched-off "isn't switched on yet" page. A
+// #section must exist on its page; a file or download must answer 200. No
+// link may be empty, "#", javascript:, or carry undefined, null or NaN. Each
+// page reached is also given the copy and layout checks above. External
+// links are listed in links-external.txt for a person to look over (this
+// machine cannot reach most other sites).
+const LINK_BAD = /(?:^|[/=#?&])(?:undefined|null|NaN)(?:$|[/&#?.])|\[object|\$\{|%7B%7B|\{\{/;
+const SOON_TITLES = /^(?:Coming soon|.+ (?:isn't|aren't) switched on yet|Saved payment methods aren't available)$/;
+async function linkSweep(F, sessions) {
+  const findings = [], external = new Map(), fileStatus = new Map(), seen = new Set(), perPattern = new Map();
+  const portalOf = (u) => (/^\/(account|organisers|admin)$/.test(u.pathname) && /^#\//.test(u.hash) ? u.pathname : "");
+  const pattern = (u) => (u.pathname + (portalOf(u) ? u.hash : "")).replace(/\/\d+(?=\/|$)/g, "/:n").replace(/(\/events\/)[^/]+/, "$1:e").replace(/(#\/(?:claim|pos-pay|door-pay|reset|verify)\/)[^/]+/, "$1:t");
+  const isFile = (u) => /^\/(assets|data|media|uploads|files)\//.test(u.pathname) || /\.(?!html?$)[a-z0-9]{2,5}$/i.test(u.pathname) || /^\/api\//.test(u.pathname);
+  const skip = (u) => /sign-?out|log-?out|unsubscribe/i.test(u.pathname + u.search);
+  const roles = [
+    { key: "signed out", cookies: [], start: ["/", "/move", "/sell", "/help", "/about", "/contact", "/careers", "/partners", "/advertise", "/safety", "/retail", "/legal/terms", "/signin", "/subscribe", `/events/${SEED.events.paid.slug}`, `/events/${SEED.events.free.slug}`, `/events/${SEED.events.paid.slug}/tickets`, "/account", "/organisers", "/scan", "/pos"] },
+    { key: "customer", cookies: sessions.customer, start: ["/account#/tickets", "/"] },
+    { key: "organiser", cookies: sessions.organiser, start: ["/organisers#/", `/organisers#/events/${SEED.events.paid.id}`, `/organisers#/events/${SEED.events.free.id}`] },
+    { key: "admin", cookies: sessions.admin, start: ["/admin#/"] },
+    { key: "event team", cookies: sessions.staff, start: ["/scan", "/account#/workplace"] },
+    { key: "vendor", cookies: sessions.vendor, start: ["/pos"] },
+    { key: "retail partner", cookies: sessions.retail, start: ["/retail"] },
+  ];
+  const say = (where, what) => findings.push(`${where}\n      ${what}`);
+  for (const role of roles) {
+    const ctx = await newCtx([1366, 900], role.cookies); const p = await openPage(ctx);
+    const queue = role.start.map((x) => ({ url: new URL(x, BASE).href, from: "start" }));
+    // Public pages are followed signed out and once signed in; portal pages for every role.
+    const group = role.key === "signed out" ? "out" : "in";
+    let visits = 0;
+    while (queue.length && visits < 260) {
+      const { url, from } = queue.shift();
+      const u = new URL(url);
+      // The scanner, the till and the retail page show each role something different.
+      const own = portalOf(u) || /^\/(scan|pos|retail)$/.test(u.pathname);
+      const key = `${own ? role.key : group} ${u.pathname}${u.search}${portalOf(u) ? u.hash : ""}`;
+      if (seen.has(key)) continue; seen.add(key);
+      const pk = `${own ? role.key : group} ${pattern(u)}`;
+      const n = (perPattern.get(pk) || 0) + 1; perPattern.set(pk, n);
+      if (n > 2) continue;
+      // Signed out, a portal's inner page is its sign-in box: only its front door is checked.
+      if (role.key === "signed out" && portalOf(u) && !/^#\/?$/.test(u.hash)) continue;
+      visits++;
+      const where = `${role.key} ${u.pathname}${u.search}${u.hash} (linked from ${from})`;
+      await p.goto("about:blank");
+      let res;
+      try { res = await p.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 }); }
+      catch (e) { say(where, `could not open: ${e.message.split("\n")[0]}`); continue; }
+      await settle(p);
+      if (res && res.status() >= 400) say(where, `page answers HTTP ${res.status()}`);
+      const st = await p.evaluate(() => ({ path: location.pathname, hash: location.hash, h1: document.querySelector("#main h1, main h1")?.innerText.trim() || "" }));
+      if (portalOf(u) && u.hash.length > 2 && st.hash !== u.hash && !(u.hash === "#/" && st.hash === "#/tickets")) say(where, `unknown page: opened ${st.path}${st.hash} instead`);
+      if (/^(?:Page not found|Not found|Pass not found)$/.test(st.h1)) say(where, `shows "${st.h1}"`);
+      if (SOON_TITLES.test(st.h1)) say(where, `a link leads to a switched-off page: "${st.h1}"`);
+      if (/^Something went wrong$/.test(st.h1)) say(where, `shows "Something went wrong"`);
+      // A #section in the address must be on the page.
+      if (u.hash && !/^#\/?/.test(u.hash) && !(await p.evaluate((id) => !!document.getElementById(id), decodeURIComponent(u.hash.slice(1))))) say(where, `no section ${u.hash} on the page`);
+      // Copy and layout checks on every page the sweep reaches.
+      const audit = await auditNow(p, ctx, false, !!portalOf(u));
+      if (audit.length) say(where, audit.join("\n      "));
+      const links = await p.evaluate(() => {
+        const out = [];
+        const vis = (el) => !!(el.offsetParent || el.getClientRects().length);
+        const add = (kind, el, raw) => out.push({ kind, raw, text: (el.innerText || el.getAttribute("aria-label") || el.getAttribute("alt") || el.tagName).replace(/\s+/g, " ").trim().slice(0, 40), vis: vis(el), off: !vis(el) && !!el.closest("[data-feature]"), blank: el.target === "_blank", rel: el.rel || "", idOk: raw && raw.startsWith("#") && !raw.startsWith("#/") && raw.length > 1 ? !!document.getElementById(decodeURIComponent(raw.slice(1))) : null });
+        document.querySelectorAll("a, area").forEach((a) => add("link", a, a.getAttribute("href")));
+        document.querySelectorAll("img[src], source[src], video[src], audio[src], iframe[src], script[src], embed[src]").forEach((e) => add("file", e, e.getAttribute("src")));
+        document.querySelectorAll("img[srcset], source[srcset]").forEach((e) => e.getAttribute("srcset").split(",").forEach((x) => add("file", e, x.trim().split(/\s+/)[0])));
+        document.querySelectorAll("video[poster]").forEach((e) => add("file", e, e.getAttribute("poster")));
+        document.querySelectorAll("link[href]").forEach((e) => { if (!/preconnect|dns-prefetch/.test(e.rel)) add("file", e, e.getAttribute("href")); });
+        document.querySelectorAll("form[action]").forEach((e) => add("form", e, e.getAttribute("action")));
+        return out;
+      });
+      for (const l of links) {
+        const label = `${l.kind} "${l.text}"`;
+        if (l.raw === null || l.raw.trim() === "") { if (l.kind === "link" && l.vis) say(where, `${label} has no address`); continue; }
+        const raw = l.raw.trim();
+        if (raw === "#" || /^javascript:/i.test(raw)) { say(where, `${label} goes nowhere (${raw})`); continue; }
+        if (LINK_BAD.test(raw)) { say(where, `${label} has a broken address: ${raw}`); continue; }
+        if (/^(data|blob):/.test(raw)) continue;
+        if (/^mailto:/i.test(raw)) { if (!/^mailto:(?:[^@\s?]+@[a-z0-9.-]+\.[a-z]{2,})?(\?.*)?$/i.test(raw) || raw === "mailto:") say(where, `${label} bad email link ${raw}`); continue; }
+        if (/^tel:/i.test(raw)) { if (!/^tel:\+?[0-9]{3,15}$/.test(raw.replace(/ /g, ""))) say(where, `${label} bad phone link ${raw}`); continue; }
+        if (l.off) continue; // hidden while its feature is switched off
+        if (raw.startsWith("#") && !raw.startsWith("#/")) { if (l.idOk === false) say(where, `${label} jumps to ${raw}, which is not on the page`); continue; }
+        let t; try { t = new URL(raw, url); } catch { say(where, `${label} has a broken address: ${raw}`); continue; }
+        if (t.origin !== new URL(BASE).origin) {
+          if (/^(localhost|127\.|0\.0\.0\.0|example\.(com|org|net|test))/.test(t.hostname) || t.hostname.endsWith(".test") || t.hostname.endsWith(".local")) say(where, `${label} points at a test address: ${raw}`);
+          else if (t.protocol !== "https:") say(where, `${label} is not https: ${raw}`);
+          else if (l.blank && !/noopener|noreferrer/.test(l.rel)) say(where, `${label} opens a new tab without rel="noopener": ${raw}`);
+          const k = t.origin + t.pathname; if (!external.has(k)) external.set(k, `${role.key} ${u.pathname}${u.hash}`);
+          continue;
+        }
+        if (skip(t)) continue;
+        if (l.kind !== "link" || isFile(t)) {
+          const fk = `${l.kind === "link" && /^\/api\//.test(t.pathname) ? role.key : "any"} ${t.pathname}${t.search}`;
+          if (!fileStatus.has(fk)) {
+            let code;
+            try { const r = await ctx.request.get(t.href, { maxRedirects: 3, timeout: 30000 }); code = r.status(); if (code === 200 && !(await r.body()).length && l.kind !== "form") code = "empty"; }
+            catch (e) { code = e.message.split("\n")[0]; }
+            fileStatus.set(fk, code);
+            if (code !== 200 && !(l.kind === "form")) say(where, `${label} ${t.pathname}${t.search} answers ${code}`);
+          }
+          continue;
+        }
+        queue.push({ url: t.href, from: `${u.pathname}${u.hash}` });
+      }
+    }
+    if (queue.length && visits >= 260) say(role.key, `stopped after 260 pages; ${queue.length} links not followed`);
+    console.log(`  links: ${role.key}: ${visits} pages`);
+    await ctx.close();
+  }
+  fs.writeFileSync(path.join(DIR, "links-external.txt"), [...external].map(([k, v]) => `${k}    (${v})`).sort().join("\n") + "\n");
+  return findings;
+}
+
 // ---------------------------------------------------------------- run
 (async () => {
   browser = await chromium.launch({ executablePath: CHROME });
@@ -444,6 +565,12 @@ async function crawl(F, sessions) {
     await crawl(F, sessions);
     fs.writeFileSync(path.join(DIR, "ux-crawl.txt"), crawlFailures.join("\n") + "\n");
     assert(!crawlFailures.length, `${crawlFailures.length} page(s):\n  ${crawlFailures.join("\n  ")}`);
+  });
+
+  await test("links: no dead links, images, files or downloads on any page any role can reach", async () => {
+    const found = await linkSweep(F, sessions);
+    fs.writeFileSync(path.join(DIR, "links.txt"), found.join("\n") + "\n");
+    assert(!found.length, `${found.length} problem(s):\n  ${found.join("\n  ")}`);
   });
 
   // ---------------------------------------------------------------- one test per item

@@ -166,5 +166,3 @@ function wire(body) {
     $("[data-reset]", form)?.addEventListener("click", () => act(() => post(`${BASE}/providers/${id}/breaker-reset`, {}), "Pause cleared."));
   }
 }
-
-export const reloadAiProviders = () => st && aiProvidersPage(st.main, { head: st.head });

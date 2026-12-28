@@ -107,14 +107,15 @@ const actionLabel = (i) => (i.kind === "wristband" && i.action === "replaced" ? 
 
 function refusedList(p, labels) {
   const parts = Object.entries(p.scans.refused).filter(([, n]) => n > 0).map(([k, n]) => `${labels[k] || k} ${n}`);
-  return parts.length ? html`<span class="tiny muted">${parts.join(" · ")}</span>` : "";
+  return parts.length ? html`<span class="tiny muted">${parts.map((x, i) => html`${i ? " · " : ""}<span class="nowrap">${x}</span>`)}</span>` : "";
 }
 
 export async function teamActivity(el, { base }) {
   render(el, spinner());
   const a = await get(`${base}/team-activity`);
   const t = a.totals;
-  const cell = (label, v, sub = "", cls = "num") => html`<td class="${cls}" data-label="${label}"><span>${v}${sub ? html`<span class="tiny muted">${sub}</span>` : ""}</span></td>`;
+  // The line under a figure breaks only between its parts ("Cash R0.00", "Card R0.00"), never inside one.
+  const cell = (label, v, sub = "", cls = "num") => html`<td class="${cls}" data-label="${label}"><span>${v}${sub ? html`<span class="tiny muted">${typeof sub === "string" ? sub.split(" · ").map((x, i) => html`${i ? " · " : ""}<span class="nowrap">${x}</span>`) : sub}</span>` : ""}</span></td>`;
   render(el, html`${STYLE}<div class="card-title"><h3>Team activity</h3><a class="btn btn-ghost btn-sm" href="${base}/team-activity?format=csv" download>Download CSV</a></div>
     <p class="small muted">What each person on the gate, the wristband desk and the box office did at this event. Tap a name to see every action with its time.</p>
     <div class="kpis"><div class="kpi"><div class="k">Admitted</div><div class="v">${t.admitted}</div><div class="s">${plural(t.refused, "scan")} refused${t.offline ? `, ${t.offline} sent after being offline` : ""}</div></div>

@@ -899,7 +899,7 @@ async function seatingTab(el, d, reload) {
     onSubmit($("form", dlg), async (v) => {
       const r = await post(`${url}/copy`, { fromEventId: v.fromEventId });
       dlg.close();
-      toast(`Copied ${r.seats} seats.${r.ticketTypesMade.length ? ` New ticket types: ${r.ticketTypesMade.join(", ")}.` : ""}`, "good");
+      toast(`Copied ${plural(r.seats, "seat")}.${r.ticketTypesMade.length ? ` New ticket types: ${r.ticketTypesMade.join(", ")}.` : ""}`, "good");
       reload();
     });
   };
@@ -1139,12 +1139,16 @@ async function promosTab(el, d, reload) {
   $$("[data-copy]", el).forEach((b) => b.addEventListener("click", async () => { await navigator.clipboard?.writeText(b.dataset.copy); toast("Copied."); }));
 }
 
+// How an order was paid, in words: a box office method or the online payment provider.
+const PAID_BY = { online: "Online checkout", cash: "Cash", yoco: "Yoco", snapscan: "SnapScan", titopay: "TitoPay", external_card: "Card machine",
+  wallet: "TicketRoom wallet", balance: "TicketRoom wallet", peach: "Card online", payfast: "Card online", sandbox: "Test payment", manual: "Recorded by TicketRoom" };
+const paidBy = (m) => PAID_BY[m] || String(m).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 async function ordersTab(el, d) {
   const draw = async (q = "") => {
     const { orders } = await get(`${base()}/events/${d.event.id}/orders?q=${encodeURIComponent(q)}`);
     render($("#olist", el), orders.length ? html`<div class="table-wrap"><table><thead><tr><th>Order</th><th>Buyer</th><th>Tickets</th><th class="num">Total</th><th>Payment / receipt</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>
       ${orders.map((o) => html`<tr><td class="mono">${o.reference}</td><td>${o.buyer_name}<div class="small muted">${o.buyer_email}</div></td><td>${o.tickets}</td><td class="num">${moneyExact(o.total_cents)}${o.refunded_cents ? html`<div class="tiny muted">−${moneyExact(o.refunded_cents)}</div>` : ""}</td>
-        <td>${o.payment_method || "Not recorded"}${o.door_receipt ? html`<div class="tiny muted">Receipt ${o.door_receipt}</div>` : ""}${o.terminal_reference ? html`<div class="tiny muted">Ref ${o.terminal_reference}</div>` : ""}</td>
+        <td>${o.payment_method ? paidBy(o.payment_method) : "Not recorded"}${o.door_receipt ? html`<div class="tiny muted">Receipt ${o.door_receipt}</div>` : ""}${o.terminal_reference ? html`<div class="tiny muted">Ref ${o.terminal_reference}</div>` : ""}</td>
         <td>${badge(o.status)}${o.refund_status ? html`<div class="tiny">refund ${o.refund_status}</div>` : ""}</td><td>${fmtDate(o.created_at)}</td>
         <td>${can("owner", "finance") && ["paid", "partially_refunded"].includes(o.status) && o.total_cents > 0 ? html`<button class="btn btn-ghost btn-sm" data-refund="${o.id}" data-ref="${o.reference}">Refund</button>` : ""}</td></tr>`)}</tbody></table></div>` : empty("No orders yet."));
     $$("[data-refund]", el).forEach((b) => b.addEventListener("click", () => {
@@ -1776,7 +1780,7 @@ async function promoteTab(el, d, reload) {
 }
 
 function promoteOffer(el, d, r, reload) {
-  const p = r.promotion, price = moneyExact(r.priceCents).replace(/\.00$/, "");
+  const p = r.promotion, price = moneyExact(r.priceCents);
   const bal = r.methods.balance;
   const balOk = bal && bal.availableCents >= r.priceCents;
   const waiting = p?.status === "pending_payment" && r.payment?.status === "pending";

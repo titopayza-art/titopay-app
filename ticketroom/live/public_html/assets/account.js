@@ -231,7 +231,6 @@ function transferDialog(id) {
     const r = await post(`/api/me/tickets/${id}/transfer`, v);
     d.close();
     toast("Transfer sent. It stays yours until they accept.", "good");
-    if (r.transfer.devClaimToken) console.info("DEV claim link:", `${location.origin}/account#/claim/${r.transfer.devClaimToken}`);
     tickets();
   });
 }

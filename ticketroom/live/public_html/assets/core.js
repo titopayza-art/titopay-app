@@ -83,7 +83,7 @@ features().then((f) => { for (const [k, on] of Object.entries(f)) document.docum
 // Wraps a portal route so it shows a friendly "coming soon" page when the
 // feature is off in this edition (e.g. someone opens an old link).
 const SOON = {
-  cashless: ["Cashless isn't switched on yet", "Wristbands, top-ups and tap-to-pay switch on as soon as TicketRoom's card payments are set up. Use the contact form at /contact to plan a cashless event."],
+  cashless: ["Cashless isn't switched on yet", "Wristbands, top-ups and tap-to-pay switch on as soon as TicketRoom's card payments are set up. Get in touch to plan a cashless event.", ["Contact us", "/contact"]],
   payments: ["Saved payment methods aren't available", "Pay by card at checkout; nothing needs to be saved here."],
   finance: ["Payouts aren't switched on yet", "Payouts, settlements and refunds start as soon as TicketRoom's card payments are set up. Free events don't involve any money."],
   tags: ["Wristbands aren't switched on yet", "Linking wristbands to tickets switches on together with cashless payments."],
@@ -92,8 +92,8 @@ const SOON = {
 export function gate(feature, fn) {
   return async (params) => {
     if ((await features())[feature]) return fn(params);
-    const [title, text] = SOON[feature] || ["Coming soon", "This part of TicketRoom isn't switched on yet."];
-    render($("#main"), html`<div class="card pad-lg stack"><h1>${title}</h1><p class="muted mb-0">${text}</p></div>`);
+    const [title, text, link] = SOON[feature] || ["Coming soon", "This part of TicketRoom isn't switched on yet."];
+    render($("#main"), html`<div class="card pad-lg stack"><h1>${title}</h1><p class="muted mb-0">${text}</p>${link ? html`<p class="mb-0"><a class="btn btn-ghost" href="${link[1]}">${link[0]}</a></p>` : ""}</div>`);
   };
 }
 

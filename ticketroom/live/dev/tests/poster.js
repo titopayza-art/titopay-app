@@ -107,7 +107,7 @@ const one = (q, p = []) => sql(DATA, q, p)[0];
       await admin.call("POST", `/api/admin/poster-changes/${c.id}/revert`, {});
       assert((await publicImage()) === second, "the earlier poster is back");
       const mail = one("SELECT subject, body FROM message_outbox WHERE to_address = ? AND subject LIKE 'We put back the earlier poster%' AND created_at >= ?", [SEED.organiser.email, since]);
-      assert(mail && /Poster Night/.test(mail.subject) && /organiser#\/events\//.test(mail.body), js(mail));
+      assert(mail && /Poster Night/.test(mail.subject) && /\/organisers#\/events\//.test(mail.body), js(mail));
       // A newer change since: putting back the older one is refused.
       const fourth = await upload("#8e44ad"), fifth = await upload("#f39c12");
       await org.call("PUT", P, { imageUploadId: fourth });

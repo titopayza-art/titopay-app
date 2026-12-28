@@ -743,7 +743,7 @@ export function posterKit(h) {
           <div class="field"><label for="ps-tag">Label at the top</label><input id="ps-tag" list="ps-tags" maxlength="28" value="${s.tag}" data-k="tag"><datalist id="ps-tags">${TAGS.map((t) => html`<option value="${t}">`)}</datalist></div>
           <div class="field"><label for="ps-extra">Extra line <span class="muted">(optional: line-up, host or theme)</span></label><input id="ps-extra" maxlength="90" value="" data-k="extra" placeholder="With DJ Lerato and friends"></div>
           <label class="check"><input type="checkbox" data-k="qr" ${raw(qrImg ? "checked" : "disabled")}><span>QR code to your event page${e.status === "published" ? "" : html` <span class="muted">(it opens once the event is published)</span>`}</span></label>
-          ${priceOf(e, ticketTypes) ? html`<label class="check"><input type="checkbox" data-k="price" checked><span>Show the price: ${priceOf(e, ticketTypes)}</span></label>` : ""}
+          ${priceOf(e, ticketTypes) ? html`<label class="check"><input type="checkbox" data-k="price" checked><span>Show the price: <span data-user-text>${priceOf(e, ticketTypes)}</span></span></label>` : ""}
           <p class="small muted mb-0">The title, date, time and venue come from your event. Change them on the event and they change here.</p>
         </section>
         <section class="ps-preview" aria-label="Preview">

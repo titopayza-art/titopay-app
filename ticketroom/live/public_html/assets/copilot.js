@@ -2,7 +2,7 @@
 // from TicketRoom's own records through fixed functions on the server. Changes
 // are only proposed, as cards the person who asked approves. The server checks
 // every role, limit and approval; this page only shows what it allows.
-import { barChart, svgIcon, html, raw, render, esc, $, $$, get, post, put, api, moneyExact, fmtDateTime, fmtTime, toast, empty, spinner, confirmDialog } from "/assets/core.js";
+import { barChart, svgIcon, html, raw, render, esc, $, $$, get, post, put, api, moneyExact, fmtDateTime, fmtTime, toast, empty, spinner, confirmDialog, plural } from "/assets/core.js";
 
 const BASE = "/api/admin/copilot";
 const MIME = { csv: "text/csv", txt: "text/plain", pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
@@ -285,7 +285,7 @@ async function send(input) {
 // ---------------------------------------------------------------- briefing
 async function briefingTab(body) {
   const b = await get(`${BASE}/briefing`);
-  const sales = (k, t) => html`<div class="kpi"><div class="k">${k}</div><div class="v">${moneyExact(t.gmv)}</div><div class="s">${t.orders} orders · ${t.tickets} tickets</div></div>`;
+  const sales = (k, t) => html`<div class="kpi"><div class="k">${k}</div><div class="v">${moneyExact(t.gmv)}</div><div class="s">${plural(t.orders, "order")} · ${plural(t.tickets, "ticket")}</div></div>`;
   const tableOf = (cols, rows, none) => rows.length ? html`<div class="table-wrap"><table><thead><tr>${cols.map((c) => html`<th>${c}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>` : html`<p class="small muted mb-0">${none}</p>`;
   render(body, html`<div class="stack-lg cop-brief">
     <div class="row between"><p class="small muted mb-0">Figures for ${b.day}, from the records as they are now. Test events are left out.</p>
