@@ -14,6 +14,7 @@ PUT IT ONLINE (cPanel, PHP 8.0 or newer with curl, mbstring and iconv; no databa
      bank              optional, for direct transfers
 5. The folders "data" and "uploads" must be writable (755 is normal on cPanel).
 6. Security check: samuseum.co.za/config.php and samuseum.co.za/content/events.txt must both be refused.
+   This file (README.txt) is refused too, so read it from your own copy.
 
 DONATIONS
 The Donate page says "not open yet" until Payfast or bank details are filled in.

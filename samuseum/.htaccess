@@ -10,7 +10,7 @@ RewriteCond %{HTTP:X-Forwarded-Proto} !=https
 RewriteCond %{HTTP_HOST} !^(localhost|127\.) [NC]
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 RewriteRule ^(app|content|data)(/|$) - [F,L]
-RewriteRule ^config\.php$ - [F,L]
+RewriteRule ^(config\.php|README\.txt|\.ht.*|(.*/)?\.git.*)$ - [F,L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^ index.php [L]
 </IfModule>

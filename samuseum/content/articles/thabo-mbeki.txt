@@ -4,13 +4,14 @@ years: Born 1942
 date: 2026-12-27
 art: far-horizon
 summary: He helped to negotiate the end of apartheid and was president for nine years. A Harvard study linked delays in Aids treatment to more than 330 000 deaths.
-disputed: A Harvard study in 2008 estimated that delays in treatment had led to more than 330 000 early deaths. Mbeki has never accepted that he denied the link between HIV and Aids, and says that he only asked questions. He is alive, and this article covers his public record only.
+disputed: A Harvard study in 2008 estimated that delays in treatment had led to more than 330 000 early deaths. Mbeki has never accepted that he denied the link between HIV and Aids, and says that he only asked questions. In 2016 he wrote that he had never said that HIV does not cause Aids, but that “a virus cannot cause a syndrome”. He is alive, and this article covers his public record only.
 source: Harvard School of Public Health: the cost of delay | https://www.hsph.harvard.edu/news/magazine/spr09aids/
 source: South African Government: Mbeki’s speech on the constitution, 1996 | https://www.gov.za/af/about-government/tm-mbeki-adoption-rsa-constitution-bill
 source: Rhodes University: The sudden dwindling of Thabo Mbeki | https://www.ru.ac.za/perspective/2014archive/thesuddendwindlingofthabombeki.html
 source: Mail & Guardian: The TAC on Mbeki, 2016 | https://mg.co.za/article/2016-03-08-00-mbeki-deserves-to-be-condemned-by-history-says-tac
+source: News24: “I never said HIV does not cause Aids”, 2016 | https://www.news24.com/SouthAfrica/News/i-never-said-hiv-does-not-cause-aids-mbeki-20160307
 
-Thabo Mbeki was born in the Transkei on 18 June 1942. Both his parents were Communists and teachers. His father, Govan Mbeki, was jailed for life in the Rivonia Trial with [Nelson Mandela](/article/nelson-mandela). The family expected to be broken up, and it was. His brother Jama and his only son, Kwanda, disappeared in the struggle years.
+Thabo Mbeki was born in the Transkei on 18 June 1942. Both his parents were Communists and teachers. His father, Govan Mbeki, was jailed for life in the Rivonia Trial with [Nelson Mandela](/article/nelson-mandela). The family expected to be broken up, and it was. His brother Jama and his only son, Kwanda, both disappeared in the early 1980s and have never been found.
 
 He left the country in 1962, studied economics in England and spent 28 years in exile. He was close to [Oliver Tambo](/article/oliver-tambo), whose speeches he wrote. In the late 1980s he met white business leaders and officials in secret and convinced many of them that they could deal with the ANC.
 
@@ -26,4 +27,4 @@ By 2000 more than four million South Africans had HIV. Mbeki gave a hearing to p
 
 ## Recall
 
-He dismissed his deputy, Jacob Zuma, in 2005 over corruption charges. Zuma defeated him for the ANC leadership in 2007. In September 2008 a judge suggested that Mbeki had interfered in Zuma’s prosecution, and the ANC told him to resign. He did. An appeal court later overturned what the judge had said.
+He dismissed his deputy, Jacob Zuma, in 2005 over corruption charges. Zuma defeated him for the ANC leadership in 2007. In September 2008 a judge said that he believed there had been political interference in Zuma’s prosecution. Mbeki denied it. The ANC told him to resign, and he did. An appeal court later overturned what the judge had said.

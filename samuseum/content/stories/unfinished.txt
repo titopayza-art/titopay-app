@@ -12,6 +12,7 @@ source: Human Rights Watch: Truth and Justice, 2003 (PDF) | https://www.hrw.org/
 source: Truth and Reconciliation Commission: executive summary | https://justice.gov.za/trc/report/execsum.htm
 source: Nation: state capture probe singles out ANC, 2022 | https://nation.africa/africa/news/south-africa-state-capture-probe-singles-out-anc-for-blame-3804046
 source: World Bank, Inequality in Southern Africa, 2022 |
+source: Truth and Reconciliation Commission: findings on Inkatha | https://sabctrc.saha.org.za/reports/volume5/chapter6/subsection15.htm
 
 The Truth and Reconciliation Commission began public hearings in East London on 15 April 1996, with Archbishop Desmond Tutu in the chair. About 21 000 people gave statements about killings, torture and disappearances between 1960 and 1994. Many spoke in their own languages, on national radio and television, about things the state had always denied.
 
@@ -25,7 +26,7 @@ The Commission found that the apartheid state and its forces were responsible fo
 
 The Commission called the fight against apartheid just, but found that this did not excuse everything done in its name. It held the ANC responsible for gross violations. Most of the people hurt in its armed attacks were civilians. An ANC car bomb in Church Street, Pretoria, killed 19 people in 1983, two of them the bombers. The ANC also tortured and executed people in its camps in exile. The PAC’s armed wing attacked civilians, including people at a church service.
 
-Inside the country, crowds killed people whom they accused of being informers or of working for the state. Some were burned to death with petrol-filled tyres, called necklaces. The Commission found that Inkatha was responsible for more killings than any other group.
+Inside the country, crowds killed people whom they accused of being informers or of working for the state. Some were burned to death with petrol-filled tyres, called necklaces. The Commission linked Inkatha to more killings than any other group: over 4 500, against about 2 700 by the police and 1 300 by the ANC. These numbers come from the statements that it received.
 
 The ANC went to court to stop the report in 1998 and lost. F.W. de Klerk went to court too, and one finding about him was removed.
 
@@ -41,6 +42,6 @@ Since 1994 millions of homes have been built or connected to water and electrici
 
 In 2022 the World Bank ranked South Africa as the most unequal of the 164 countries it measured. It found that race still strongly affects what a person earns. On 16 August 2012 police shot dead 34 striking miners at Marikana. In 2008 and since, people from other African countries have been attacked and killed in South African towns.
 
-A judicial commission led by Raymond Zondo reported in 2022 that private interests had taken control of parts of the state for their own profit. It found that the ANC under President Jacob Zuma had “permitted, supported and enabled corruption and state capture”. Zuma denied wrongdoing.
+A judicial commission led by Raymond Zondo reported in 2022 that private interests had taken control of parts of the state for their own profit. It found that the ANC under President Jacob Zuma had “permitted, supported and enabled corruption and state capture”. Zuma rejected the findings and said that the inquiry was biased.
 
 People disagree about how much of today’s inequality comes from apartheid and how much from decisions made since.
