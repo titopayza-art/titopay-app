@@ -1241,23 +1241,65 @@ function balanceSection(b) {
       <div class="grid-3"><div class="field"><label for="bal-min">Smallest top-up (R)</label><input id="bal-min" name="min" inputmode="decimal" value="${s.minTopupCents / 100}"></div>
         <div class="field"><label for="bal-max">Largest top-up (R)</label><input id="bal-max" name="max" inputmode="decimal" value="${s.maxTopupCents / 100}"></div>
         <div class="field"><label for="bal-cap">Most a wallet can hold (R)</label><input id="bal-cap" name="cap" inputmode="decimal" value="${s.maxBalanceCents / 100}"></div></div>
+      <label class="check"><input type="checkbox" name="giftCards" ${s.giftCards ? "checked" : ""}><span>Sell TicketRoom gift cards (added to the recipient's wallet)</span></label>
+      <div class="grid-3"><div class="field"><label for="gift-min">Smallest gift card (R)</label><input id="gift-min" name="giftMin" inputmode="decimal" value="${(s.giftMinCents ?? 5000) / 100}"></div>
+        <div class="field"><label for="gift-max">Largest gift card (R)</label><input id="gift-max" name="giftMax" inputmode="decimal" value="${(s.giftMaxCents ?? 500000) / 100}"></div></div>
       <div><button class="btn btn-primary btn-sm">Save wallet settings</button></div></form>` : ""}</section>`;
+}
+// Gift cards (lib/giftcards.php): what was sold and is still owed, whether the
+// books match, and each card with resend and cancel.
+const GIFT_BADGE = { pending: ["warn", "Waiting for payment"], active: ["good", "Sent"], redeemed: ["plain", "Added to a wallet"], cancelled: ["bad", "Cancelled"], expired: ["plain", "Expired"] };
+async function giftCardsSection(box, q = "", status = "") {
+  let g;
+  try { g = await get(`/api/admin/gift-cards?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}`); } catch { box.hidden = true; return; }
+  if (!g.cards.length && !q && !status && !g.switchedOn) { box.hidden = true; return; }
+  box.hidden = false;
+  const t = g.totals;
+  const canCancel = isA() || isF();
+  render(box, html`<section class="card mb-lg" data-gift-admin><div class="row between"><h2 class="mb-0">Gift cards</h2>${g.enabled ? html`<span class="badge good">On sale</span>` : html`<span class="badge">Not on sale</span>`}</div>
+    ${g.switchedOn && !g.walletReady ? html`<p class="callout warn">Switched on, but the TicketRoom wallet is off, so gift cards cannot be sold or used yet.</p>` : ""}
+    <div class="grid-3 mt"><div><div class="small muted">Sold</div><strong>${moneyExact(t.soldCents)}</strong><div class="tiny muted">${plural(t.cards, "card")}</div></div>
+      <div><div class="small muted">Still to be used</div><strong>${moneyExact(t.outstandingCents)}</strong></div><div><div class="small muted">Added to wallets</div><strong>${moneyExact(t.redeemedCents)}</strong>${t.expiredCents ? html`<div class="tiny muted">${moneyExact(t.expiredCents)} expired</div>` : ""}</div></div>
+    <p class="tiny muted mb-0">Real money only. Test cards are listed below and marked test.</p>
+    <p class="small mt">${g.books.ok ? html`<span class="badge good">Books match</span> The ledger agrees with the cards still to be used.` : html`<span class="badge bad">Check the books</span> Ledger ${moneyExact(g.books.ledgerCents)}, cards ${moneyExact(g.books.expectedCents)}.`}</p>
+    <form class="row" id="gift-find"><div class="field mb-0 grow"><label for="gift-q" class="sr-only">Find a gift card</label><input id="gift-q" name="q" value="${q}" placeholder="Reference, email or last 4 of the code"></div>
+      <div class="field mb-0"><label for="gift-st" class="sr-only">Status</label><select id="gift-st" name="status">${[["", "All"], ["active", "Not used yet"], ["redeemed", "Added to a wallet"], ["cancelled", "Cancelled"], ["expired", "Expired"]].map(([k, l]) => html`<option value="${k}" ${k === status ? "selected" : ""}>${l}</option>`)}</select></div>
+      <button class="btn btn-ghost btn-sm">Find</button></form>
+    ${tbl(["Card", "For and from", "#Amount", "Status", ""], g.cards.map((c) => { const [tone, word] = GIFT_BADGE[c.status] || ["plain", c.status]; return html`<tr><td><span class="mono">${c.reference}</span><div class="tiny muted">ends ${c.last4} · ${fmtDate(c.createdAt, { day: "numeric", month: "short" })}${c.test ? " · test" : ""}</div></td>
+      <td class="small">${c.recipientName} <span class="tiny muted">${c.recipientEmail}</span><div class="tiny muted">from ${c.buyerName}, ${c.buyerEmail}</div></td><td class="num">${moneyExact(c.amountCents)}</td>
+      <td><span class="badge ${tone}">${c.status === "active" && !c.sentAt ? "Waiting to send" : word}</span>${c.refund ? html`<div class="tiny muted">Refund ${c.refund.reference}: ${c.refund.status}</div>` : ""}</td>
+      <td class="right">${c.status === "active" ? html`<button class="btn btn-ghost btn-sm" data-gift-resend="${c.id}" data-email="${c.recipientEmail}">Resend</button>${canCancel ? html`<button class="btn btn-ghost btn-sm" data-gift-cancel="${c.id}" data-ref="${c.reference}">Cancel</button>` : ""}` : ""}</td></tr>`; }), "No gift cards yet.")}
+    </section>`);
+  onSubmit($("#gift-find", box), async (v) => giftCardsSection(box, v.q || "", v.status || ""));
+  $$("[data-gift-resend]", box).forEach((b) => b.addEventListener("click", async () => {
+    const email = await confirmDialog("Send the gift card again?", "The code is emailed again. Change the address if the buyer typed it wrong.", { confirm: "Send", input: { label: "Email address", type: "email", value: b.dataset.email, required: true } });
+    if (email === false) return;
+    if (await act(() => post(`/api/admin/gift-cards/${b.dataset.giftResend}/resend`, { email }), "Gift card sent again.")) giftCardsSection(box, q, status);
+  }));
+  $$("[data-gift-cancel]", box).forEach((b) => b.addEventListener("click", async () => {
+    const reason = await confirmDialog(`Cancel gift card ${b.dataset.ref}?`, "The code stops working. A refund to the buyer's card goes to Refunds for approval like any other; if it is turned down, the card works again.", { confirm: "Cancel and refund", danger: true, input: { label: "Reason", type: "text", required: true } });
+    if (reason === false) return;
+    if (await act(() => post(`/api/admin/gift-cards/${b.dataset.giftCancel}/cancel`, { refund: true, reason }), "Gift card cancelled. The refund is waiting in Refunds.")) giftCardsSection(box, q, status);
+  }));
 }
 async function wallets() {
   const fin = await get("/api/admin/cashless");
   let bal = null;
   try { bal = await get("/api/admin/balance"); } catch { /* older server: section left out */ }
   render(main, html`${head("Wristbands & wallets", "Top up a guest's wristband with cash or a card machine, pay out balances in cash, and see each event's cashless money.")}
-    ${bal ? balanceSection(bal) : ""}
+    ${bal ? balanceSection(bal) : ""}<div data-gift-box hidden></div>
     ${tbl(["Event", "#Online top-ups", "#Desk cash", "#Desk card", "#Cashed out", "#Still on wallets"], fin.events.map((e) => html`<tr><td>${e.title}<div class="tiny muted">${e.organiser_name}</div></td><td class="num">${moneyExact(e.topups_cents)}</td>
       <td class="num">${moneyExact(e.desk_cash_cents)}</td><td class="num">${moneyExact(e.desk_card_cents)}</td><td class="num">${moneyExact(e.cashed_out_cash_cents + e.cashed_out_eft_cents + e.refunded_cents)}</td><td class="num">${moneyExact(e.outstanding_cents)}</td></tr>`), "No cashless events yet.")}
     <section class="mt-lg"><h2>Vendor commissions</h2><p class="small muted">Admin-set rate for each vendor agreement. Rate changes affect future sales only; recorded sales and settlements stay unchanged.</p>
       ${tbl(["Vendor", "Event", "Organiser", "Rate", "Sales", "Commission earned", ""], fin.vendors.map((v) => html`<tr><td>${v.name}<div class="tiny muted">${badge(v.status)}</div></td><td class="small">${v.event_title}</td><td class="small">${v.organiser_name}</td><td>${(v.commission_bps / 100).toFixed(2)}%</td><td class="num">${v.sales.toLocaleString("en-ZA")}</td><td class="num">${moneyExact(v.commission_cents)}</td><td>${isA() ? html`<button class="btn btn-ghost btn-sm" data-vfee="${v.id}" data-name="${v.name}" data-rate="${v.commission_bps}">Set rate</button>` : "Admin only"}</td></tr>`), "No vendors yet.")}</section>
     <div id="desk" class="mt-lg"></div>`);
   deskPicker($("#desk"), { title: "Run a desk", intro: "Choose the event. Every top-up is logged under your name." });
+  giftCardsSection($("[data-gift-box]"));
   if ($("#bal-set")) onSubmit($("#bal-set"), async (v) => {
     const cents = (x) => parseRand(String(x || ""));
-    const next = { enabled: !!v.enabled, minTopupCents: cents(v.min), maxTopupCents: cents(v.max), maxBalanceCents: cents(v.cap) };
+    const next = { enabled: !!v.enabled, minTopupCents: cents(v.min), maxTopupCents: cents(v.max), maxBalanceCents: cents(v.cap),
+      giftCards: !!v.giftCards, giftMinCents: cents(v.giftMin), giftMaxCents: cents(v.giftMax) };
+    if (!next.giftMinCents || !next.giftMaxCents) throw Object.assign(new Error("Enter the gift card amounts in rand."), { details: { giftMin: "Rand amount." } });
     if (!next.minTopupCents || !next.maxTopupCents || !next.maxBalanceCents) throw Object.assign(new Error("Enter the amounts in rand."), { details: { min: "Rand amount." } });
     if (next.enabled && !bal.switchedOn && !(await confirmDialog("Switch on the TicketRoom wallet?", "Customers will be able to top up by card and keep money with TicketRoom. Make sure your bank or payment provider is happy with this first.", { confirm: "Switch on" }))) return;
     await put("/api/admin/settings/accountWallet", next);

@@ -1964,3 +1964,7 @@ CREATE TABLE IF NOT EXISTS feedback_messages ( id TEXT PRIMARY KEY, feedback_id 
 CREATE INDEX IF NOT EXISTS feedback_messages_fb_idx ON feedback_messages (feedback_id, created_at);
 CREATE TABLE IF NOT EXISTS feedback_links ( token_hash TEXT PRIMARY KEY, feedback_id TEXT NOT NULL REFERENCES feedback(id), created_by TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL );
 CREATE INDEX IF NOT EXISTS feedback_links_fb_idx ON feedback_links (feedback_id);
+-- Upgrade 92: TicketRoom gift cards (lib/giftcards.php).
+CREATE TABLE IF NOT EXISTS gift_cards ( id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, code_hash TEXT NOT NULL UNIQUE, code_enc TEXT NOT NULL, code_last4 TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK (amount_cents > 0), buyer_user_id TEXT NOT NULL REFERENCES users(id), topup_id TEXT NOT NULL UNIQUE REFERENCES account_topups(id), recipient_name TEXT NOT NULL, recipient_email TEXT NOT NULL, from_name TEXT, message TEXT, send_on TEXT, sent_at TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','failed','active','redeemed','cancelled','expired')), test INTEGER NOT NULL DEFAULT 0, redeemed_by TEXT REFERENCES users(id), redeemed_at TEXT, refund_id TEXT, expires_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL );
+CREATE INDEX IF NOT EXISTS gift_cards_buyer_idx ON gift_cards (buyer_user_id, created_at);
+CREATE INDEX IF NOT EXISTS gift_cards_status_idx ON gift_cards (status, send_on);

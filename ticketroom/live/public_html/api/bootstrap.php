@@ -23,6 +23,7 @@ require TR_APP . '/lib/integrations.php';
 require TR_APP . '/lib/payments.php';
 require TR_APP . '/lib/cashless.php';
 require TR_APP . '/lib/balance.php';
+require TR_APP . '/lib/giftcards.php';
 require TR_APP . '/lib/cashdesk.php';
 require TR_APP . '/lib/boxoffice.php';
 require TR_APP . '/lib/verification.php';
@@ -57,7 +58,7 @@ require TR_APP . '/lib/calendar.php';
 // The API's route files, loaded by name. A file left behind by an older
 // upload (one no longer in this list) is never run. A new route file must be
 // added here.
-const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'feedback', 'finance', 'google', 'maps', 'move', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'workplace', 'wrapped'];
+const TR_ROUTE_FILES = ['account', 'admin', 'aigw', 'auth', 'autopilot', 'balance', 'calendar', 'cashdesk', 'cashless', 'copilot', 'devices', 'exchange', 'extras', 'feedback', 'finance', 'giftcards', 'google', 'maps', 'move', 'ops', 'organiser', 'prereg', 'promote', 'proposals', 'public', 'retail', 'security', 'site', 'staff', 'support', 'team', 'testevent', 'verification', 'workplace', 'wrapped'];
 function tr_load_routes(): void
 {
     foreach (TR_ROUTE_FILES as $f) require_once TR_APP . "/routes/$f.php";
@@ -253,7 +254,7 @@ const WALLET_PASSES_SQL = "CREATE TABLE IF NOT EXISTS wallet_passes (serial TEXT
 const WALLET_DEVICES_SQL = 'CREATE TABLE IF NOT EXISTS wallet_devices (device_id TEXT NOT NULL, serial TEXT NOT NULL, push_token TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (device_id, serial))';
 // Database upgrades for sites installed with an earlier zip. Each step runs
 // once; new installs get everything from schema.sql and skip them all.
-const SCHEMA_VERSION = 91;
+const SCHEMA_VERSION = 92;
 // The last upgrade included in schema.mysql.sql.
 const MYSQL_SCHEMA_BASE = 56;
 const UPGRADES = [
@@ -722,6 +723,18 @@ const UPGRADES = [
         "UPDATE kb_articles SET answer = REPLACE(answer, 'and the standard R10.00 service fee may be covered', 'and the standard service fee (R10.00 per paid ticket online, R25.00 at the box office) may be covered') WHERE answer LIKE '%and the standard R10.00 service fee may be covered%'",
         'mysql' => [
             "UPDATE kb_articles SET answer = REPLACE(answer, 'and the standard R10.00 service fee may be covered', 'and the standard service fee (R10.00 per paid ticket online, R25.00 at the box office) may be covered') WHERE answer LIKE '%and the standard R10.00 service fee may be covered%'",
+        ],
+    ],
+    // TicketRoom gift cards (lib/giftcards.php): a new table only. Nothing
+    // existing changes, and selling stays off until an admin turns it on.
+    92 => [
+        'CREATE TABLE IF NOT EXISTS gift_cards ( id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, code_hash TEXT NOT NULL UNIQUE, code_enc TEXT NOT NULL, code_last4 TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK (amount_cents > 0), buyer_user_id TEXT NOT NULL REFERENCES users(id), topup_id TEXT NOT NULL UNIQUE REFERENCES account_topups(id), recipient_name TEXT NOT NULL, recipient_email TEXT NOT NULL, from_name TEXT, message TEXT, send_on TEXT, sent_at TEXT, status TEXT NOT NULL DEFAULT \'pending\' CHECK (status IN (\'pending\',\'failed\',\'active\',\'redeemed\',\'cancelled\',\'expired\')), test INTEGER NOT NULL DEFAULT 0, redeemed_by TEXT REFERENCES users(id), redeemed_at TEXT, refund_id TEXT, expires_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )',
+        'CREATE INDEX IF NOT EXISTS gift_cards_buyer_idx ON gift_cards (buyer_user_id, created_at)',
+        'CREATE INDEX IF NOT EXISTS gift_cards_status_idx ON gift_cards (status, send_on)',
+        'mysql' => [
+            'CREATE TABLE IF NOT EXISTS gift_cards ( id VARCHAR(191) NOT NULL, reference VARCHAR(191) NOT NULL, code_hash VARCHAR(191) NOT NULL, code_enc MEDIUMTEXT NOT NULL, code_last4 MEDIUMTEXT NOT NULL, amount_cents BIGINT NOT NULL, buyer_user_id VARCHAR(191) NOT NULL, topup_id VARCHAR(191) NOT NULL, recipient_name MEDIUMTEXT NOT NULL, recipient_email MEDIUMTEXT NOT NULL, from_name MEDIUMTEXT, message MEDIUMTEXT, send_on VARCHAR(191), sent_at MEDIUMTEXT, status VARCHAR(191) NOT NULL DEFAULT \'pending\', test BIGINT NOT NULL DEFAULT 0, redeemed_by VARCHAR(191), redeemed_at MEDIUMTEXT, refund_id MEDIUMTEXT, expires_at MEDIUMTEXT, created_at VARCHAR(40) NOT NULL, updated_at MEDIUMTEXT NOT NULL, PRIMARY KEY (id), UNIQUE KEY uq_gift_cards_23 (topup_id), UNIQUE KEY uq_gift_cards_24 (code_hash), UNIQUE KEY uq_gift_cards_25 (reference), FOREIGN KEY (redeemed_by) REFERENCES users (id), FOREIGN KEY (topup_id) REFERENCES account_topups (id), FOREIGN KEY (buyer_user_id) REFERENCES users (id), CHECK (amount_cents > 0), CHECK (status IN (\'pending\',\'failed\',\'active\',\'redeemed\',\'cancelled\',\'expired\')) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC',
+            'CREATE INDEX gift_cards_buyer_idx ON gift_cards (buyer_user_id, created_at)',
+            'CREATE INDEX gift_cards_status_idx ON gift_cards (status, send_on)',
         ],
     ],
     // The refund help article says how to ask (My tickets, Can't go?) instead of
@@ -1248,6 +1261,8 @@ function jobs(): array
 {
     return [
         ['expire-orders', 60, fn() => expire_due_orders()],
+        // Gift cards due to be emailed today, and cards past their end date.
+        ['gift-cards', 600, fn() => gift_due()],
         // Ticket sales (specials) that have reached their end time go back to the usual price.
         ['end-ticket-sales', 60, fn() => tt_end_sales()],
         ['event-reminders', 600, fn() => send_reminders()], ['venue-reveals', 600, fn() => maps_send_reveals()], ['prereg-on-sale', 300, fn() => prereg_send_on_sale()], ['wrapped-email', 300, fn() => wrapped_send_batch()],

@@ -2,8 +2,8 @@
 // settings → Legal details, so they can be completed without a code change.
 // Markup: blank line = new paragraph, "- " = bullet, **bold**.
 
-export const VERSION = "1.1";
-export const EFFECTIVE = "6 November 2026";
+export const VERSION = "1.2";
+export const EFFECTIVE = "29 December 2026";
 
 const who = (L) => {
   const parts = [`**${L.entityName || "TicketRoom"}**`];
@@ -123,11 +123,14 @@ Nothing in these terms limits liability that cannot be limited by law, including
 - The cooling-off period in section 44 of the Electronic Communications and Transactions Act does not apply to leisure services booked for a specific date (section 42 of that Act).
 - Approved refunds are paid to the original payment method and usually reflect within 3–10 working days, depending on your bank.
 - If an Organiser fails to honour its obligations, TicketRoom will assist you and, where it still holds the Organiser's funds, may refund you from them, but TicketRoom is not otherwise liable for the Organiser's obligations.`],
-        ["8. Cashless payments, wristbands and tags", `- At cashless Events you may link a wristband, card or QR tag to your Account and top up an Event balance. Your balance is held on your Account, not on the tag.
+        ["8. Cashless payments, the TicketRoom wallet and gift cards", `- At cashless Events you may link a wristband, card or QR tag to your Account and top up an Event balance. Your balance is held on your Account, not on the tag.
 - **Report a lost or stolen tag immediately** in your Account; we block it at once. You are responsible for purchases made before you report it, unless caused by our negligence.
 - Purchases above a set amount require your spending PIN. Never share your PIN.
 - Balances may only be used at the specific Event and are not legal tender, interest-bearing or transferable.
-- You may request a refund of any unused balance; it is paid back to the payment method you used. Balances may be subject to caps and expiry rules shown at top-up.`],
+- You may request a refund of any unused balance; it is paid back to the payment method you used. Balances may be subject to caps and expiry rules shown at top-up.
+- **TicketRoom gift cards** are bought by card and sent to the recipient by email with a code. The recipient adds the code to the TicketRoom wallet in their Account and can then use it to pay for tickets on any Event on the Platform, online or at the box office.
+- A gift card is valid for 3 years from the date it was bought; the end date is in the email with the code. It can be added to a wallet once, is not legal tender and cannot be exchanged for cash. Money added from a gift card is not paid back to a card, but a refund for tickets bought with it goes back to the wallet.
+- Keep a gift card code private: anyone who has it can use it. We may cancel a gift card that was bought fraudulently or whose payment is reversed. If an unused gift card was bought by mistake, contact us; we can cancel it and refund the buyer's card.`],
         ["9. Organisers", `If you list Events, you also agree that:
 - you are legally responsible for your Event, its description, safety, permits, licences, insurance and compliance with all laws;
 - listing free Events is free. For paid Events, **TicketRoom retains the commission rate shown in your organiser portal**, which is deducted from your payouts, unless a different rate is agreed in writing;

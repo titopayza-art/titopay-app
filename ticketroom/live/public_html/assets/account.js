@@ -465,10 +465,12 @@ async function posQrPay({ token }) {
 // ---------------- TicketRoom wallet ----------------
 // One balance for every event: top up by card, pay for tickets online or at
 // the box office, and ask for what is left back to the card.
-const BAL_KIND = { topup: "Card top-up", payment: "Tickets", refund: "Refund to your wallet", withdraw: "Back to your card", withdraw_returned: "Back on your wallet", pos_sale: "Stall purchase", pos_refund: "Stall refund" };
+const BAL_KIND = { topup: "Card top-up", gift: "Gift card", payment: "Tickets", refund: "Refund to your wallet", withdraw: "Back to your card", withdraw_returned: "Back on your wallet", pos_sale: "Stall purchase", pos_refund: "Stall refund" };
+const GIFT_STATUS = { pending: ["Waiting for payment", "warn"], active: ["Sent", "good"], redeemed: ["Added to a wallet", "good"], cancelled: ["Cancelled", "plain"], expired: ["Expired", "plain"] };
 async function balancePage() {
-  const w = await get("/api/me/balance");
+  const [w, gifts, f] = await Promise.all([get("/api/me/balance"), get("/api/me/gift-cards").catch(() => ({ cards: [], enabled: false })), features()]);
   const lim = w.limits;
+  const giftLine = (g) => g.status === "active" && !g.sentAt && g.sendOn ? [`Sends on ${fmtDate(`${g.sendOn}T12:00:00+02:00`, { day: "numeric", month: "short", year: "numeric" })}`, "plain"] : GIFT_STATUS[g.status] || [g.status, "plain"];
   render(main, html`${head("TicketRoom wallet", "One balance for tickets on any event, online or at the box office.")}
     ${w.test ? html`<p class="callout warn">Payments are in test mode. Top-ups here are test money and cannot buy real tickets.</p>` : ""}
     <div class="grid-2"><div class="balance-card" data-balance><div class="small">Available balance</div><div class="amt">${moneyExact(w.balanceCents)}</div>
@@ -478,14 +480,25 @@ async function balancePage() {
         <div class="field"><label for="bal-amt">Amount (R)</label><input id="bal-amt" name="amount" inputmode="decimal" required placeholder="e.g. 200"><span class="hint">Between ${moneyExact(lim.minTopupCents)} and ${moneyExact(lim.maxTopupCents)}. Your wallet can hold up to ${moneyExact(lim.maxBalanceCents)}.</span></div>
         <button class="btn btn-primary">Top up</button></form>
         ${w.withdrawableCents > 0 ? html`<button class="btn btn-link" id="bal-out">Send unused balance back to my card</button>` : ""}</section></div>
+    <section class="card mt gift-redeem"><div><h2 class="mb-0">Got a gift card?</h2><p class="small muted mb-0">Type the code from the email. The money is added to your balance straight away.</p></div>
+      <form class="gift-redeem-form" id="gift-rd" novalidate><div class="field mb-0"><label for="gift-code" class="sr-only">Gift card code</label><input id="gift-code" name="code" required maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" class="mono"></div>
+        <button class="btn btn-primary">Add to my wallet</button></form>
+      ${f.giftCards ? html`<a class="small gift-give" href="/gift-cards">${svgIcon("gift", 16)} Give someone a gift card</a>` : ""}</section>
     <section class="card mt" data-paycode-card><div class="row between"><div><h2 class="mb-0">Pay at a stall</h2><p class="small muted mb-0">At a cashless event, show this code and the vendor's till scans it. Each code works once, for two minutes.</p></div>
       <button type="button" class="btn btn-primary" data-paycode ${w.balanceCents > 0 ? "" : "disabled"}>${svgIcon("scan", 18)} Show pay code</button></div><div data-paycode-box></div></section>
     <h2 class="mt-lg">Activity</h2>
     ${w.history.length ? html`<ul class="activity card flat">${w.history.map((h) => { const out = h.amountCents < 0; return html`<li><div class="grow"><strong>${BAL_KIND[h.kind] || h.kind}${h.event ? `: ${h.event}` : ""}</strong>${h.test ? html` <span class="badge warn">Test</span>` : ""}
         <div class="small muted">${fmtDate(h.createdAt, { day: "numeric", month: "short" })}, ${fmtTime(h.createdAt)}${h.reference ? html` · <span class="mono">${h.reference}</span>` : ""}${h.note ? ` · ${h.note}` : ""}</div></div>
-        <div class="right"><div class="amt ${out ? "out" : "in"}">${out ? "\u2212" : "+"}${moneyExact(Math.abs(h.amountCents))}</div></div></li>`; })}</ul>` : empty("No activity yet. Top up to start.")}`);
+        <div class="right"><div class="amt ${out ? "out" : "in"}">${out ? "\u2212" : "+"}${moneyExact(Math.abs(h.amountCents))}</div></div></li>`; })}</ul>` : empty("No activity yet. Top up to start.")}
+    ${gifts.cards.length ? html`<h2 class="mt-lg">Gift cards you've sent</h2><ul class="activity card flat" data-gifts-sent>${gifts.cards.map((g) => { const [label, tone] = giftLine(g); return html`<li><div class="grow"><strong>${moneyExact(g.amountCents)} for ${g.recipientName}</strong>${g.test ? html` <span class="badge warn">Test</span>` : ""}
+        <div class="small muted">${g.recipientEmail} · <span class="mono">${g.reference}</span> · bought ${fmtDate(g.createdAt, { day: "numeric", month: "short" })}</div></div><span class="badge ${tone}">${label}</span></li>`; })}</ul>` : ""}`);
   $$("[data-amt]").forEach((b) => b.addEventListener("click", () => { $("#bal-amt").value = String(Number(b.dataset.amt) / 100); }));
   $("[data-paycode]")?.addEventListener("click", (e) => showPayCode(e.currentTarget));
+  onSubmit($("#gift-rd"), async (v) => {
+    const r = await post("/api/me/gift-cards/redeem", { code: v.code });
+    toast(`${moneyExact(r.amountCents)} gift card${r.fromName ? ` from ${r.fromName}` : ""} added to your wallet.`, "good");
+    balancePage();
+  });
   onSubmit($("#bal-tu"), async (v) => {
     const cents = parseRand(v.amount);
     if (!cents) throw Object.assign(new Error("Enter an amount in rand."), { details: { amount: "Enter an amount like 200 or 150.50." } });

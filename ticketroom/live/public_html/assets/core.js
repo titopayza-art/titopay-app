@@ -58,7 +58,7 @@ export const initials = (name) => String(name || "?").split(/\s+/).map((p) => p[
 // /api/config says so and feature-specific UI marked data-feature="…" hides.
 // Promote (the paid event promotion package), the cash desk and organisers'
 // wristband registration are in the PHP edition only.
-const ALL_FEATURES = { payments: true, cashless: true, pos: true, finance: true, sms: true, tags: true, promote: false, cashDesk: false, tagRegistry: false };
+const ALL_FEATURES = { payments: true, cashless: true, pos: true, finance: true, sms: true, tags: true, promote: false, cashDesk: false, tagRegistry: false, giftCards: false };
 let featurePromise;
 let configPromise;
 // Page-to-page fades (tr.css @view-transition): a fade cut short by another
@@ -894,7 +894,7 @@ export function footer(el) {
           <a class="footer-social" href="${FACEBOOK_SOCIAL}" target="_blank" rel="noopener" aria-label="Facebook: @ticketroom.za" title="Facebook">${svgIcon("facebook", 20)}</a>
         </nav>
       </div>
-      <details class="footer-links footer-sec" open><summary><h4>Customers</h4></summary><ul><li><a href="/">Find events</a></li><li><a href="/retail#nearby">Shop at a retailer near you</a></li><li><a href="/account">Customer portal</a></li><li><a href="/account#/transfers">Transfer a ticket</a></li><li><a href="/help">Help centre</a></li><li><a href="/help#feedback" data-feedback>Feedback or report a problem</a></li><li><a href="/safety">Event Safety</a></li></ul></details>
+      <details class="footer-links footer-sec" open><summary><h4>Customers</h4></summary><ul><li><a href="/">Find events</a></li><li data-feature="giftCards"><a href="/gift-cards">Gift cards</a></li><li><a href="/retail#nearby">Shop at a retailer near you</a></li><li><a href="/account">Customer portal</a></li><li><a href="/account#/transfers">Transfer a ticket</a></li><li><a href="/help">Help centre</a></li><li><a href="/help#feedback" data-feedback>Feedback or report a problem</a></li><li><a href="/safety">Event Safety</a></li></ul></details>
       <details class="footer-links footer-sec" open><summary><h4>Organisers & vendors</h4></summary><ul><li><a href="/sell">Sell tickets</a></li><li><a href="/advertise">Advertise your business</a></li><li><a href="/organisers">Organiser portal</a></li><li data-feature="pos"><a href="/pos">Vendor POS</a></li></ul></details>
       <details class="footer-company footer-sec" open><summary><h4>Company</h4></summary><ul><li><a href="/about">About TicketRoom</a></li><li><a href="/partners">Retail &amp; Partners</a></li><li><a href="/careers">Careers</a></li></ul></details>
     </div><div class="footer-legal-row"><span class="footer-legal-title">Legal</span><ul class="footer-legal-links"><li><a href="/legal/terms-of-use">Terms of Use</a></li><li><a href="/legal/terms">Terms and Conditions</a></li><li><a href="/legal/privacy">Privacy Policy</a></li><li><a href="/legal/cookies">Cookie Policy</a></li><li><a href="/legal/paia">PAIA manual</a></li><li><a href="/unsubscribe">Unsubscribe</a></li><li><button type="button" class="btn-link footer-link" data-cookie-settings>Cookie settings</button></li></ul></div>
@@ -2084,6 +2084,7 @@ const ICONS = {
   phone: '<path d="M5 4h3.5l2 5-2.5 1.5a11 11 0 0 0 5.5 5.5l1.5-2.5 5 2V19a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
   thumbUp: '<path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/>',
   thumbDown: '<path d="M17 14V3"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
   card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
   download: '<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
   upload: '<path d="M12 20V9"/><path d="m7 14 5-5 5 5"/><path d="M5 4h14"/>',

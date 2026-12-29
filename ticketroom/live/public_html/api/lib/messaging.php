@@ -729,6 +729,28 @@ function tpl_text(string $name, array $a): array
         case 'balanceWithdrawDone':
             return ['subject' => 'Your TicketRoom wallet money is on its way back',
                 'body' => $hi . 'We have paid back ' . format_zar((int) $a['amountCents']) . " from your TicketRoom wallet (reference {$a['reference']}).\n\nIt goes back to the card you topped up with. Banks usually show it within 3 to 7 working days." . FOOTER];
+        case 'giftReceived':
+            $test = !empty($a['test']);
+            $amt = format_zar((int) $a['amountCents']);
+            $msg = trim((string) ($a['message'] ?? ''));
+            return ['subject' => ($test ? '[TEST] ' : '') . (!empty($a['gift']) ? "{$a['fromName']} sent you a TicketRoom gift card" : 'Your TicketRoom gift card'),
+                'body' => $hi . ($test ? "This is a TEST gift card, made while TicketRoom payments were in test mode. It has no real value.\n\n" : '')
+                    . (!empty($a['gift']) ? "{$a['fromName']} sent you a $amt TicketRoom gift card." : "Here is your $amt TicketRoom gift card.") . "\n\n"
+                    . ($msg !== '' ? "\"$msg\"\n\n" : '')
+                    . "Your code: {$a['code']}\n\n"
+                    . "To use it, sign in or create a free account on TicketRoom, open My wallet and tap Add a gift card. The money goes into your TicketRoom wallet, ready for tickets to any event on TicketRoom, online or at the box office.\n\n"
+                    . "Valid until {$a['expires']}. Keep this code private: anyone who has it can use it once.\n\nOpen my wallet: $B/account#/balance" . FOOTER];
+        case 'giftBought':
+            $test = !empty($a['test']);
+            $when = !empty($a['sendOn']) ? 'on ' . sa_time($a['sendOn'] . 'T08:00:00+02:00', 'j F Y') : 'just now';
+            return ['subject' => ($test ? '[TEST] ' : '') . "Your TicketRoom gift card for {$a['friendName']} is paid",
+                'body' => $hi . ($test ? "This was a TEST purchase, paid while TicketRoom payments were in test mode. No real money moved.\n\n" : '')
+                    . 'Thank you. Your ' . format_zar((int) $a['amountCents']) . " TicketRoom gift card for {$a['friendName']} is paid (reference {$a['reference']}).\n\n"
+                    . "We " . (!empty($a['sendOn']) ? 'will email' : 'emailed') . " the code to {$a['email']} $when. If it doesn't arrive, contact us with the reference and we will send it again.\n\n"
+                    . "Gift cards are valid for 3 years and are added to a TicketRoom wallet, not paid out in cash.\n\nGift cards you've sent: $B/account#/balance" . FOOTER];
+        case 'giftRefunded':
+            return ['subject' => "Your TicketRoom gift card {$a['reference']} is refunded",
+                'body' => $hi . 'We have refunded ' . format_zar((int) $a['amountCents']) . " for TicketRoom gift card {$a['reference']}. The gift card no longer works.\n\nIt goes back to the card you paid with. Banks usually show it within 3 to 7 working days." . FOOTER];
         case 'walletRefundDone':
             return ['subject' => "Your unused balance for {$a['event']['title']} is on its way",
                 'body' => $hi . 'We have refunded ' . format_zar((int) $a['amountCents']) . " of unused cashless balance for {$a['event']['title']} (reference {$a['reference']}).\n\nIt goes back to the card you topped up with. Banks usually show it within 3 to 7 working days." . FOOTER];

@@ -92,7 +92,12 @@ const saToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa
     await test("CL3 the month: holidays, events and birthdays by day; coming up; the day's detail by role", async () => {
       const r = php(`tm_out(tm_rollback(function () {
         $tz = new DateTimeZone('Africa/Johannesburg');
-        $day = (new DateTimeImmutable('first day of next month', $tz))->setDate((int) (new DateTimeImmutable('first day of next month', $tz))->format('Y'), (int) (new DateTimeImmutable('first day of next month', $tz))->format('n'), 10)->setTime(19, 0);
+        // Next month, on the first day from the 10th that no other test has used (their events
+        // land on dates that move with today), so the counts below are only this test's.
+        $first = new DateTimeImmutable('first day of next month', $tz);
+        $busy = array_column(cal_month((int) $first->format('Y'), (int) $first->format('n')), 'date');
+        $d = 10; while ($d < 27 && (in_array($first->format('Y-m-') . sprintf('%02d', $d), $busy, true) || in_array($first->format('Y-m-') . sprintf('%02d', $d + 1), $busy, true))) $d++;
+        $day = $first->setDate((int) $first->format('Y'), (int) $first->format('n'), $d)->setTime(19, 0);
         $iso = $day->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\\\\TH:i:s.000\\\\Z');
         $a = tm_event(['starts_at' => $iso, 'ends_at' => $day->modify('+4 hours')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\\\\TH:i:s.000\\\\Z')]);
         tm_buy($a, 2);

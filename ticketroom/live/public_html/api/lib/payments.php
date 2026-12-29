@@ -908,6 +908,7 @@ function ledger_check(): array
     }
     $clearing[] = cashless_ledger_check();
     $clearing[] = bal_ledger_check();
+    $clearing[] = gift_ledger_check();
     $clearing[] = resale_ledger_check();
     $exceptions = ledger_exceptions();
     $ok = !$bad && !array_filter($clearing, fn($c) => !$c['ok']) && !array_filter($exceptions, fn($x) => $x['severity'] === 'error');
@@ -1057,6 +1058,8 @@ function clear_test_orders(array $actor): array
         // Practice TicketRoom wallet money too.
         $wallets += affected('UPDATE account_wallets SET test_balance_cents = 0, updated_at = ? WHERE test_balance_cents > 0', [$now]);
         q("UPDATE account_topups SET status = 'cancelled' WHERE test = 1 AND status = 'pending'");
+        // Practice gift cards stop working (their test: ledger entries stay, as history).
+        q("UPDATE gift_cards SET status = CASE WHEN status = 'pending' THEN 'failed' ELSE 'cancelled' END, updated_at = ? WHERE test = 1 AND status IN ('pending','active')", [$now]);
         // Practice cash-outs not paid yet are never paid out for real.
         q("UPDATE wallet_cashouts SET status = 'cancelled', note = 'test money cleared', updated_at = ? WHERE test = 1 AND status IN ('requested','approved_once','approved')", [$now]);
         // Test top-ups taken at an event's desk: if real cash or card money changed

@@ -80,7 +80,8 @@ function bal_view(array $u): array
         try { payment_sync($p['id']); } catch (Throwable $e) { error_log('[balance] sync: ' . $e->getMessage()); }
     }
     $pending = (int) val("SELECT COALESCE(SUM(r.amount_cents),0) FROM refunds r JOIN payments p ON p.id = r.payment_id
-                           WHERE r.user_id = ? AND r.kind = 'wallet_balance' AND p.account_topup_id IS NOT NULL AND (p.environment <> 'live') = ? AND r.status IN ('requested','processing','manual_pending','failed')", [$u['id'], $test ? 1 : 0]);
+                           WHERE r.user_id = ? AND r.kind = 'wallet_balance' AND p.account_topup_id IS NOT NULL AND (p.environment <> 'live') = ? AND r.status IN ('requested','processing','manual_pending','failed')
+                             AND NOT EXISTS (SELECT 1 FROM gift_cards g WHERE g.topup_id = p.account_topup_id)", [$u['id'], $test ? 1 : 0]);
     return ['enabled' => bal_ready(), 'test' => $test, 'balanceCents' => bal_spendable($u['id'], $test), 'withdrawPendingCents' => $pending,
         'withdrawableCents' => min(bal_spendable($u['id'], $test), bal_card_refundable($u['id'], $test)),
         'limits' => ['minTopupCents' => (int) $s['minTopupCents'], 'maxTopupCents' => (int) $s['maxTopupCents'], 'maxBalanceCents' => (int) $s['maxBalanceCents']],
@@ -136,7 +137,7 @@ function bal_topup_checkout(array $t, array $p): array
             return ['status' => 'pending', 'method' => 'card', 'redirectUrl' => $c['redirectUrl'], 'awaitingApproval' => false];
         }
         if ($p['provider'] === 'peach') {
-            $c = peach_checkout($p, ['reference' => $t['reference'], 'item_name' => 'TicketRoom wallet top-up ' . $t['reference']], $back);
+            $c = peach_checkout($p, ['reference' => $t['reference'], 'item_name' => bal_topup_title($t) . ' ' . $t['reference']], $back);
             q("UPDATE payments SET provider_reference = ?, provider_payment_id = ?, checkout_url = ?, status = 'pending', updated_at = ? WHERE id = ?", [$p['id'], $c['paymentId'], $c['redirectUrl'], now_iso(), $p['id']]);
             return ['status' => 'pending', 'method' => 'card', 'redirectUrl' => $c['redirectUrl'], 'awaitingApproval' => false];
         }
@@ -154,9 +155,12 @@ function bal_topup_checkout(array $t, array $p): array
 function bal_topup_pay_details(array $p): array
 {
     $t = row('SELECT t.*, u.full_name, u.email FROM account_topups t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [$p['account_topup_id']]);
+    $what = bal_topup_title($t);
     return ['id' => $t['id'], 'reference' => $t['reference'], 'buyer_name' => $t['full_name'], 'buyer_email' => $t['email'], 'total_cents' => (int) $t['amount_cents'],
-        'title' => 'TicketRoom wallet top-up', 'item_name' => "TicketRoom wallet top-up {$t['reference']}", 'return_url' => $t['return_path'] ?: '/account#/balance'];
+        'title' => $what, 'item_name' => "$what {$t['reference']}", 'return_url' => $t['return_path'] ?: '/account#/balance'];
 }
+// Gift card purchases ride on the top-up rails (lib/giftcards.php); their references start GC-.
+function bal_topup_title(array $t): string { return str_starts_with((string) $t['reference'], 'GC-') ? 'TicketRoom gift card' : 'TicketRoom wallet top-up'; }
 // Either kind of top-up (event wallet or TicketRoom wallet).
 function any_topup_details(array $p): array
 {
@@ -173,6 +177,8 @@ function bal_topup_confirm(array $p): void
     $test = $p['environment'] !== 'live';
     $amount = (int) $t['amount_cents'];
     q("UPDATE account_topups SET status = 'confirmed', confirmed_at = ?, test = ? WHERE id = ?", [now_iso(), $test ? 1 : 0, $t['id']]);
+    // A gift card: the money is for the recipient, not the buyer's own wallet.
+    if ($g = gift_for_topup($t['id'])) { gift_activate($g, $p); return; }
     bal_credit($t['user_id'], $amount, $test);
     bal_move($t['user_id'], 'topup', $amount, $test, ['reference' => $t['reference'], 'paymentId' => $p['id']]);
     ledger_post('account_topup', $t['reference'], [['provider:' . $p['provider'], $amount], [bal_account($t['user_id']), -$amount]], $test);
@@ -185,6 +191,7 @@ function bal_topup_confirm(array $p): void
 function bal_topup_closed(array $p, string $outcome): void
 {
     q("UPDATE account_topups SET status = ? WHERE id = ? AND status = 'pending'", [$outcome === 'cancelled' ? 'cancelled' : 'failed', $p['account_topup_id']]);
+    gift_payment_closed((string) $p['account_topup_id']);
 }
 
 // ============================================================== paying for orders
@@ -245,6 +252,7 @@ function bal_card_payments(string $userId, bool $test): array
 {
     $pays = rows("SELECT p.* FROM payments p JOIN account_topups t ON t.id = p.account_topup_id
                    WHERE t.user_id = ? AND p.purpose = 'topup' AND p.status IN ('confirmed','partially_refunded') AND (p.environment <> 'live') = ?
+                     AND NOT EXISTS (SELECT 1 FROM gift_cards g WHERE g.topup_id = t.id)
                    ORDER BY p.confirmed_at DESC, p.created_at DESC", [$userId, $test ? 1 : 0]);
     foreach ($pays as &$p) {
         $held = (int) val("SELECT COALESCE(SUM(amount_cents),0) FROM refunds WHERE payment_id = ? AND status IN ('requested','processing','manual_pending','failed')", [$p['id']]);
@@ -292,6 +300,8 @@ function bal_withdraw(array $u, ?int $amount = null): array
 // Inside refund_complete()'s transaction: the money went back to the card.
 function bal_withdraw_completed(array $r, array $p): void
 {
+    // A cancelled gift card's refund to its buyer (lib/giftcards.php).
+    if ($g = gift_for_refund($r)) { gift_refund_completed($g, $r, $p); return; }
     $amount = (int) $r['amount_cents'];
     ledger_post('account_withdraw', $r['reference'], [[bal_account($r['user_id']), $amount], ['provider:' . $p['provider'], -$amount]], $p['environment'] !== 'live');
     $u = row('SELECT email, full_name FROM users WHERE id = ?', [$r['user_id']]);
@@ -300,6 +310,7 @@ function bal_withdraw_completed(array $r, array $p): void
 // Turned down by finance: the money goes back on the balance.
 function bal_withdraw_rejected(array $r): void
 {
+    if ($g = gift_for_refund($r)) { gift_refund_rejected($g); return; }
     $test = (string) val('SELECT environment FROM payments WHERE id = ?', [$r['payment_id']]) !== 'live';
     bal_credit($r['user_id'], (int) $r['amount_cents'], $test);
     bal_move($r['user_id'], 'withdraw_returned', (int) $r['amount_cents'], $test, ['reference' => $r['reference'], 'refundId' => $r['id'], 'paymentId' => $r['payment_id']]);
@@ -312,7 +323,8 @@ function bal_ledger_check(): array
 {
     $ledger = -(int) val("SELECT COALESCE(SUM(amount_cents),0) FROM ledger_entries WHERE account LIKE 'account:%'");
     $held = (int) val("SELECT COALESCE(SUM(r.amount_cents),0) FROM refunds r JOIN payments p ON p.id = r.payment_id
-                        WHERE r.kind = 'wallet_balance' AND p.account_topup_id IS NOT NULL AND p.environment = 'live' AND r.status IN ('requested','processing','manual_pending','failed')");
+                        WHERE r.kind = 'wallet_balance' AND p.account_topup_id IS NOT NULL AND p.environment = 'live' AND r.status IN ('requested','processing','manual_pending','failed')
+                          AND NOT EXISTS (SELECT 1 FROM gift_cards g WHERE g.topup_id = p.account_topup_id)");
     $expected = (int) val('SELECT COALESCE(SUM(balance_cents),0) FROM account_wallets') + $held;
     return ['account' => 'account wallets', 'ledgerCents' => $ledger, 'expectedCents' => $expected, 'ok' => $ledger === $expected];
 }
@@ -320,7 +332,8 @@ function bal_ledger_check(): array
 function bal_totals(): array
 {
     $w = row('SELECT COALESCE(SUM(balance_cents),0) AS live, COALESCE(SUM(test_balance_cents),0) AS test, SUM(CASE WHEN balance_cents > 0 THEN 1 ELSE 0 END) AS holders FROM account_wallets');
-    $t = row("SELECT COALESCE(SUM(CASE WHEN test = 0 THEN amount_cents ELSE 0 END),0) AS live, COALESCE(SUM(CASE WHEN test = 1 THEN amount_cents ELSE 0 END),0) AS test FROM account_topups WHERE status = 'confirmed'");
+    $t = row("SELECT COALESCE(SUM(CASE WHEN test = 0 THEN amount_cents ELSE 0 END),0) AS live, COALESCE(SUM(CASE WHEN test = 1 THEN amount_cents ELSE 0 END),0) AS test FROM account_topups t
+                WHERE status = 'confirmed' AND NOT EXISTS (SELECT 1 FROM gift_cards g WHERE g.topup_id = t.id)");
     $spent = (int) val("SELECT COALESCE(SUM(amount_cents),0) FROM payments WHERE provider = 'wallet' AND environment = 'live' AND status IN ('confirmed','partially_refunded','refunded')");
     return ['enabled' => bal_ready(), 'switchedOn' => !empty(bal_settings()['enabled']), 'paymentsReady' => pay_ready(), 'settings' => bal_settings(),
         'heldCents' => (int) $w['live'], 'testHeldCents' => (int) $w['test'], 'holders' => (int) $w['holders'],

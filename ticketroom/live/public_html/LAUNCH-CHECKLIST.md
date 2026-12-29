@@ -44,13 +44,19 @@ What is ready, what only you can do, and the first marketing steps.
    Use Practice mode first, then send yourself a test message.
 8. **Apple and Google Wallet certificates**, if you want the wallet buttons
    on day one. The site works without them.
-9. **Policies.** The Terms and Privacy Policy are now version 1.1 (6 November
-   2026): they cover reserved seats, extras, WhatsApp delivery through Meta and
-   linked devices. Have them read by a lawyer before launch, and read the
-   refund rules once more.
+9. **Policies.** The Terms and Privacy Policy are now version 1.2 (29 December
+   2026): they cover reserved seats, extras, WhatsApp delivery through Meta,
+   linked devices, and TicketRoom gift cards (Terms and Conditions, section 8).
+   Have them read by a lawyer before launch, and read the refund rules once
+   more.
    Admin portal → Site settings → Legal: fill in your POPIA Information
    Officer (the Privacy Policy and PAIA manual show it).
-10. **Remove sample content.** Make sure no test or sample events are
+10. **TicketRoom wallet and gift cards (optional, off by default).** Admin
+    portal → Wristbands & wallets. Gift cards need the wallet on, and both hold
+    customer money: check with your bank or payment provider first. Unused
+    gift cards are owed to their holders for 3 years; the same page shows what
+    is still owed and whether the books match.
+11. **Remove sample content.** Make sure no test or sample events are
     published (test events never show to the public, but check drafts too).
 
 ## Organiser reports and sales updates

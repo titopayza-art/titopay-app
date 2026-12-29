@@ -68,7 +68,7 @@ function setting_defaults(): array
         // Autopilot (lib/autopilot.php): routine admin work by rule, no AI and no cost.
         'autopilot' => autopilot_defaults(),
         // TicketRoom wallet (lib/balance.php): off until an admin switches it on.
-        'accountWallet' => ['enabled' => false, 'minTopupCents' => 5000, 'maxTopupCents' => 300000, 'maxBalanceCents' => 500000],
+        'accountWallet' => ['enabled' => false, 'minTopupCents' => 5000, 'maxTopupCents' => 300000, 'maxBalanceCents' => 500000, 'giftCards' => false, 'giftMinCents' => 5000, 'giftMaxCents' => 500000],
         // VAT (vat_on below): off until TicketRoom is registered. Prices never
         // change: TicketRoom's fees are VAT-inclusive once this is on.
         'vat' => ['registered' => false, 'rateBps' => 1500, 'effectiveFrom' => null],
@@ -236,7 +236,10 @@ function setting_clean(string $key, $v): array
                 'digest' => R::bool(), 'maxTicketCents' => R::int(['min' => 0, 'max' => 100000000]), 'bigFirstEvent' => R::int(['min' => 0, 'max' => 1000000])]);
         case 'accountWallet':
             $w = check($v, ['enabled' => R::bool(), 'minTopupCents' => R::int(['min' => 1000, 'max' => 10000000]), 'maxTopupCents' => R::int(['min' => 1000, 'max' => 10000000]),
-                'maxBalanceCents' => R::int(['min' => 1000, 'max' => 10000000])]);
+                'maxBalanceCents' => R::int(['min' => 1000, 'max' => 10000000]), 'giftCards' => R::bool(['optional' => true, 'fallback' => false]),
+                'giftMinCents' => R::int(['optional' => true, 'min' => 1000, 'max' => 10000000]), 'giftMaxCents' => R::int(['optional' => true, 'min' => 1000, 'max' => 10000000])]);
+            $w['giftMinCents'] ??= 5000; $w['giftMaxCents'] ??= 500000;
+            if ($w['giftMaxCents'] < $w['giftMinCents']) throw invalid(['giftMaxCents' => 'Must be at least the smallest gift card.']);
             if ($w['maxTopupCents'] < $w['minTopupCents']) throw invalid(['maxTopupCents' => 'Must be at least the smallest top-up.']);
             if ($w['maxBalanceCents'] < $w['maxTopupCents']) throw invalid(['maxBalanceCents' => 'Must be at least the largest top-up.']);
             return $w;

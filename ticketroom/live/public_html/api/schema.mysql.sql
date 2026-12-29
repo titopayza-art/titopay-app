@@ -2770,6 +2770,44 @@ CREATE TABLE feedback_links (
 ;;
 CREATE INDEX feedback_links_fb_idx ON feedback_links (feedback_id)
 ;;
+CREATE TABLE gift_cards (
+  id VARCHAR(191) NOT NULL,
+  reference VARCHAR(191) NOT NULL,
+  code_hash VARCHAR(191) NOT NULL,
+  code_enc MEDIUMTEXT NOT NULL,
+  code_last4 MEDIUMTEXT NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  buyer_user_id VARCHAR(191) NOT NULL,
+  topup_id VARCHAR(191) NOT NULL,
+  recipient_name MEDIUMTEXT NOT NULL,
+  recipient_email MEDIUMTEXT NOT NULL,
+  from_name MEDIUMTEXT,
+  message MEDIUMTEXT,
+  send_on VARCHAR(191),
+  sent_at MEDIUMTEXT,
+  status VARCHAR(191) NOT NULL DEFAULT 'pending',
+  test BIGINT NOT NULL DEFAULT 0,
+  redeemed_by VARCHAR(191),
+  redeemed_at MEDIUMTEXT,
+  refund_id MEDIUMTEXT,
+  expires_at MEDIUMTEXT,
+  created_at VARCHAR(40) NOT NULL,
+  updated_at MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_gift_cards_23 (topup_id),
+  UNIQUE KEY uq_gift_cards_24 (code_hash),
+  UNIQUE KEY uq_gift_cards_25 (reference),
+  FOREIGN KEY (redeemed_by) REFERENCES users (id),
+  FOREIGN KEY (topup_id) REFERENCES account_topups (id),
+  FOREIGN KEY (buyer_user_id) REFERENCES users (id),
+  CHECK (amount_cents > 0),
+  CHECK (status IN ('pending','failed','active','redeemed','cancelled','expired'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC
+;;
+CREATE INDEX gift_cards_buyer_idx ON gift_cards (buyer_user_id, created_at)
+;;
+CREATE INDEX gift_cards_status_idx ON gift_cards (status, send_on)
+;;
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END
 ;;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_log is append-only'; END

@@ -375,11 +375,12 @@ const stopMock = () => { if (mock && mock.exitCode === null) mock.kill(); };
   await step("M14 switching payments to live", async () => {
     php(`tm_buy(tm_event(), 1); tm_out(true);`);
     const before = php(`tm_out((int) val("SELECT count(*) FROM orders WHERE test = 1 AND status <> 'cancelled'"));`);
+    const liveBefore = php(`tm_out((int) val("SELECT count(*) FROM audit_log WHERE action = 'payments.went_live'"));`);
     let res;
     try {
       res = await admin.call("PUT", "/api/admin/integrations/payments", { currentPassword: ADMIN_PW, values: { provider: "payfast", mode: "live", payfastMerchantId: "19876543", payfastMerchantKey: "tmlivemerchant01" } });
       const after = php(`tm_out(['orders' => (int) val("SELECT count(*) FROM orders WHERE test = 1 AND status <> 'cancelled'"), 'audit' => (int) val("SELECT count(*) FROM audit_log WHERE action = 'payments.went_live'")]);`);
-      check(before > 0 && after.orders === 0 && after.audit === 1 && /Test orders were cleared/.test(res.notice || ""), "M14 switching payments to live clears test orders first", js({ before, after, notice: res.notice }));
+      check(before > 0 && after.orders === 0 && after.audit === liveBefore + 1 && /Test orders were cleared/.test(res.notice || ""), "M14 switching payments to live clears test orders first", js({ before, after, notice: res.notice }));
     } finally {
       await admin.call("PUT", "/api/admin/integrations/payments", { currentPassword: ADMIN_PW, values: { mode: "test" } });
       await admin.call("POST", "/api/admin/integrations/payments/sandbox", { currentPassword: ADMIN_PW, kind: "ticketroom" });

@@ -1,4 +1,4 @@
-import { feedbackDialog, shotField, shotFieldHtml, basketGet, basketSet, trackVisit, printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
+import { feedbackDialog, shotField, shotFieldHtml, basketGet, basketSet, trackVisit, printTickets, humanFields, mountHuman, humanValues, appConfig, html, raw, render, $, $$, get, post, del, money, moneyExact, categoryLabel, plural, fmtDate, fmtTime, fmtDateTime, dayNum, monShort, header, footer, poster, requireUser, authDialog, me, toast, onSubmit, idem, parseRand, badge, empty, spinner, esc, siteInfo, callbackFields, callbackDialog, hoursText, weekTable, features, subscribeForm, pageReady, likeButton, shareBar, svgIcon, INSTAGRAM, X_SOCIAL, FACEBOOK_SOCIAL, calendarFile, AGE_GROUPS, TICKET_KINDS, seatMapHtml, venueSvg, ageGroupText, ticketPng, walletBadges, organiserSignupDialog, dialog, consent } from "/assets/core.js?build=2026-10-22-phases";
 import { documents, ORDER, VERSION, EFFECTIVE } from "/assets/legal.js?build=2026-10-22-phases";
 import { mapsKit } from "/assets/maps.js?build=2026-10-22-phases";
 // Google Maps parts (off until an admin turns them on): see assets/maps.js.
@@ -1915,6 +1915,90 @@ async function advertisePage() {
   });
 }
 
+// ---------------- gift cards ----------------
+// Bought by card for someone else; the code arrives by email and goes into
+// their TicketRoom wallet (lib/giftcards.php). Off until an admin turns it on.
+async function giftCardsPage() {
+  document.title = "Gift cards | TicketRoom";
+  const [u, g] = await Promise.all([me(), get("/api/public/gift-cards")]);
+  const R = (c) => moneyExact(c).replace(/\.00$/, "");
+  const saDay = (plusYears = 0) => { const d = new Date(); d.setFullYear(d.getFullYear() + plusYears); return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(d); };
+  const card = (amt) => html`<div class="gc-card" aria-hidden="true"><div class="gc-top"><span class="gc-brand">TICKET<b>ROOM</b></span><span class="gc-kind">Gift card</span></div>
+      <div class="gc-amt" data-gc-amt>${amt}</div><div class="gc-to" data-gc-to>For someone special</div>
+      <div class="gc-foot"><span>Any event on TicketRoom</span><span class="gc-code">••••-••••-••••-••••</span></div></div>`;
+  const hero = html`<section class="hero gc-hero"><div class="wrap gc-hero-grid"><div><span class="cat-label">Gift cards</span><h1>Give the next <b>night out</b></h1>
+      <p class="lead">A TicketRoom gift card goes into their TicketRoom wallet, ready for tickets to any event on TicketRoom: concerts, comedy, sport, festivals and more.</p>
+      ${g.enabled ? html`<div class="row"><a class="btn btn-primary" href="#buy">Buy a gift card</a><a class="btn btn-outline-light" href="/account#/balance">I have a gift card</a></div>` : ""}</div>
+      ${card(R(g.presets[1] || g.presets[0] || 50000))}</div></section>`;
+  if (!g.enabled) {
+    render(main, html`${hero}<section class="section"><div class="wrap"><div class="card pad-lg stack"><h2 class="mb-0">Gift cards are not on sale right now</h2>
+      <p class="muted mb-0">Already have one? Sign in and add it to your TicketRoom wallet.</p><div class="row"><a class="btn btn-primary" href="/account#/balance">Open my wallet</a><a class="btn btn-ghost" href="/">Find events</a></div></div></div></section>`);
+    return;
+  }
+  const step = (n, t, s) => html`<li><span class="gc-step">${n}</span><div><strong>${t}</strong><p class="small muted mb-0">${s}</p></div></li>`;
+  render(main, html`${hero}
+    <section class="section"><div class="wrap gc-grid">
+      <section class="card stack" id="buy"><div><h2 class="mb-0">Buy a gift card</h2>${g.test ? html`<p class="callout warn mt-sm mb-0">Payments are in test mode. Gift cards bought now are test cards with no real value.</p>` : ""}</div>
+        <form class="stack" id="gc-form" novalidate>
+          <fieldset class="gc-amounts"><legend><strong>Choose an amount</strong></legend>
+            <div class="row">${g.presets.map((c, i) => html`<button type="button" class="chip" data-gc-preset="${c}" aria-pressed="${i === 1 || (g.presets.length < 2 && i === 0) ? "true" : "false"}">${R(c)}</button>`)}</div>
+            <div class="field mb-0"><label for="gc-own">Or enter your own amount (R)</label><input id="gc-own" name="own" inputmode="decimal" autocomplete="off" placeholder="e.g. 350"><span class="hint">From ${R(g.minCents)} to ${R(g.maxCents)}.</span></div></fieldset>
+          <fieldset class="stack"><legend><strong>Who is it for?</strong></legend>
+            <div class="grid-2"><div class="field mb-0"><label for="gc-name">Their name</label><input id="gc-name" name="recipientName" required minlength="2" maxlength="60" autocomplete="off"></div>
+              <div class="field mb-0"><label for="gc-email">Their email address</label><input id="gc-email" name="recipientEmail" type="email" required autocomplete="off"><span class="hint">We'll email the gift card to this address.</span></div></div></fieldset>
+          <div class="row between gc-gift-row"><div><strong>Make this a gift</strong><p class="small muted mb-0">Add your name, a message and the day it should arrive.</p></div>
+            <label class="switch"><input type="checkbox" name="gift" data-gc-gift><span class="sr-only">Make this a gift</span><span class="track" aria-hidden="true"></span></label></div>
+          <div class="stack" data-gc-giftfields hidden>
+            <div class="grid-2"><div class="field mb-0"><label for="gc-from">From</label><input id="gc-from" name="fromName" maxlength="60" autocomplete="name" value="${u?.full_name || ""}"></div>
+              <div class="field mb-0"><label for="gc-on">Send on <span class="muted">(optional)</span></label><input id="gc-on" name="sendOn" type="date" min="${saDay()}" max="${saDay(1)}"><span class="hint">Leave empty to send it as soon as it's paid.</span></div></div>
+            <div class="field mb-0"><label for="gc-msg">Message <span class="muted">(optional)</span></label><textarea id="gc-msg" name="message" rows="3" maxlength="200" placeholder="Happy birthday. Pick a show you love."></textarea></div></div>
+          <div class="row between gc-total"><span>You pay</span><strong data-gc-total></strong></div>
+          <button class="btn btn-primary btn-block" data-gc-pay></button>
+          <p class="tiny muted mb-0">Valid for ${g.validYears} years. It is added to a TicketRoom wallet and spent on tickets; it can't be exchanged for cash. See our <a href="/legal/terms#s8">Terms and Conditions</a>.</p>
+        </form></section>
+      <div class="stack-lg">
+        <section class="card"><h2>How it works</h2><ol class="gc-steps">
+          ${step(1, "Choose an amount", `Anything from ${R(g.minCents)} to ${R(g.maxCents)}, paid by card.`)}
+          ${step(2, "They get a code by email", "Straight away, or on the day you choose.")}
+          ${step(3, "They pick their tickets", "The code goes into their TicketRoom wallet. They spend it on any event, online or at the box office.")}</ol></section>
+        <section class="card"><h2>Got a gift card?</h2><p class="muted">Sign in, open your TicketRoom wallet and type the code from the email.</p><a class="btn btn-ghost" href="/account#/balance">${svgIcon("gift", 18)} Add it to my wallet</a></section>
+      </div></div></section>`);
+  const form = $("#gc-form");
+  const own = $("#gc-own");
+  const amount = () => { const typed = parseRand(own.value); if (own.value.trim()) return typed; const on = $("[data-gc-preset][aria-pressed='true']", form); return on ? Number(on.dataset.gcPreset) : 0; };
+  const draw = () => {
+    const c = amount();
+    $("[data-gc-amt]").textContent = c ? R(c) : "R0";
+    $("[data-gc-total]").textContent = c ? moneyExact(c) : "";
+    const name = $("#gc-name").value.trim();
+    $("[data-gc-to]").textContent = name ? `For ${name}` : "For someone special";
+    $("[data-gc-pay]").textContent = !u ? "Sign in to continue" : c ? `Pay ${moneyExact(c)} by card` : "Pay by card";
+  };
+  $$("[data-gc-preset]", form).forEach((b) => b.addEventListener("click", () => {
+    $$("[data-gc-preset]", form).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    own.value = ""; draw();
+  }));
+  own.addEventListener("input", () => { if (own.value.trim()) $$("[data-gc-preset]", form).forEach((x) => x.setAttribute("aria-pressed", "false")); draw(); });
+  $("#gc-name").addEventListener("input", draw);
+  const giftBox = $("[data-gc-gift]", form);
+  giftBox.addEventListener("change", () => { $("[data-gc-giftfields]", form).hidden = !giftBox.checked; $("#gc-from").required = giftBox.checked; });
+  draw();
+  // One key per filled-in form: a second tap or a retry after a lost answer opens the same payment.
+  let key = idem(), keyFor = "";
+  onSubmit(form, async (v) => {
+    if (!u) { authDialog("signin", { portal: "customer", reason: "Sign in to buy a gift card.", onDone: () => location.reload() }); return; }
+    const cents = amount();
+    if (!cents || cents < g.minCents || cents > g.maxCents) throw Object.assign(new Error("Choose an amount."), { details: { own: `Choose an amount from ${R(g.minCents)} to ${R(g.maxCents)}.` } });
+    const gift = giftBox.checked;
+    const body = { amountCents: cents, recipientName: v.recipientName, recipientEmail: v.recipientEmail, gift, fromName: gift ? v.fromName : undefined, message: gift && v.message ? v.message : undefined, sendOn: gift && v.sendOn ? v.sendOn : undefined };
+    const sig = JSON.stringify(body);
+    if (sig !== keyFor) { key = idem(); keyFor = sig; }
+    const r = await post("/api/me/gift-cards", { ...body, idempotencyKey: key });
+    if (r.payment?.redirectUrl) location.href = r.payment.redirectUrl;
+    else location.href = "/account#/balance";
+  });
+}
+
 const CONTACT_TYPES = {
   customer: [["tickets", "My tickets"], ["order", "Payment or order problem"], ["refund", "Refund"], ["transfer", "Transfer a ticket"], ["cashless", "Cashless or wristband"], ["account", "My account"], ["event", "Question about an event"], ["other", "Something else"]],
   organiser: [["partnership", "Partnership enquiry"], ["advertising", "Advertising enquiry"], ["selling", "Selling tickets"], ["setup", "Setting up an event"], ["payouts", "Payouts"], ["verification", "Verification documents"], ["promote", "Promoting my event"], ["cashless", "Cashless and vendors"], ["account", "My organiser account"], ["other", "Something else"]],
@@ -2129,6 +2213,7 @@ document.documentElement.dataset.manualReady = "1";
     else if (p === "/careers") await careersPage();
     else if (p === "/sell") sellPage();
     else if (p === "/advertise") await advertisePage();
+    else if (p === "/gift-cards") await giftCardsPage();
     else if (p === "/subscribe") await subscribePage();
     else if (p === "/help") await help();
     else if (p === "/contact") await contact();

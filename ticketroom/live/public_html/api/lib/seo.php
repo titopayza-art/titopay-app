@@ -84,6 +84,7 @@ function seo_sitemap(): string
     $base = base_url();
     $out = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'];
     foreach (SEO_PAGES as $p) $out[] = '<url><loc>' . seo_e($base . '/' . $p) . '</loc></url>';
+    if (gift_ready()) $out[] = '<url><loc>' . seo_e($base . '/gift-cards') . '</loc></url>';
     $events = rows("SELECT slug, updated_at FROM events WHERE status = 'published' AND COALESCE(is_test, 0) = 0 AND COALESCE(is_private, 0) = 0 AND starts_at >= ? ORDER BY starts_at LIMIT 45000", [iso_in(-86400)]);
     foreach ($events as $ev) $out[] = '<url><loc>' . seo_e("$base/events/{$ev['slug']}") . '</loc><lastmod>' . seo_e(substr((string) $ev['updated_at'], 0, 10)) . '</lastmod></url>';
     $out[] = '</urlset>';
