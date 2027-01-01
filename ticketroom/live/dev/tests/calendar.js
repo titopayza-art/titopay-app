@@ -103,7 +103,9 @@ const saToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa
         tm_buy($a, 2);
         // Late at night in South Africa is the next day in UTC terms only for times after 22:00; this one starts 23:30 on the 10th.
         $b = tm_event(['starts_at' => $day->setTime(23, 30)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\\\\TH:i:s.000\\\\Z'), 'ends_at' => $day->modify('+1 day')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\\\\TH:i:s.000\\\\Z')]);
-        tm_event(['starts_at' => $iso, 'is_test' => 1]); tm_event(['starts_at' => $iso, 'status' => 'draft']); tm_event(['starts_at' => $iso, 'status' => 'cancelled']);
+        // Each needs its own end: the helper's default end is a fixed time from now, which a date next month can pass.
+        $end = $day->modify('+4 hours')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\\\\TH:i:s.000\\\\Z');
+        tm_event(['starts_at' => $iso, 'ends_at' => $end, 'is_test' => 1]); tm_event(['starts_at' => $iso, 'ends_at' => $end, 'status' => 'draft']); tm_event(['starts_at' => $iso, 'ends_at' => $end, 'status' => 'cancelled']);
         $md = $day->format('m-d');
         $now = now_iso();
         foreach ([['Ayanda Birthday', 'customer', 'active'], ['Bongi Birthday', 'customer', 'active'], ['Gone Birthday', 'customer', 'deleted'], ['Staff Birthday', 'staff', 'active']] as [$n, $t, $st]) {

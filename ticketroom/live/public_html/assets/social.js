@@ -709,14 +709,96 @@ async function brandStudio(main, head) {
   $("[data-copy]", main).addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#bp-caption").value); toast("Caption copied.", "good"); } catch { $("#bp-caption").select(); } });
 }
 
+// ---------------------------------------------------------------- greeting videos
+// A Happy New Year story video (1080 x 1920, 12 seconds) drawn by the story video kit in
+// storyvideo.js and made into an MP4 on this device, the same way organisers make their
+// event story video. The year fills itself in: from November it is next year.
+async function greetingStudio(main, head) {
+  const [{ storyVideo: SV }, { STORY }] = await Promise.all([import("/assets/posters.js?build=2026-10-22-phases"), import("/assets/storyvideo.js?build=2026-10-22-phases")]);
+  const now = new Date(), autoYear = now.getFullYear() + (now.getMonth() >= 10 ? 1 : 0);
+  const site = /(^|\.)ticketroom\.co\.za$/i.test(location.hostname) ? "www.TicketRoom.co.za" : location.host;
+  const message = (y) => `Thank you for every night out in ${y - 1}.\nSee you at the next one.`;
+  const caption = (y) => [`Happy New Year from TicketRoom.`, `Thank you for every night out in ${y - 1}. See you at the next show in ${y}.`, site, "", `#HappyNewYear #${y} #TicketRoom #NightOut #LiveEvents #SouthAfrica`].join("\n");
+  const state = { year: autoYear, message: message(autoYear), msgEdited: false, capEdited: false };
+  const PLAY = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.6v10.8l8.6-5.4z" fill="currentColor"/></svg>';
+  render(main, html`${head("Greeting videos", "Story videos in TicketRoom's design for Stories, Reels, WhatsApp Status and TikTok.", html`<a class="btn btn-ghost" href="#/social">Social posts</a>`)}
+    <section class="card sv-card" aria-labelledby="gv-h">
+      <div class="sv-stage"><canvas data-sv width="540" height="960" role="img" aria-label="Happy New Year story video preview"></canvas></div>
+      <div class="stack sv-side">
+        <div><h2 class="sv-h" id="gv-h">Happy New Year</h2>
+          <p class="mb-0">A 12 second video (1080 × 1920). Last year's ticket is torn at the door, the new year's ticket slides in, and the door opens onto TicketRoom's web address.</p></div>
+        <div class="grid-2">
+          <div class="field"><label for="gv-year">New year</label><input id="gv-year" type="number" inputmode="numeric" min="2024" max="2099" step="1" value="${state.year}"><span class="hint">The torn ticket shows the year before.</span></div>
+        </div>
+        <div class="field"><label for="gv-msg">Message</label><textarea id="gv-msg" rows="2" maxlength="110">${state.message}</textarea><span class="hint">Two short lines read best. Start a new line with Enter.</span></div>
+        <p class="small muted mb-0">Made on this device, nothing is uploaded. It has no sound, so you can add music in the app you post it to.</p>
+        <div class="row"><button type="button" class="btn btn-ghost" data-sv-play aria-pressed="false">${raw(PLAY)}<span>Play preview</span></button>
+          <button type="button" class="btn btn-primary" data-sv-make>Make the video</button></div>
+        <div class="sv-progress" data-sv-progress hidden><progress max="100" value="0" aria-label="Making the video"></progress><span class="small muted" data-sv-state role="status"></span></div>
+      </div>
+    </section>
+    <section class="card stack mt"><div class="card-title"><h3 class="mb-0">Caption</h3><button type="button" class="btn btn-ghost btn-sm" data-copy>Copy</button></div>
+      <textarea id="gv-caption" rows="5">${caption(state.year)}</textarea><p class="tiny muted mb-0">Edit before you post.</p></section>`);
+
+  const sv = $("[data-sv]", main), playBtn = $("[data-sv-play]", main);
+  let fn = null, key = "", run = 0, busy = false;
+  const year = () => { const y = Math.round(Number(state.year)); return y >= 2024 && y <= 2099 ? y : autoYear; };
+  async function videoFn() {
+    const k = JSON.stringify([year(), state.message]);
+    if (!fn || k !== key) { fn = await SV.newYear({ year: year(), message: state.message, site }); key = k; }
+    return fn;
+  }
+  async function still() { const f = await videoFn(); if (!run) f(sv.getContext("2d"), STORY.seconds, sv.width / STORY.w); }
+  function stop() { run = 0; playBtn.setAttribute("aria-pressed", "false"); $("span", playBtn).textContent = "Play preview"; still(); }
+  playBtn.addEventListener("click", async () => {
+    if (run) { stop(); return; }
+    const f = await videoFn(), me = run = performance.now();
+    playBtn.setAttribute("aria-pressed", "true"); $("span", playBtn).textContent = "Stop";
+    const step = (t) => {
+      if (run !== me) return;
+      const s = (t - me) / 1000;
+      f(sv.getContext("2d"), Math.min(s, STORY.seconds), sv.width / STORY.w);
+      if (s < STORY.seconds) requestAnimationFrame(step); else stop();
+    };
+    requestAnimationFrame(step);
+  });
+  $("#gv-year", main).addEventListener("input", (ev) => {
+    state.year = ev.target.value;
+    if (!state.msgEdited) { state.message = message(year()); $("#gv-msg", main).value = state.message; }
+    if (!state.capEdited) $("#gv-caption", main).value = caption(year());
+    still();
+  });
+  $("#gv-msg", main).addEventListener("input", (ev) => { state.message = ev.target.value; state.msgEdited = true; still(); });
+  $("#gv-caption", main).addEventListener("input", () => { state.capEdited = true; });
+  $("[data-copy]", main).addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#gv-caption", main).value); toast("Caption copied.", "good"); } catch { $("#gv-caption", main).select(); } });
+  $("[data-sv-make]", main).addEventListener("click", async (ev) => {
+    if (busy) return;
+    busy = true;
+    const btn = ev.currentTarget, box = $("[data-sv-progress]", main), bar = $("progress", box), msg = $("[data-sv-state]", main);
+    btn.disabled = true; box.hidden = false; bar.value = 0; msg.textContent = "Making the video. Keep this page open.";
+    try {
+      const f = await videoFn();
+      const { blob, ext } = await SV.encode(f, { onProgress: (p) => { bar.value = Math.round(p * 100); } });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = `ticketroom-happy-new-year-${year()}.${ext}`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+      msg.textContent = ext === "mp4" ? "Done. Your video is in your downloads." : "Done. This browser made a WebM file. Instagram and WhatsApp prefer MP4, which Chrome, Edge and Safari make.";
+    } catch (err) { msg.textContent = err.message || "The video could not be made on this device."; toast(msg.textContent, "bad"); }
+    finally { busy = false; btn.disabled = false; }
+  });
+  still();
+}
+
 export async function socialStudio(main, { id, head }) {
   if (id === "ticketroom") return brandStudio(main, head);
+  if (id === "videos") return greetingStudio(main, head);
   if (!id) {
     const { events } = await get("/api/admin/events?status=published");
     // Private events are shared only by their organiser's link, never posted by TicketRoom.
     const upcoming = events.filter((e) => !Number(e.is_private) && Date.parse(e.starts_at) > Date.now() - 86400000).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
     render(main, html`${head("Social posts", "Pick an event to make posts for Instagram, Facebook, X, WhatsApp and TikTok in TicketRoom's design, ready to download.")}
       <a class="card flat row between social-pick brand-entry" href="#/social/ticketroom"><span><strong>TicketRoom posters</strong><br><span class="small muted">Market TicketRoom itself: find events, how it works, sell with TicketRoom, free events, big and bold, or your own message. Social sizes and an A4 print poster.</span></span><span class="btn btn-primary btn-sm">Make posters</span></a>
+      <a class="card flat row between social-pick" href="#/social/videos"><span><strong>Greeting videos</strong><br><span class="small muted">A Happy New Year story video in TicketRoom's design, with the year filled in for you. Made on this device as an MP4.</span></span><span class="btn btn-ghost btn-sm">Make a video</span></a>
       <h2 class="social-sect">Event posts</h2>
       ${upcoming.length ? html`<div class="stack">${upcoming.map((e) => html`<a class="card flat row between social-pick" href="#/social/${e.id}"><span><strong>${e.title}</strong><br><span class="small muted">${new Date(e.starts_at).toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: TZ })} · ${e.city || ""} · ${e.organiser_name}</span></span><span class="btn btn-ghost btn-sm">Make posts</span></a>`)}</div>`
         : empty("No upcoming published events yet.")}`);

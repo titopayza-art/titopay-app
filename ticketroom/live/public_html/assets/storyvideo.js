@@ -331,7 +331,207 @@ export function storyKit({ loadFonts, font, track, fit, whole }) {
       g.setTransform(1, 0, 0, 1, 0, 0);
     };
   }
-  return { story, encode };
+
+  // ------------------------------------------------------------ New Year greeting (admin, Social posts)
+  // Last year's ticket is torn at the door, the new year's ticket slides in, "Happy New Year"
+  // and a short message rise in, and the TicketRoom door opens at the bottom over the site
+  // address. Same 12 seconds and size as the event story.
+  const CREAM = "#FFF6E6", BURNT = "#C06E10";
+  const AWAY = bezier(0.55, 0, 0.8, 0.3), FALL = bezier(0.5, 0, 0.85, 0.4), SLIDE = bezier(0.18, 1.18, 0.35, 1);
+  const TK = { x: 130, y: 470, mw: 600, sw: 220, h: 400, r: 30, n: 30 };
+  const SPARKS = [[96, 440, 1, AMBER], [968, 452, 0.7, "#FFFFFF"], [60, 700, 0.6, "#FFFFFF"], [1000, 760, 1.1, AMBER], [230, 900, 0.55, "#FFE1A8"], [860, 905, 0.75, "#FFFFFF"], [520, 420, 0.5, "#FFE1A8"], [700, 908, 0.5, AMBER]];
+  let STAR = null;
+  const rad = (d) => (d * Math.PI) / 180;
+  // The two halves of a ticket, each with half of the round notches where they meet.
+  function mainPath(g) {
+    const { mw: w, h, r, n } = TK;
+    g.beginPath(); g.moveTo(r, 0); g.lineTo(w - n, 0); g.arc(w, 0, n, Math.PI, Math.PI / 2, true);
+    g.lineTo(w, h - n); g.arc(w, h, n, 1.5 * Math.PI, Math.PI, true); g.lineTo(r, h); g.arcTo(0, h, 0, h - r, r); g.lineTo(0, r); g.arcTo(0, 0, r, 0, r); g.closePath();
+  }
+  function stubPath(g) {
+    const { sw: w, h, r, n } = TK;
+    g.beginPath(); g.moveTo(n, 0); g.lineTo(w - r, 0); g.arcTo(w, 0, w, r, r); g.lineTo(w, h - r); g.arcTo(w, h, w - r, h, r);
+    g.lineTo(n, h); g.arc(0, h, n, 0, 1.5 * Math.PI, true); g.lineTo(0, n); g.arc(0, 0, n, Math.PI / 2, 0, true); g.closePath();
+  }
+  function lift(g) { g.shadowColor = "rgba(2,8,24,0.45)"; g.shadowBlur = 40 * SC; g.shadowOffsetY = 30 * SC; }
+  function band(g, w, h, p, alpha) {
+    const bw = 0.34 * w;
+    g.translate(mix(-1.6 * bw, 4.2 * bw, p) + bw / 2, h / 2); g.transform(1, 0, Math.tan(rad(-18)), 1, 0, 0);
+    const gr = g.createLinearGradient(-bw / 2, 0, bw / 2, 0);
+    gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.5, `rgba(255,255,255,${alpha})`); gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr; g.fillRect(-bw / 2, -0.8 * h, bw, 1.6 * h);
+  }
+  function ticketMain(g, fresh, year, shine) {
+    g.save(); lift(g); mainPath(g);
+    if (fresh) { const gr = g.createLinearGradient(0, 0, TK.mw, TK.h); gr.addColorStop(0, "#F8BD5C"); gr.addColorStop(0.55, AMBER); gr.addColorStop(1, "#EC9E2C"); g.fillStyle = gr; } else g.fillStyle = CREAM;
+    g.fill(); g.restore();
+    g.font = font(800, 30); track(g, 7.2); g.fillStyle = fresh ? "rgba(11,29,63,0.72)" : BURNT; g.fillText("ADMIT ONE", 58, 81);
+    g.font = font(900, 192); track(g, -6.7); g.fillStyle = NAVY; g.fillText(String(year), 54, 340); track(g, 0);
+    if (shine > 0 && shine < 1) { g.save(); mainPath(g); g.clip(); band(g, TK.mw, TK.h, shine, 0.5); g.restore(); }
+  }
+  function ticketStub(g, fresh) {
+    g.save(); lift(g); stubPath(g);
+    if (fresh) { const gr = g.createLinearGradient(0, 0, TK.sw, TK.h); gr.addColorStop(0, "#F3AE45"); gr.addColorStop(1, "#E8972A"); g.fillStyle = gr; } else g.fillStyle = CREAM;
+    g.fill(); g.restore();
+    g.fillStyle = "rgba(11,29,63,0.28)";
+    for (let y = 49; y <= TK.h - 49; y += 12) { g.beginPath(); g.arc(3, y, 3, 0, 2 * Math.PI); g.fill(); }
+    g.save(); g.translate(TK.sw / 2, TK.h / 2); g.rotate(-Math.PI / 2); g.font = font(900, 34); track(g, 6.8); g.textBaseline = "middle";
+    const a = g.measureText("TICKET").width, b = g.measureText("ROOM").width, x0 = -(a + b) / 2 + 3.4;
+    g.fillStyle = NAVY; g.fillText("TICKET", x0, 0); g.fillStyle = fresh ? "#FFFFFF" : BURNT; g.fillText("ROOM", x0 + a, 0);
+    track(g, 0); g.restore();
+  }
+  // A short message in up to two centred lines (smaller type if it needs it).
+  function wrapLines(g, text, maxW) {
+    for (const size of [42, 38, 34]) {
+      g.font = font(500, size);
+      const lines = [];
+      for (const para of String(text).split(/\n/)) {
+        let cur = "";
+        for (const word of para.split(/\s+/).filter(Boolean)) {
+          const next = cur ? `${cur} ${word}` : word;
+          if (cur && g.measureText(next).width > maxW) { lines.push(cur); cur = word; } else cur = next;
+        }
+        if (cur) lines.push(cur);
+      }
+      if (lines.length <= 2 || size === 34) return { size, lines: lines.slice(0, 3) };
+    }
+  }
+  function pillPath(g, w, h) {
+    const r = h / 2;
+    g.beginPath(); g.moveTo(-w / 2 + r, -r); g.lineTo(w / 2 - r, -r); g.arc(w / 2 - r, 0, r, -Math.PI / 2, Math.PI / 2); g.lineTo(-w / 2 + r, r); g.arc(-w / 2 + r, 0, r, Math.PI / 2, 1.5 * Math.PI); g.closePath();
+  }
+  async function newYear({ year, message, site = "www.TicketRoom.co.za" } = {}) {
+    await loadFonts();
+    STAR = STAR || new Path2D("M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z");
+    const y1 = Math.round(Number(year)) || new Date().getFullYear(), y0 = y1 - 1;
+    const text = String(message || "").trim() || `Thank you for every night out in ${y0}.\nSee you at the next one.`;
+    const ri = site.indexOf("Room"), parts = ri > 0 ? [[site.slice(0, ri), NAVY], ["Room", BURNT], [site.slice(ri + 4), NAVY]] : [[site, NAVY]];
+    let msg = null;
+    return (g, t, scale = 1) => {
+      SC = scale;
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      g.globalAlpha = 1; g.textBaseline = "alphabetic"; g.textAlign = "left"; g.shadowColor = "transparent"; track(g, 0);
+      glowFill(g, W / 2, H * 0.34, W * 0.9, H * 0.55, [[0, "#15336F"], [0.48, NAVY], [1, "#050E24"]], 0, 0, W, H);
+      // the name at the top
+      const b = at(t, 0.15, 0.8);
+      if (b > 0) {
+        g.save(); g.globalAlpha = clamp01(b); g.translate(0, mix(-16, 0, b));
+        g.font = font(900, 52); track(g, 5.2);
+        const tw = g.measureText("TICKET").width, ww = tw + g.measureText("ROOM").width - 5.2, x = (W - (104 + 22 + ww)) / 2;
+        g.save(); g.translate(x + 52, 253); mark(g, 104); g.restore();
+        g.textBaseline = "middle"; g.fillStyle = "#FFFFFF"; g.fillText("TICKET", x + 126, 255); g.fillStyle = AMBER; g.fillText("ROOM", x + 126 + tw, 255);
+        track(g, 0); g.restore();
+      }
+      // the new year's ticket slides in from the right, with a shine, then floats
+      if (t >= 3.02) {
+        const sl = at(t, 3.02, 0.9, SLIDE);
+        let fy = 0;
+        if (t > 4.1) { const ph = (t - 4.1) / 3.2, k = Math.floor(ph), f = EASE_IO(ph - k); fy = -12 * (k % 2 ? 1 - f : f); }
+        g.save(); g.translate(TK.x + 410, TK.y + 200); g.translate(1150 * (1 - sl), fy); g.rotate(rad(6 * (1 - sl))); g.translate(-410, -200);
+        ticketMain(g, true, y1, t >= 3.95 && t <= 4.95 ? EASE_IO(t - 3.95) : 0);
+        g.translate(TK.mw, 0); ticketStub(g, true);
+        g.restore();
+      }
+      // last year's ticket rises in, then the stub is torn off and the rest slides away
+      const rise = at(t, 0.7, 0.8);
+      if (rise > 0 && t < 3.5) {
+        g.save(); g.globalAlpha = clamp01(rise); g.translate(TK.x, TK.y + mix(120, 0, rise));
+        const aw = at(t, 2.62, 0.55, AWAY);
+        if (aw < 1) {
+          g.save(); g.globalAlpha *= 1 - aw; g.translate(300, 200); g.translate(-1180 * aw, 60 * aw); g.rotate(rad(-7 * aw)); g.translate(-300, -200);
+          ticketMain(g, false, y0, 0); g.restore();
+        }
+        const tp = (t - 2.1) / 0.3, tug = tp > 0 && tp < 1 ? (tp < 0.45 ? EASE_IO(tp / 0.45) : EASE_IO(1 - (tp - 0.45) / 0.55)) : 0, fa = at(t, 2.42, 0.95, FALL);
+        if (fa < 1) {
+          g.save(); g.globalAlpha *= 1 - fa; g.translate(TK.mw, 200); g.translate(14 * tug + 90 * fa, 1000 * fa); g.rotate(rad(2 * tug + 26 * fa)); g.translate(0, -200);
+          ticketStub(g, false); g.restore();
+        }
+        g.restore();
+      }
+      // small stars around the new ticket, each on its own beat
+      SPARKS.forEach(([x, y, s, c], i) => {
+        const d = 3.85 + i * 0.29;
+        if (t < d) return;
+        const p = ((t - d) % 1.9) / 1.9, v = p < 0.5 ? EASE_IO(p / 0.5) : EASE_IO((1 - p) / 0.5), size = 34 * s, k = (mix(0.3, 1, v) * size) / 24;
+        g.save(); g.globalAlpha = v; g.translate(x - 17 + size / 2, y - 17 + size / 2); g.rotate(rad(45 * v)); g.scale(k, k); g.translate(-12, -12); g.fillStyle = c; g.fill(STAR); g.restore();
+      });
+      // Happy New Year, then the message
+      const hp = at(t, 4.3, 0.8);
+      if (hp > 0) {
+        g.save(); g.beginPath(); g.rect(0, 962, W, 121); g.clip();
+        g.font = font(900, 112); track(g, -2.2); g.textAlign = "center"; g.fillStyle = "#FFFFFF"; g.fillText("Happy New Year", W / 2 + 1.1, 1059 + 133 * (1 - hp));
+        track(g, 0); g.restore();
+      }
+      const mp = at(t, 4.85, 0.8);
+      if (mp > 0) {
+        msg = msg || wrapLines(g, text, 960);
+        const lh = msg.size * 1.42;
+        g.save(); g.globalAlpha = clamp01(mp); g.font = font(500, msg.size); g.textAlign = "center"; g.fillStyle = "rgba(236,241,252,0.8)";
+        msg.lines.forEach((ln, i) => g.fillText(ln, W / 2, 1112 + (lh - msg.size * 1.211) / 2 + msg.size * 0.969 + i * lh + 22 * (1 - mp)));
+        g.restore();
+      }
+      // the door opens at the bottom
+      const dp = at(t, 4.95, 0.5, EASE_OUT);
+      if (dp > 0) {
+        const glow = at(t, 5.5, 1.4, EASE_OUT);
+        if (glow > 0) {
+          const gr = g.createRadialGradient(W / 2, 1480, 0, W / 2, 1480, 550);
+          gr.addColorStop(0, "rgba(242,169,59,0.24)"); gr.addColorStop(0.55, "rgba(242,169,59,0.08)"); gr.addColorStop(1, "rgba(242,169,59,0)");
+          g.save(); g.globalAlpha = glow; g.fillStyle = gr; g.fillRect(0, 930, W, 1100); g.restore();
+        }
+        const k = 220 / D;
+        g.save(); g.globalAlpha = dp; g.translate((W - 220) / 2, 1306); g.scale(k, k);
+        const fl = at(t, 5.0, 0.7, EASE_OUT);
+        if (fl > 0) {
+          const gr = g.createLinearGradient(-1.9 * D, 0, 2.9 * D, 0);
+          gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.35, "rgba(255,255,255,0.22)"); gr.addColorStop(0.65, "rgba(255,255,255,0.22)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+          g.globalAlpha = dp * fl; g.fillStyle = gr; g.fillRect(-1.9 * D, DH, 4.8 * D, 2 / k); g.globalAlpha = dp;
+        }
+        const sp = at(t, 5.9, 0.9, EASE_OUT);
+        if (sp > 0) {
+          const l = -0.6 * D, w = 2.2 * D, h = 0.5 * D, gr = g.createLinearGradient(0, DH, 0, DH + h);
+          gr.addColorStop(0, "rgba(255,190,100,0.34)"); gr.addColorStop(0.55, "rgba(242,169,59,0.1)"); gr.addColorStop(1, "rgba(242,169,59,0)");
+          g.globalAlpha = dp * sp; g.fillStyle = gr;
+          g.beginPath(); g.moveTo(l + 0.273 * w, DH); g.lineTo(l + 0.727 * w, DH); g.lineTo(l + w, DH + h); g.lineTo(l, DH + h); g.closePath(); g.fill(); g.globalAlpha = dp;
+        }
+        arch(g, 0, 0, D, DH);
+        g.save(); g.clip();
+        glowFill(g, R, 0.62 * DH, 0.75 * D, 0.6 * DH, [[0, "#FFF3DC"], [0.38, "#FFD99A"], [0.78, AMBER], [1, "#C57414"]], 0, 0, D, DH);
+        if (t > 7) { const ph = (t - 7) / 2.4, n = Math.floor(ph), f = EASE_IO(ph - n); g.fillStyle = `rgba(255,255,255,${0.06 * (n % 2 ? 1 - f : f)})`; g.fillRect(0, 0, D, DH); }
+        g.restore();
+        const m = at(t, 6.3, 0.9, POP);
+        if (m > 0) {
+          const mw = D * 0.62, mh = (mw * 48) / 64;
+          g.save(); g.globalAlpha = dp * clamp01(m); g.translate(R, DH / 2 + mix(0.2 * mh, 0, m)); g.rotate(rad(mix(-6, 0, m))); g.scale(mix(0.72, 1, m), mix(0.72, 1, m));
+          g.shadowColor = "rgba(7,19,48,0.35)"; g.shadowBlur = 18 * SC; g.shadowOffsetY = 14 * SC;
+          mark(g, mw); g.restore();
+        }
+        const op = at(t, 5.6, 1.2, DOORS) * rad(78);
+        leaf(g, -1, op); leaf(g, 1, op);
+        const fr = at(t, 5.0, 0.9, DRAW);
+        if (fr > 0) {
+          const o = 0.07 * D, left = -o + 3, right = D + o - 3, top = -o + 3, bottom = DH;
+          g.save(); g.beginPath(); g.rect(left - 10, top - 10 + (1 - fr) * (bottom - top + 10), right - left + 20, bottom - top + 20); g.clip();
+          arch(g, left, top, right - left, bottom - top, true); g.strokeStyle = AMBER; g.lineWidth = 5 / k; g.stroke(); g.restore();
+        }
+        g.restore();
+      }
+      // the site address
+      const pp = at(t, 6.7, 0.7);
+      if (pp > 0) {
+        g.font = font(800, 42);
+        const pw = g.measureText(site).width + 104, ph = 96, s = mix(0.94, 1, pp);
+        g.save(); g.globalAlpha = clamp01(pp); g.translate(W / 2, 1700 + ph / 2 + 24 * (1 - pp)); g.scale(s, s);
+        g.save(); g.shadowColor = "rgba(0,0,0,0.45)"; g.shadowBlur = 40 * SC; g.shadowOffsetY = 22 * SC; pillPath(g, pw, ph); g.fillStyle = CREAM; g.fill(); g.restore();
+        g.textBaseline = "middle"; let x = -pw / 2 + 52;
+        parts.forEach(([str, c]) => { g.fillStyle = c; g.fillText(str, x, 2); x += g.measureText(str).width; });
+        if (t >= 8.1 && t <= 9.2) { g.save(); pillPath(g, pw, ph); g.clip(); g.translate(-pw / 2, -ph / 2); band(g, pw, ph, EASE_IO((t - 8.1) / 1.1), 0.7); g.restore(); }
+        g.restore();
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    };
+  }
+  return { story, encode, newYear };
 }
 
 // ------------------------------------------------------------ making the file

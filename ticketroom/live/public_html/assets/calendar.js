@@ -15,7 +15,7 @@ const shift = (month, by) => { const [y, m] = month.split("-").map(Number); cons
 
 const STYLE = html`<style>
   .cal-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
-  @media (max-width: 980px) { .cal-layout { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 1279px) { .cal-layout { grid-template-columns: minmax(0, 1fr); } }
   .cal-bar { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-bottom: 12px; }
   .cal-bar .row { gap: 8px; flex-wrap: nowrap; }
   .cal-title { margin: 0; font-size: 1.15rem; text-align: center; flex: 1; min-width: 0; color: var(--t-navy-800); }
