@@ -2136,6 +2136,8 @@ fieldset.pp-fields { border: 0; padding: 0; margin: 0; min-width: 0; border-radi
 .pp-preview { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); max-height: 80vh; overflow: auto; }
 .pp-preview .wrap { max-width: none; padding: 0 20px; }
 .pp-preview .hero h1 { font-size: 1.8rem; }
+/* The preview redraws as staff type: no entrance animation, so it does not flicker. */
+.pp-preview .hero .wrap > * { animation: none; }
 /* Sign in and Sign up beside the menu button: phones, public pages, signed out. */
 .head-auth { display: none; gap: 6px; margin-left: auto; align-items: center; }
 .head-auth .btn { padding: 7px 12px; font-size: .84rem; border-radius: 10px; min-height: 44px; }
