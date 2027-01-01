@@ -1009,14 +1009,9 @@ route('GET', '/api/admin/documents', function () {
     adm_admin();
     $s = settings_all();
     $n = company_numbers(true);
-    $f = $s['fees'];
-    return ['documents' => $s['documents'], 'numbers' => $n['numbers'], 'asOf' => $n['asOf'],
-        'company' => ['name' => 'TicketRoom', 'entityName' => $s['legal']['entityName'], 'registrationNumber' => $s['legal']['registrationNumber'], 'showRegistration' => (bool) ($s['legal']['showRegistration'] ?? false), 'companyLine' => $s['legal']['companyLine'] ?? '',
-            'website' => $s['legal']['website'], 'email' => $s['support']['email'], 'phone' => $s['support']['phone']],
+    return ['documents' => $s['documents'], 'numbers' => $n['numbers'], 'asOf' => $n['asOf']] + company_doc_basics($s) + [
         'benefits' => array_map(fn($k, $b) => ['key' => $k, 'title' => $b['title'], 'text' => $b['text']], array_keys(PROPOSAL_BENEFITS), PROPOSAL_BENEFITS),
-        'audiences' => array_map(fn($k) => array_diff_key(proposal_audience($k), ['does' => 1]), array_keys(PROPOSAL_AUDIENCES)),
-        'fees' => ['online' => (int) $f['ticketFeeFixedCents'], 'boxOffice' => (int) $f['boxOfficeFeeFixedCents'], 'percentBps' => (int) $f['ticketFeeBps'],
-            'commissionBps' => (int) $f['organiserCommissionBps'], 'commissionFixed' => (int) $f['organiserCommissionFixedCents']]];
+        'audiences' => array_map(fn($k) => array_diff_key(proposal_audience($k), ['does' => 1]), array_keys(PROPOSAL_AUDIENCES))];
 });
 
 // ---- VAT report (Site settings, VAT) ---------------------------------------------------

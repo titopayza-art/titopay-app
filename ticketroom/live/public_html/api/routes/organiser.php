@@ -861,6 +861,14 @@ route('GET', '/api/organiser/:orgId/dashboard', function ($a) {
     return org_dashboard($a['orgId']);
 });
 
+// How TicketRoom works (organiser portal, #/how): the guide from Company documents, to read
+// and print. Only the wording that guide prints: no numbers, team or funding ask.
+route('GET', '/api/organiser/:orgId/how-it-works', function ($a) {
+    organiser_access(require_auth(), $a['orgId'], ORG_ALL);
+    $s = settings_all();
+    return ['documents' => array_intersect_key($s['documents'], array_flip(['about', 'contactName', 'contactRole', 'contactEmail', 'contactPhone', 'showFees']))] + company_doc_basics($s);
+});
+
 // ============================================================== team
 route('GET', '/api/organiser/:orgId/members', function ($a) {
     organiser_access(require_auth(), $a['orgId'], ORG_ALL);

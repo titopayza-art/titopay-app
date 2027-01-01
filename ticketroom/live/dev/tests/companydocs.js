@@ -8,6 +8,8 @@
 //       for each audience addressed to the organisation typed in, saved wording kept on reload
 //   CD3 printing: the profile is two A4 pages, the deck one 16:9 page per slide
 //   CD4 on a phone the page has no sideways scroll and the document tabs are easy to press
+//   CD5 organiser portal, How TicketRoom works: members only, only the wording that guide
+//       prints, the same guide read only (no wording form), two A4 pages, fine on a phone
 //
 //   node tests/companydocs.js <dir from serve.sh> [port]
 const path = require("path");
@@ -73,10 +75,10 @@ async function main() {
 
     let chromium; try { ({ chromium } = require("playwright")); } catch { throw new Error("playwright is not installed"); }
     const browser = await chromium.launch({ executablePath: CHROME });
-    async function open(url, opts = {}) {
+    async function open(url, opts = {}, who = admin) {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 }, ...opts });
       await ctx.addInitScript(() => { try { localStorage.setItem("tr_consent", JSON.stringify({ v: 1, at: new Date().toISOString(), functional: false, analytics: false })); } catch {} });
-      await ctx.addCookies(Object.entries(admin.cookies).map(([name, value]) => ({ name, value, url: BASE })));
+      await ctx.addCookies(Object.entries(who.cookies).map(([name, value]) => ({ name, value, url: BASE })));
       await ctx.route(/^https?:\/\/(?!localhost)/, (r) => r.abort());
       const page = await ctx.newPage();
       page.errors = [];
@@ -170,6 +172,53 @@ async function main() {
         assert(h >= 40, "tab height " + h);
         assert(!M.errors.length, "page errors: " + M.errors.join(" | "));
         await M.context().close();
+      });
+
+      await test("CD5 organiser portal: How TicketRoom works, members only, read only, prints on two A4 pages", async () => {
+        const url = `/api/organiser/${SEED.organiser.orgId}/how-it-works`;
+        const status = async (c) => { try { await c.call("GET", url); return 200; } catch (e) { return Number((e.message.match(/-> (\d+)/) || [])[1]); } };
+        const out = await status(new Client(BASE, DATA));
+        assert(out === 401 || out === 403, "signed out got " + out);
+        const cust = new Client(BASE, DATA); await cust.login(SEED.customer.email, SEED.customer.password, "customer");
+        const st = await status(cust);
+        assert(st === 403 || st === 404, "a customer who is not in the organisation got " + st);
+        await admin.call("PUT", "/api/admin/settings/documents", { ...docsBefore, contactName: "Lerato Dlamini", team: "Secret Person, Founder", askAmount: "R9 million", askUse: "Hidden use" });
+        const org = new Client(BASE, DATA); await org.login(SEED.organiser.email, SEED.organiser.password, "organiser");
+        const h = await org.call("GET", url);
+        assert(Object.keys(h.documents).sort().join() === "about,contactEmail,contactName,contactPhone,contactRole,showFees", "wording sent " + Object.keys(h.documents));
+        assert(!("numbers" in h) && !("benefits" in h) && !("audiences" in h), "more than the guide needs: " + Object.keys(h));
+        assert(!JSON.stringify(h).includes("Secret Person") && !JSON.stringify(h).includes("R9 million"), "team or funding ask sent to an organiser");
+        assert(h.company.companyLine === LINE && h.fees.online === 1000, "company or fees " + JSON.stringify(h.company));
+
+        const O = await open("/organisers#/", {}, org);
+        await O.waitForSelector('#sidenav a[href="#/how"]', { timeout: 20000 });
+        await O.click('#sidenav a[href="#/how"]');
+        await O.waitForSelector("[data-sheet]", { timeout: 20000 });
+        assert(await O.$$eval("[data-sheet]", (x) => x.length) === 2, "guide pages");
+        const t = await docText(O);
+        assert(t.includes("How TicketRoom works") && t.includes("For ticket buyers") && t.includes("For organisers") && t.includes("Lerato Dlamini"), "guide text");
+        assert(t.toUpperCase().includes(LINE.toUpperCase()), "no company line");
+        assert(!/R10\b|R25\b/.test(t), "fee amounts shown without the box ticked");
+        assert(await O.$$eval("[data-words], .cd-tabs, [data-fit], [data-save]", (x) => x.length) === 0, "admin wording form or tabs on the organiser page");
+        assert(await O.$eval(".page-head h1", (e) => e.textContent.trim()) === "How TicketRoom works", "page title");
+        const over = await O.$$eval("[data-sheet]", (xs) => xs.filter((el) => el.scrollHeight > el.clientHeight + 2 || [...el.querySelectorAll(".cd-body")].some((b) => b.scrollHeight > b.clientHeight + 2)).length);
+        assert(over === 0, "the guide does not fit its pages");
+        await O.emulateMedia({ media: "print" });
+        const a4 = pdfInfo(await O.pdf({ preferCSSPageSize: true, printBackground: true }));
+        assert(a4.pages === 2 && a4.w === 595 && a4.h === 842, "printed " + JSON.stringify(a4));
+        await O.emulateMedia({ media: "screen" });
+        if (process.env.TR_SHOTS) await O.screenshot({ path: path.join(process.env.TR_SHOTS, "organiser-how.png"), fullPage: true });
+        assert(!O.errors.length, "page errors: " + O.errors.join(" | "));
+        await O.context().close();
+
+        const M = await open("/organisers#/how", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" }, org);
+        await M.waitForSelector("[data-sheet]", { timeout: 20000 });
+        const wide = await M.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert(wide <= 1, "sideways scroll on a phone " + wide);
+        if (process.env.TR_SHOTS) await M.screenshot({ path: path.join(process.env.TR_SHOTS, "organiser-how-phone.png"), fullPage: true });
+        assert(!M.errors.length, "phone page errors: " + M.errors.join(" | "));
+        await M.context().close();
+        await admin.call("PUT", "/api/admin/settings/documents", docsBefore);
       });
     } finally { await browser.close(); }
   } finally {

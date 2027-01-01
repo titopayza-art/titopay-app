@@ -99,6 +99,17 @@ function proposal_audience(string $key): array
         'offerH' => $a['offerH'], 'offer' => $a['offer'], 'askH' => $a['askH'], 'ask' => $a['ask'],
         'does' => array_map(fn($k) => ['key' => $k] + PROPOSAL_BENEFITS[$k], $a['does'])];
 }
+// The company details and fees the printed documents use (Company documents, and How
+// TicketRoom works in the organiser portal). Public details only.
+function company_doc_basics(array $s): array
+{
+    $l = $s['legal']; $f = $s['fees'];
+    return ['company' => ['name' => 'TicketRoom', 'entityName' => $l['entityName'], 'registrationNumber' => $l['registrationNumber'], 'showRegistration' => (bool) ($l['showRegistration'] ?? false), 'companyLine' => $l['companyLine'] ?? '',
+            'website' => $l['website'], 'email' => $s['support']['email'], 'phone' => $s['support']['phone']],
+        'fees' => ['online' => (int) $f['ticketFeeFixedCents'], 'boxOffice' => (int) $f['boxOfficeFeeFixedCents'], 'percentBps' => (int) $f['ticketFeeBps'],
+            'commissionBps' => (int) $f['organiserCommissionBps'], 'commissionFixed' => (int) $f['organiserCommissionFixedCents']]];
+}
+
 // TicketRoom's numbers from the live records (Company documents and these proposals):
 // test events and test orders are left out. Kept for an hour in the data folder so a
 // proposal page stays quick on a big database; Company documents always counts afresh.

@@ -7,6 +7,7 @@ import { documentsKit } from "/assets/documents.js?build=2026-10-22-phases";
 import { deskApp } from "/assets/cashdesk.js";
 import { boxOfficeApp } from "/assets/boxoffice.js?build=2026-10-22-phases";
 import { teamSection, teamActivity } from "/assets/team.js";
+import { companyDocs } from "/assets/company-docs.js";
 // Google Maps venue picker (off until an admin turns it on): see assets/maps.js.
 const MAPS = mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, toLocalInput, fromLocalInput, siteInfo });
 
@@ -25,7 +26,7 @@ function nav() {
   render($("#sidenav"), html`
     ${ORGS.length > 1 ? html`<div class="org-switch"><label class="sr-only" for="orgsel">Organisation</label><select id="orgsel">${ORGS.map((o) => html`<option value="${o.id}" ${raw(o.id === ORG?.id ? "selected" : "")}>${o.name}</option>`)}</select></div>` : ORG ? html`<div class="sect">${ORG.name}</div>` : ""}
     ${ORG?.ref ? html`<div class="org-id">Organiser ID <span class="mono">${ORG.ref}</span></div>` : ""}
-    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/posters">Poster templates</a><a href="#/letters">Letter templates</a><a href="#/business-profile">Business profile</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a><a href="#/guide">Organiser guide</a>
+    <a href="#/">Dashboard</a><a href="#/events">My events</a><a href="#/verification">Verification${verifTodo() ? html`<span class="count">${verifTodo()}</span>` : ""}</a>${can("owner", "manager") ? html`<a href="#/queries">Customer queries${QUERIES ? html`<span class="count">${QUERIES}</span>` : ""}</a>` : ""}<a href="#/marketing">Marketing</a><a href="#/promote" data-feature="promote">Promote</a><a href="#/posters">Poster templates</a><a href="#/letters">Letter templates</a><a href="#/business-profile">Business profile</a><a href="#/refunds" data-feature="finance">Refunds</a><a href="#/finance" data-feature="finance">Finance & payouts</a><a href="#/team">Team</a><a href="#/settings">Settings</a><a href="#/guide">Organiser guide</a><a href="#/how">How TicketRoom works</a>
     <div class="sect">Tools</div><a href="/scan">Gate scanner</a><a href="/pos" data-feature="pos">Vendor POS</a>`);
   $("#orgsel")?.addEventListener("change", (e) => { localStorage.setItem("tr_org", e.target.value); location.hash = "#/"; location.reload(); });
 }
@@ -139,6 +140,14 @@ async function guidePage() {
         <p class="mb-0">Ask us to call you and we'll help set up your first event: <a href="/contact">ticketroom.co.za/contact</a>.</p></section>
     </div>`);
   $("[data-print]").addEventListener("click", () => window.print());
+}
+
+// How TicketRoom works: the guide from Company documents (assets/company-docs.js), read only.
+async function howPage() {
+  nav();
+  render(main, html`${head("How TicketRoom works", "A plain guide to TicketRoom for ticket buyers, organisers and the teams who run the door. Share it with your team, or print it.", html`<button type="button" class="btn btn-ghost no-print" data-print>${svgIcon("download", 16)} Print or save as PDF</button>`)}<div data-how></div>`);
+  $("[data-print]", main).addEventListener("click", () => window.print());
+  await companyDocs($("[data-how]", main), { source: `${base()}/how-it-works` });
 }
 
 // ---------------- dashboard ----------------
@@ -2306,7 +2315,7 @@ async function loadVerif() {
   if (!ORG) { render($("#sidenav"), ""); return apply(); }
   refreshButtons(router([
     ["/", dashboard], ["/apply", apply], ["/events", events], ["/events/new", newEvent], ["/events/:id", (p) => eventWorkspace(p)], ["/events/:id/:tab", (p) => eventWorkspace(p)], ["/events/:id/vendors/:vendor", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor })], ["/events/:id/vendors/:vendor/:section", (p) => eventWorkspace({ id: p.id, tab: "vendors", vendor: p.vendor, section: p.section })],
-    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/letters", letterPage], ["/business-profile", profilePage], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings], ["/guide", guidePage],
+    ["/verification", verification], ["/queries", queries], ["/queries/:id", (p) => query(p)], ["/marketing", marketing], ["/promote", promoteHome], ["/posters", posterEvents], ["/posters/:id", (p) => posterPage(p)], ["/letters", letterPage], ["/business-profile", profilePage], ["/refunds", gate("finance", refunds)], ["/finance", gate("finance", finance)], ["/team", team], ["/settings", settings], ["/guide", guidePage], ["/how", howPage],
   ], () => { location.hash = "#/"; }));
 })();
 

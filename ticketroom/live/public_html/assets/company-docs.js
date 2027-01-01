@@ -4,6 +4,8 @@
 // from the print dialog. The wording staff write once is saved in Site settings (documents);
 // the numbers, what TicketRoom does and the fees come from the live system
 // (GET /api/admin/documents), so a document never claims more than the records show.
+// The organiser portal shows How TicketRoom works from here too, read only: it passes its own
+// endpoint (source), which sends only the wording that guide prints, and draws its own heading.
 import { html, raw, render, $, $$, get, put, toast, spinner, svgIcon } from "/assets/core.js";
 
 const KINDS = [
@@ -30,21 +32,23 @@ const VENUE = { label: "Venue", title: "A proposal for your venue",
     offerH: "What TicketRoom does for you", benefits: ["boxoffice", "door", "page", "team", "insight", "payouts"],
     askH: "Next steps", ask: ["Send us your upcoming events and we will set them up with you.", "Tell us who will scan tickets and run the box office, so they get their own sign-ins.", "A short call to agree how you would like to be paid."] };
 
-export async function companyDocs(main, { head, kind = "profile" }) {
+export async function companyDocs(main, { head, kind = "profile", source = "" }) {
+  const reader = Boolean(source);
+  if (reader) kind = "how";
   if (!KINDS.some(([k]) => k === kind)) kind = "profile";
-  render(main, html`${head("Company documents", "TicketRoom's business profile, pitch deck, proposals and a guide to how it works. Numbers come from live records. Print any of them, or save them as a PDF.")}<div id="cd-body">${spinner()}</div>`);
+  render(main, html`${reader ? "" : head("Company documents", "TicketRoom's business profile, pitch deck, proposals and a guide to how it works. Numbers come from live records. Print any of them, or save them as a PDF.")}<div id="cd-body">${spinner()}</div>`);
   let data;
-  try { data = await get("/api/admin/documents"); } catch (err) { render($("#cd-body", main), html`<p class="callout bad">${err.message}</p>`); return; }
+  try { data = await get(source || "/api/admin/documents"); } catch (err) { render($("#cd-body", main), html`<p class="callout bad">${err.message}</p>`); return; }
   const d = { ...data.documents };
   const co = data.company, f = data.fees;
   const brand = co.companyLine ? `TicketRoom (${co.companyLine})` : "TicketRoom";
   const host = String(co.website || "ticketroom.co.za").replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
   const site = host.toLowerCase() === "ticketroom.co.za" ? "www.TicketRoom.co.za" : `www.${host}`;
-  const asOf = new Date(`${data.asOf}T12:00:00Z`).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const asOf = !data.asOf ? "" : new Date(`${data.asOf}T12:00:00Z`).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const today = new Date().toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" });
-  const B = Object.fromEntries(data.benefits.map((b) => [b.key, b]));
+  const B = Object.fromEntries((data.benefits || []).map((b) => [b.key, b]));
   const NUMS = [["events", "Events listed"], ["tickets", "Tickets issued"], ["organisers", "Organisers"], ["cities", "Cities"], ["scans", "Tickets scanned at the door"]]
-    .map(([k, l]) => [k, l, Number(data.numbers[k] || 0)]).filter(([, , v]) => v > 0);
+    .map(([k, l]) => [k, l, Number(data.numbers?.[k] || 0)]).filter(([, , v]) => v > 0);
   const AUD = { ...Object.fromEntries((data.audiences || []).map((x) => [x.key, { ...x, lead: (o) => x.lead.replace("{org}", o) }])), venue: VENUE };
   const P = { audience: "partner", org: "", person: "", note: "", date: today };
 
@@ -154,6 +158,11 @@ export async function companyDocs(main, { head, kind = "profile" }) {
   };
 
   // ---- the page --------------------------------------------------------------------------
+  if (reader) {
+    render($("#cd-body", main), html`<div class="doc-print"><div class="doc-paper cd-read" data-paper aria-label="How TicketRoom works"></div></div>`);
+    $("[data-paper]", main).innerHTML = DOCS.how();
+    return;
+  }
   const meta = KINDS.find(([k]) => k === kind);
   render($("#cd-body", main), html`<div class="doc-print">
     <nav class="cd-tabs no-print" aria-label="Documents">${KINDS.map(([k, l]) => html`<a href="#/documents/${k}" aria-current="${k === kind ? "page" : "false"}">${l}</a>`)}</nav>
