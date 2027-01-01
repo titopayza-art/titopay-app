@@ -925,7 +925,8 @@ export function footer(el) {
 function legalParts(L = {}) {
   const reg = L.showRegistration && String(L.registrationNumber || "").trim();
   const note = String(L.footerNote || "").trim();
-  return [[`© ${new Date().getFullYear()} ${String(L.entityName || "").trim() || "TicketRoom (Pty) Ltd"}`, true], reg && [`Reg. no. ${reg}`, true], note && [note, false]].filter(Boolean);
+  const line = String(L.companyLine || "").trim();
+  return [[`© ${new Date().getFullYear()} ${String(L.entityName || "").trim() || "TicketRoom (Pty) Ltd"}`, true], line && [line, true], reg && [`Reg. no. ${reg}`, true], note && [note, false]].filter(Boolean);
 }
 export const legalLine = (L) => legalParts(L).map(([t]) => t).join(" · ");
 

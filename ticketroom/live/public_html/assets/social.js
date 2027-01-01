@@ -3,6 +3,7 @@
 // canvas, so staff download finished PNGs for Instagram, Facebook, X,
 // WhatsApp Status and TikTok without any design tool.
 import { html, raw, render, $, $$, get, post, toast, empty } from "/assets/core.js";
+import { PAPER, posterPdf, saveFile } from "/assets/printpdf.js?build=2026-10-22-phases";
 
 const NAVY = "#0B1D3F", DEEP = "#050E24", AMBER = "#F2A93B", AMBER_DARK = "#8A5200", WHITE = "#FFFFFF", SOFT = "#C9D5EA", MUTED = "#5E6C84";
 const TZ = "Africa/Johannesburg";
@@ -617,18 +618,22 @@ async function brandStudio(main, head) {
     <div class="social-grid brand-grid mt">${BRAND_FORMATS.map((f) => html`<figure class="card social-card" data-fmt="${f.key}">
       <canvas class="social-canvas social-${f.key}" aria-label="${f.name} preview"></canvas>
       <figcaption class="row between"><span><strong>${f.name}</strong> <span class="small muted">${f.size}</span><br><span class="tiny muted">${f.hint}</span></span>
-        <button class="btn btn-dark btn-sm" data-dl="${f.key}">Download PNG</button></figcaption></figure>`)}</div>
+        <button class="btn btn-dark btn-sm" data-dl="${f.key}">Download PNG</button></figcaption>
+      ${f.key === "a4" ? html`<div class="ps-print"><div class="ps-print-row"><div class="field"><label for="bp-paper">Print size</label><select id="bp-paper" data-paper>${PAPER.map((p) => html`<option value="${p.key}" ${raw(p.key === "a4" ? "selected" : "")}>${p.name} (${p.mm[0]} × ${p.mm[1]} mm)</option>`)}</select></div>
+        <button class="btn btn-ghost btn-sm" data-pdf>PDF for printing</button></div>
+        <label class="check"><input type="checkbox" data-bleed><span>For a print shop: 3 mm bleed and crop marks</span></label></div>` : ""}</figure>`)}</div>
     <section class="card stack mt"><div class="card-title"><h3 class="mb-0">Caption</h3><button class="btn btn-ghost btn-sm" data-copy>Copy</button></div>
       <textarea id="bp-caption" rows="7"></textarea><p class="tiny muted mb-0">Edit before you post.</p></section>`);
 
   let queued = false;
-  const paint = async () => {
+  // One poster on a canvas at a given size (the previews, and the print PDFs at paper size).
+  const drawOne = async (canvas, f) => {
     const qr = state.showQr ? await qrFor(url()) : null;
-    if (bold()) BRAND_FORMATS.forEach((f) => drawBold($(`[data-fmt="${f.key}"] canvas`, main), f, { ...state, qr, host: location.host }));
-    else {
-      const d = { ...state, list: state.list.filter(Boolean), art: tpl.art, ticketWord: tpl.ticketWord, ticketBig: tpl.ticketBig, img: photo, qr, stripLabel: tpl.stripLabel, stripBig: shortUrl(), host: location.host, cta: tpl.note };
-      BRAND_FORMATS.forEach((f) => drawBrand($(`[data-fmt="${f.key}"] canvas`, main), f, d));
-    }
+    if (bold()) drawBold(canvas, f, { ...state, qr, host: location.host });
+    else drawBrand(canvas, f, { ...state, list: state.list.filter(Boolean), art: tpl.art, ticketWord: tpl.ticketWord, ticketBig: tpl.ticketBig, img: photo, qr, stripLabel: tpl.stripLabel, stripBig: shortUrl(), host: location.host, cta: tpl.note });
+  };
+  const paint = async () => {
+    for (const f of BRAND_FORMATS) await drawOne($(`[data-fmt="${f.key}"] canvas`, main), f);
     $("#bp-caption").value = caption();
   };
   const repaint = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; paint(); }); };
@@ -705,6 +710,17 @@ async function brandStudio(main, head) {
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); ok();
   }, "image/png"));
   $$("[data-dl]", main).forEach((b) => b.addEventListener("click", () => save(b.dataset.dl)));
+  $("[data-pdf]", main).addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget; if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const paper = PAPER.find((p) => p.key === $("[data-paper]", main).value) || PAPER[1], bleed = $("[data-bleed]", main).checked;
+      const a4 = BRAND_FORMATS.find((f) => f.key === "a4");
+      const pdf = await posterPdf((c, w, h) => drawOne(c, { ...a4, w, h }), paper, { bleed, title: `TicketRoom ${tpl.name} poster` });
+      saveFile(pdf, `ticketroom-${tpl.key}-${paper.key}${bleed ? "-print-shop" : ""}.pdf`);
+    } catch (err) { toast(`${err.message || "The PDF could not be made."} Try a smaller paper size.`, "bad"); }
+    finally { btn.disabled = false; }
+  });
   $("[data-all]", main).addEventListener("click", async () => { for (const f of BRAND_FORMATS) { await save(f.key); await new Promise((r) => setTimeout(r, 350)); } toast("Four posters downloaded.", "good"); });
   $("[data-copy]", main).addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#bp-caption").value); toast("Caption copied.", "good"); } catch { $("#bp-caption").select(); } });
 }

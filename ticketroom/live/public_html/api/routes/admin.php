@@ -1004,6 +1004,28 @@ route('PUT', '/api/admin/settings/:key', function ($a) {
     return ['value' => setting_set($u, $a['key'], body())];
 });
 
+// ---- Company documents (Admin, Company documents; assets/company-docs.js) -------------
+route('GET', '/api/admin/documents', function () {
+    adm_admin();
+    $s = settings_all();
+    $paid = 'o.status IN ' . REPORT_PAID . ' AND o.test = 0 AND e.is_test = 0';
+    $live = "e.is_test = 0 AND e.status IN ('published','completed')";
+    $numbers = [
+        'events' => (int) val("SELECT count(*) FROM events e WHERE $live"),
+        'tickets' => (int) val("SELECT count(*) FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id WHERE $paid"),
+        'organisers' => (int) val("SELECT count(DISTINCT e.organiser_id) FROM events e WHERE $live"),
+        'cities' => (int) val("SELECT count(DISTINCT lower(trim(e.city))) FROM events e WHERE $live AND trim(e.city) <> ''"),
+        'scans' => (int) val("SELECT count(*) FROM admission_log a JOIN events e ON e.id = a.event_id WHERE a.outcome = 'admitted' AND e.is_test = 0"),
+    ];
+    $f = $s['fees'];
+    return ['documents' => $s['documents'], 'numbers' => $numbers, 'asOf' => gmdate('Y-m-d'),
+        'company' => ['name' => 'TicketRoom', 'entityName' => $s['legal']['entityName'], 'registrationNumber' => $s['legal']['registrationNumber'], 'showRegistration' => (bool) ($s['legal']['showRegistration'] ?? false), 'companyLine' => $s['legal']['companyLine'] ?? '',
+            'website' => $s['legal']['website'], 'email' => $s['support']['email'], 'phone' => $s['support']['phone']],
+        'benefits' => array_map(fn($k, $b) => ['key' => $k, 'title' => $b['title'], 'text' => $b['text']], array_keys(PROPOSAL_BENEFITS), PROPOSAL_BENEFITS),
+        'fees' => ['online' => (int) $f['ticketFeeFixedCents'], 'boxOffice' => (int) $f['boxOfficeFeeFixedCents'], 'percentBps' => (int) $f['ticketFeeBps'],
+            'commissionBps' => (int) $f['organiserCommissionBps'], 'commissionFixed' => (int) $f['organiserCommissionFixedCents']]];
+});
+
 // ---- VAT report (Site settings, VAT) ---------------------------------------------------
 route('GET', '/api/admin/vat-report', function () {
     adm_any(); require_role('admin', 'finance');

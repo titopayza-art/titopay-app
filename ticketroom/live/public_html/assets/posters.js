@@ -6,9 +6,10 @@
 // core.js).
 const TZ = "Africa/Johannesburg";
 import { storyKit, STORY } from "./storyvideo.js?build=2026-10-22-phases";
+import { PAPER, posterPdf, saveFile } from "./printpdf.js?build=2026-10-22-phases";
 
 export const POSTER_FORMATS = [
-  { key: "print", name: "Print poster", size: "A4 and A3", w: 2480, h: 3508, hint: "300 dpi. Prints sharp at A4 and at A3." },
+  { key: "print", name: "Print poster", size: "A5 to A2", w: 2480, h: 3508, hint: "Download a PDF at the exact paper size for printing, or a picture (300 dpi at A4)." },
   { key: "event", name: "Event page", size: "1600 × 900", w: 1600, h: 900, hint: "The picture on your event page and event cards." },
   { key: "feed", name: "Feed post", size: "1080 × 1350", w: 1080, h: 1350, hint: "Instagram and Facebook feed" },
   { key: "story", name: "Story", size: "1080 × 1920", w: 1080, h: 1920, hint: "Stories, Reels, WhatsApp Status, TikTok" },
@@ -753,6 +754,11 @@ export function posterKit(h) {
             ${canEdit && !closed ? html`<button class="btn btn-ghost" data-use>${svgIcon("image", 16)}Use on my event page</button>` : ""}
           </div>
           <p class="small muted mb-0" data-use-hint></p>
+          <div class="ps-print" data-print-box>
+            <div class="ps-print-row"><div class="field"><label for="ps-paper">Paper size</label><select id="ps-paper" data-paper>${PAPER.map((p) => html`<option value="${p.key}" ${raw(p.key === "a4" ? "selected" : "")}>${p.name} (${p.mm[0]} × ${p.mm[1]} mm)</option>`)}</select></div>
+              <button type="button" class="btn btn-dark" data-pdf>${svgIcon("download", 16)}PDF for printing</button></div>
+            <label class="check"><input type="checkbox" data-bleed><span>For a print shop: add 3 mm bleed and crop marks</span></label>
+          </div>
         </section>
       </div>
       <section class="card sv-card" aria-labelledby="sv-h">
@@ -774,6 +780,7 @@ export function posterKit(h) {
       preview.style.aspectRatio = `${format.w} / ${format.h}`;
       preview.setAttribute("aria-label", `Preview: ${pick(TEMPLATES, s.template).name} design, ${pick(PALETTES, s.palette).name} colours, ${format.name}`);
       $("[data-fmt-hint]", main).textContent = `${format.size}. ${format.hint}`;
+      $("[data-print-box]", main).hidden = s.format !== "print";
       const hint = $("[data-use-hint]", main);
       if (hint) hint.textContent = closed ? "" : live ? "Uses the Event page size of this design. Your event page changes straight away; TicketRoom staff can see poster changes." : "Uses the Event page size of this design, whichever size you are looking at.";
       $$("[data-tpl]", main).forEach((b) => b.setAttribute("aria-checked", String(b.dataset.tpl === s.template)));
@@ -846,6 +853,16 @@ export function posterKit(h) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob); a.download = `${e.slug}-${s.template}-${s.format}.png`;
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    });
+    $("[data-pdf]", main).addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget; if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        const paper = PAPER.find((p) => p.key === $("[data-paper]", main).value) || PAPER[1], bleed = $("[data-bleed]", main).checked, fmt = pick(POSTER_FORMATS, "print");
+        const pdf = await posterPdf((c, w) => drawPoster(c, { template: pick(TEMPLATES, s.template), format: fmt, palette: pick(PALETTES, s.palette), data: data(), scale: w / fmt.w }), paper, { bleed, title: `${e.title} poster` });
+        saveFile(pdf, `${e.slug}-${s.template}-${paper.key}${bleed ? "-print-shop" : ""}.pdf`);
+      } catch (err) { toast(`${err.message || "The PDF could not be made."} Try a smaller paper size.`, "bad"); }
+      finally { btn.disabled = false; }
     });
     $("[data-use]", main)?.addEventListener("click", async () => {
       if (busy) return;

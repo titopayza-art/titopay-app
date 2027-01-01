@@ -30,7 +30,16 @@ function setting_defaults(): array
         'legal' => ['entityName' => 'TicketRoom (Pty) Ltd', 'registrationNumber' => '2026/811077/07', 'vatNumber' => '', 'physicalAddress' => '', 'postalAddress' => '', 'informationOfficer' => '', 'website' => 'ticketroom.co.za',
             // Website footer: the registration number is shown only when switched on; the
             // optional line (for example a parent company) follows the company name.
-            'showRegistration' => false, 'footerNote' => ''],
+            'showRegistration' => false, 'footerNote' => '',
+            // A line after the TicketRoom name, for example "A TitoPay Company": shown in the
+            // website footer and on the company documents. Empty until staff add it.
+            'companyLine' => ''],
+        // Company documents (Admin, Company documents): wording staff write once and reuse.
+        // The numbers, benefits and fees come from the live system when a document is opened.
+        'documents' => ['about' => "TicketRoom is a South African ticketing platform for events of every size. Organisers list and sell tickets, run the door and the box office from their phones, and get paid to their verified bank account after the event. Ticket buyers find events, pay in a few taps and keep their tickets on their phones.",
+            'mission' => 'Make buying a ticket simple and safe, and give every organiser, big or small, the tools to run their event well.',
+            'team' => '', 'contactName' => '', 'contactRole' => '', 'contactPhone' => '', 'contactEmail' => '',
+            'askAmount' => '', 'askUse' => '', 'showFees' => false],
         'emails' => ['reminderDayBefore' => true, 'reminderSoon' => true, 'abandonedCheckout' => true, 'abandonedDelayHours' => 1, 'scannerGuide' => true],
         'chatbot' => ['enabled' => true, 'aiEnabled' => true, 'greeting' => "Hi, I'm the TicketRoom assistant. Ask me about tickets, events, refunds or listing your own event."],
         // AI Chatbot (lib/ai.php): Gemini is off until turned on. Prices are US cents per
@@ -188,7 +197,15 @@ function setting_clean(string $key, $v): array
         case 'legal':
             return check($v, ['entityName' => R::str(['max' => 160]), 'registrationNumber' => R::str(['optional' => true, 'max' => 40]), 'vatNumber' => R::str(['optional' => true, 'max' => 40]),
                 'physicalAddress' => R::str(['optional' => true, 'max' => 300]), 'postalAddress' => R::str(['optional' => true, 'max' => 300]), 'informationOfficer' => R::str(['optional' => true, 'max' => 120]), 'website' => R::str(['max' => 120]),
-                'showRegistration' => R::bool(['optional' => true, 'fallback' => false]), 'footerNote' => R::str(['optional' => true, 'max' => 80])]);
+                'showRegistration' => R::bool(['optional' => true, 'fallback' => false]), 'footerNote' => R::str(['optional' => true, 'max' => 80]),
+                'companyLine' => R::str(['optional' => true, 'max' => 60])]);
+        case 'documents':
+            return check($v, ['about' => R::text(['max' => 900]), 'mission' => R::text(['optional' => true, 'fallback' => '', 'max' => 300]),
+                'team' => R::text(['optional' => true, 'fallback' => '', 'max' => 600]), 'contactName' => R::str(['optional' => true, 'fallback' => '', 'max' => 80]),
+                'contactRole' => R::str(['optional' => true, 'fallback' => '', 'max' => 80]), 'contactPhone' => R::str(['optional' => true, 'fallback' => '', 'max' => 40]),
+                'contactEmail' => R::str(['optional' => true, 'fallback' => '', 'max' => 120, 'pattern' => '/^$|^[^@\s]+@[^@\s]+\.[^@\s]+$/', 'message' => 'Enter a valid email address.']),
+                'askAmount' => R::str(['optional' => true, 'fallback' => '', 'max' => 60]), 'askUse' => R::text(['optional' => true, 'fallback' => '', 'max' => 600]),
+                'showFees' => R::bool(['optional' => true, 'fallback' => false])]);
         case 'emails': return check($v, ['reminderDayBefore' => R::bool(), 'reminderSoon' => R::bool(), 'abandonedCheckout' => R::bool(), 'abandonedDelayHours' => R::int(['min' => 1, 'max' => 24]), 'scannerGuide' => R::bool(['optional' => true, 'fallback' => true])]);
         case 'chatbot': return check($v, ['enabled' => R::bool(), 'aiEnabled' => R::bool(), 'greeting' => R::str(['max' => 300])]);
         case 'ai':

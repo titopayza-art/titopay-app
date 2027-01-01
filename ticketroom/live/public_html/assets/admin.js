@@ -10,6 +10,7 @@ import { calendarPage } from "/assets/calendar.js";
 import { copilotPage, askCopilot } from "/assets/copilot.js";
 import { aiProvidersPage } from "/assets/aigw.js";
 import { proposalsPage } from "/assets/proposals-admin.js";
+import { companyDocs } from "/assets/company-docs.js";
 import { mapsKit } from "/assets/maps.js";
 import { wrappedKit, WRAPPED_THEMES } from "/assets/wrapped.js";
 
@@ -443,7 +444,7 @@ function nav(counts = {}) {
   // Grouped by the job at hand: what waits for a decision first, then the
   // day-to-day areas, money, marketing, the website and the system.
   render($("#sidenav"), html`<div class="nav-find"><input type="search" placeholder="Find a page" aria-label="Find a page in the admin menu" data-nav-find autocomplete="off"></div>
-    <a href="#/">Overview</a><a href="#/calendar">Calendar</a><a href="#/autopilot">Autopilot</a><a href="#/copilot">AI Copilot</a><a href="#/proposals" data-role-need="admin support">Proposals</a>
+    <a href="#/">Overview</a><a href="#/calendar">Calendar</a><a href="#/autopilot">Autopilot</a><a href="#/copilot">AI Copilot</a><a href="#/proposals" data-role-need="admin support">Proposals</a><a href="#/documents" data-role-need="admin">Company documents</a>
     <div class="sect">Needs a decision</div><a href="#/organisers">Organiser accounts${c(counts.orgs)}</a><a href="#/organiser-changes" data-role-need="admin support">Organiser detail changes${c(counts.orgChanges)}</a><a href="#/verification">Verification${c(counts.verif)}</a><a href="#/event-changes" data-role-need="admin">Event change requests${c(counts.eventChanges)}</a><a href="#/posters-changed" data-role-need="admin support">Event poster changes</a>
     <div class="sect">Events & sales</div><a href="#/events">All events${c(counts.events)}</a><a href="#/events" data-featured-nav data-role-need="admin">Featured events</a><a href="#/promo-codes" data-role-need="admin">Promo codes & vouchers</a><a href="#/promotions" data-feature="promote">Promotions${c(counts.promotions)}</a><a href="#/test-event" data-role-need="admin">Test event</a>
     <div class="sect">Customers & support</div><a href="#/users" data-role-need="admin support">Customers & organisers</a><a href="#/lookup">Orders & tickets</a><a href="#/support">Support${c(counts.support)}</a><a href="#/feedback">Feedback${c(counts.feedback)}</a><a href="#/retail-partners" data-role-need="admin finance support">Retail partners</a>
@@ -1646,9 +1647,11 @@ async function siteSettings() {
         <div class="field"><label for="lg-i">Information Officer</label><input id="lg-i" name="informationOfficer" maxlength="120" value="${s.legal.informationOfficer || ""}" ${ro}></div>
         <div class="field"><label for="lg-a">Physical address</label><input id="lg-a" name="physicalAddress" maxlength="300" value="${s.legal.physicalAddress || ""}" ${ro}></div>
         <div class="field"><label for="lg-p">Postal address</label><input id="lg-p" name="postalAddress" maxlength="300" value="${s.legal.postalAddress || ""}" ${ro}></div></div>
+        <div class="field"><label for="lg-c">Company line <span class="muted">(optional)</span></label><input id="lg-c" name="companyLine" maxlength="60" placeholder="A TitoPay Company" value="${s.legal.companyLine || ""}" ${ro}>
+          <span class="hint">Shown after the company name in the footer, and as TicketRoom (A TitoPay Company) on the company documents. Leave it empty to hide it.</span></div>
         <h3 class="mb-0">Website footer</h3>
         <label class="check"><input type="checkbox" name="showRegistration" ${raw(s.legal.showRegistration ? "checked" : "")} ${ro}><span>Show the registration number in the footer</span></label>
-        <div class="field"><label for="lg-f">Extra footer line <span class="muted">(optional, for example a parent company)</span></label><input id="lg-f" name="footerNote" maxlength="80" value="${s.legal.footerNote || ""}" ${ro}></div>
+        <div class="field"><label for="lg-f">Extra footer line <span class="muted">(optional)</span></label><input id="lg-f" name="footerNote" maxlength="80" value="${s.legal.footerNote || ""}" ${ro}></div>
         <p class="small muted mb-0">The footer reads: <strong data-lg-preview>${legalLine(s.legal)}</strong></p>
         <input type="hidden" name="website" value="${s.legal.website || "ticketroom.co.za"}">
         <div class="row"><button class="btn btn-dark" ${ro}>Save legal details</button><a class="btn btn-ghost" href="/legal/terms" target="_blank">Preview documents</a></div></form></section>
@@ -1713,7 +1716,7 @@ async function siteSettings() {
   $("#f-sp").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); save("support", { email: v.email, phone: v.phone || undefined, responseTime: v.responseTime, signupAlerts: (v.signupAlerts || "").trim() }, "Contact details saved."); });
   $("#f-ai").addEventListener("submit", (e) => { e.preventDefault(); save("chatbot", { enabled: e.target.enabled.checked, aiEnabled: e.target.aiEnabled.checked, greeting: e.target.greeting.value }, "Website chat saved."); });
   $("#f-lg").addEventListener("submit", (e) => { e.preventDefault(); const v = fv(e.target); for (const k of Object.keys(v)) if (!v[k]) delete v[k]; v.showRegistration = e.target.showRegistration.checked; save("legal", v, "Legal details saved."); });
-  $("#f-lg").addEventListener("input", (e) => { const f = e.currentTarget; $("[data-lg-preview]").textContent = legalLine({ entityName: f.entityName.value, registrationNumber: f.registrationNumber.value, showRegistration: f.showRegistration.checked, footerNote: f.footerNote.value }); });
+  $("#f-lg").addEventListener("input", (e) => { const f = e.currentTarget; $("[data-lg-preview]").textContent = legalLine({ entityName: f.entityName.value, registrationNumber: f.registrationNumber.value, showRegistration: f.showRegistration.checked, footerNote: f.footerNote.value, companyLine: f.companyLine.value }); });
   $("#f-vat").addEventListener("submit", (e) => {
     e.preventDefault();
     const f = e.target, rate = Number(String(f.rate.value).replace(",", "."));
@@ -2357,7 +2360,7 @@ function practiceTickets(e, tickets) {
     return twoStepCard($("#two-step"), { forced: true });
   }
   nav();
-  refreshButtons(router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/support/:id", (p) => support(p)], ["/feedback", feedbackPage], ["/promotions", promotions],
+  refreshButtons(router([["/", overview], ["/organisers", organisers], ["/organisers/:id", (p) => organiserDetail(p)], ["/proposals", () => proposalsPage(main, { head })], ["/documents", () => companyDocs(main, { head })], ["/documents/:kind", (p) => companyDocs(main, { head, kind: p.kind })], ["/proposals/:id", (p) => proposalsPage(main, { head, id: p.id })], ["/verification", verificationQueue], ["/events", events], ["/events/:id", (p) => eventPage(p)], ["/event-changes", eventChangeRequests], ["/promo-codes", promoCodes], ["/users", users], ["/lookup", lookup], ["/tags", gate("tags", tags)], ["/terminals", gate("pos", terminals)], ["/wallets", gate("cashDesk", wallets)], ["/support", support], ["/support/:id", (p) => support(p)], ["/feedback", feedbackPage], ["/promotions", promotions],
     ["/refunds", gate("finance", refunds)], ["/payouts", gate("finance", payouts)], ["/payments", gate("finance", payments)], ["/reconciliation", gate("finance", reconciliation)], ["/ledger", gate("finance", ledgerPage)], ["/retail-partners", retailPartners], ["/audit", audit], ["/outbox", outbox], ["/backups", backups], ["/visitors", visitors], ["/social", () => socialStudio(main, { head })], ["/social/:id", (p) => socialStudio(main, { id: p.id, head })], ["/posters-changed", posterChanges], ["/organiser-changes", () => organiserChanges()], ["/wrapped", wrappedAdmin], ["/site", siteSettings], ["/posters", posters], ["/careers", careersAdmin], ["/assistant", assistantPage], ["/autopilot", autopilotPage], ["/calendar", () => calendarPage(main, { head, canEdit: isA() })], ["/copilot", () => copilotPage(main, { head })], ["/ai-providers", () => aiProvidersPage(main, { head })], ["/maps", () => mapsKit({ html, raw, render, $, $$, get, post, put, del, toast, fmtDateTime, confirmDialog }).adminPage(main, { head })], ["/emails", emailsPage], ["/integrations", integrations], ["/password", myPassword], ["/subscribers", subscribers], ["/qr", qrStudio], ["/test-event", testEventPage], ["/staff", staffPage]], () => { location.hash = "#/"; }));
 })();
 
