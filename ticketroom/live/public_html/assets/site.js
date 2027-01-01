@@ -41,6 +41,7 @@ const ICONS = {
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   cart: '<path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
   shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
+  download: '<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   swap: '<path d="M4 8h14l-3.5-3.5"/><path d="M20 16H6l3.5 3.5"/>',
   headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h2.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2v-3Z"/><path d="M20 14h-2.5a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1H18a2 2 0 0 0 2-2v-3Z"/><path d="M20 17v1a3 3 0 0 1-3 3h-3"/>',
@@ -1797,7 +1798,7 @@ async function safetyPage() {
   render(main, html`
     <section class="hero"><div class="wrap"><span class="cat-label">Event Safety</span><h1>Have a good night. <b>Get home safe.</b></h1>
       <p class="lead">A little planning makes it easier to enjoy the event and look out for the people around you.</p>
-      <div class="row"><a class="btn btn-primary" href="#emergency">Emergency contacts</a><a class="btn btn-outline-light" href="#safety-tips">See the tips</a></div></div></section>
+      <div class="row"><a class="btn btn-primary" href="#emergency">Emergency contacts</a><a class="btn btn-outline-light" href="#safety-tips">See the tips</a><a class="btn btn-outline-light" href="/api/public/safety-tips.pdf" download="TicketRoom-event-safety-tips.pdf" data-safety-pdf>${icon("download", 16)}Download PDF</a></div></div></section>
     <section class="section"><div class="wrap stack-lg">
       <section class="card pad-lg stack" id="emergency" aria-labelledby="safety-emergency-heading"><div><span class="cat-label">Save these numbers</span><h2 id="safety-emergency-heading">Need urgent help?</h2>
         <p class="muted mb-0">If someone is in immediate danger, alert venue security or the medical team and call for help. Tap a number below to call from your phone.</p></div>

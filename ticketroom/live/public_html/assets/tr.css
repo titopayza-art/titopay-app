@@ -820,7 +820,7 @@ body:has(> .shell) > .shell { flex: 1 1 auto; min-width: 0; min-height: 0; }
 .cat-badge { display: inline-block; margin-bottom: 8px; padding: 3px 10px; border-radius: 999px; background: var(--amber-500); color: var(--navy-950); font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .event-place { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: underline; text-decoration-color: rgba(255,255,255,.35); text-underline-offset: 3px; }
 .event-location address { font-style: normal; line-height: 1.6; }
-.emergency-contact { align-items: flex-start; color: var(--t-navy-950); text-decoration: none; }
+.emergency-contact { display: flex; flex-direction: column; align-items: flex-start; color: var(--t-navy-950); text-decoration: none; }
 .emergency-contact strong { font-size: clamp(1.75rem, 4vw, 2.25rem); line-height: 1.1; }
 .safety-list { display: grid; gap: 10px; margin: 0; padding-left: 1.25rem; }
 .safety-list li { padding-left: 3px; }

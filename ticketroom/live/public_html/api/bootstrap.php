@@ -40,6 +40,7 @@ require TR_APP . '/lib/security.php';
 require TR_APP . '/lib/reports.php';
 require TR_APP . '/lib/analytics.php';
 require TR_APP . '/lib/ticketpdf.php';
+require TR_APP . '/lib/safetypdf.php';
 require TR_APP . '/lib/ai.php';
 require TR_APP . '/lib/languages.php';
 require TR_APP . '/lib/aiguard.php';

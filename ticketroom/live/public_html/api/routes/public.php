@@ -458,6 +458,12 @@ route('GET', '/api/public/orders/:ref', function ($a) {
     ];
 });
 
+// Event safety tips as a PDF: the download on the Event Safety page (lib/safetypdf.php).
+route('GET', '/api/public/safety-tips.pdf', function () {
+    limit('safetypdf', 60, 3600);
+    return raw_out(safety_pdf(), 'application/pdf', 200, ['Content-Disposition' => 'attachment; filename="TicketRoom-event-safety-tips.pdf"', 'Cache-Control' => 'public, max-age=3600', 'X-Content-Type-Options' => 'nosniff']);
+});
+
 // All the valid tickets of an order as one PDF (the same as the email attachment).
 route('GET', '/api/public/orders/:ref/tickets.pdf', function ($a) {
     limit('orderpdf', 30, 3600);
