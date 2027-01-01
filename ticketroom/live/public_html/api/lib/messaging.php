@@ -647,12 +647,16 @@ function tpl_text(string $name, array $a): array
         case 'proposal':
             $p = $a['proposal']; $co = $p['company'];
             $note = trim((string) ($p['message'] ?? ''));
-            return ['subject' => (!empty($a['again']) ? 'Following up: a proposal for ' : 'A proposal for ') . $co . ' from TicketRoom',
+            $au = PROPOSAL_AUDIENCES[$p['segment']] ?? null;
+            $what = $au ? strtolower($au['title']) : 'proposal';
+            return ['subject' => (!empty($a['again']) ? "Following up: a $what for " : ($au ? "A $what for " : 'A proposal for ')) . $co . ' from TicketRoom',
                 'body' => 'Hi ' . first_name($p['contact_name']) . ",\n\n"
-                    . ($note !== '' ? $note : "I'm writing from TicketRoom, the South African ticketing platform. We would like to help $co with its events.")
-                    . "\n\nWe put together a short proposal for $co: what TicketRoom can do for your events, how it works and how pricing works. It takes about two minutes to read.\n\nRead the proposal: {$a['url']}"
-                    . "\n\nIf it suits you, press \"I'm interested\" on the page or reply to this email, and we will help you set up your first event."
-                    . "\n\n{$a['from']}\nTicketRoom"
+                    . ($note !== '' ? $note : "I'm writing from TicketRoom, the South African ticketing platform. " . ($au ? str_replace('{org}', $co, $au['opening']) : "We would like to help $co with its events."))
+                    . ($au ? "\n\nWe put together a short $what for $co: {$au['covers']}. It takes about two minutes to read.\n\nRead the proposal: {$a['url']}"
+                        . "\n\nIf it interests you, press \"I'm interested\" on the page or reply to this email, and we will set up a time to talk."
+                      : "\n\nWe put together a short proposal for $co: what TicketRoom can do for your events, how it works and how pricing works. It takes about two minutes to read.\n\nRead the proposal: {$a['url']}"
+                        . "\n\nIf it suits you, press \"I'm interested\" on the page or reply to this email, and we will help you set up your first event.")
+                    . "\n\nTicketRoom"
                     . "\n\nNot the right person, or not interested? Tell us here and we will not email you about it again: {$a['url']}&optout=1" . FOOTER];
         case 'proposalResponse':
             $p = $a['proposal']; $co = $p['company'];

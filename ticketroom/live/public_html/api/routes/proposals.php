@@ -11,11 +11,12 @@ function proposal_find(string $id): array
     if (!$p) throw not_found('Proposal not found.');
     return $p;
 }
-function proposal_input(array $b, bool $partial): array
+// $existing: the saved proposal when changing one, so a change of kind is checked whole.
+function proposal_input(array $b, bool $partial, ?array $existing = null): array
 {
     $c = check($b, ['company' => R::str(['min' => 2, 'max' => 120, 'optional' => $partial]), 'contactName' => R::str(['min' => 2, 'max' => 120, 'optional' => $partial]),
-        'email' => R::email(['optional' => $partial]), 'segment' => R::oneOf(array_keys(PROPOSAL_SEGMENTS), ['optional' => $partial]),
-        'benefits' => R::arr(R::oneOf(array_keys(PROPOSAL_BENEFITS)), ['min' => 2, 'max' => count(PROPOSAL_BENEFITS), 'optional' => $partial]),
+        'email' => R::email(['optional' => $partial]), 'segment' => R::oneOf(array_merge(array_keys(PROPOSAL_SEGMENTS), array_keys(PROPOSAL_AUDIENCES)), ['optional' => $partial]),
+        'benefits' => R::arr(R::oneOf(array_keys(PROPOSAL_BENEFITS)), ['max' => count(PROPOSAL_BENEFITS), 'optional' => true]),
         'message' => R::text(['max' => 1500, 'optional' => true]), 'terms' => R::text(['max' => 1000, 'optional' => true])]);
     $out = [];
     // An emptied note or terms box clears it.
@@ -24,7 +25,16 @@ function proposal_input(array $b, bool $partial): array
         if (array_key_exists($k, $c)) $out[$col] = is_string($c[$k]) ? (trim($c[$k]) !== '' ? trim($c[$k]) : null) : $c[$k];
     }
     if (array_key_exists('email', $c)) $out['email'] = strtolower(trim($c['email']));
-    if (array_key_exists('benefits', $c)) $out['benefits_json'] = json_encode(array_values(array_unique($c['benefits'])));
+    // An event company is shown at least two benefits. A partner, funder or sponsor gets
+    // the Company documents wording instead, so none are kept for them.
+    $segment = $c['segment'] ?? ($existing['segment'] ?? null);
+    if (proposal_is_audience($segment)) {
+        if (array_key_exists('benefits', $c) || array_key_exists('segment', $c)) $out['benefits_json'] = '[]';
+    } else {
+        $bens = array_key_exists('benefits', $c) ? array_values(array_unique($c['benefits'])) : ($existing ? proposal_benefit_keys($existing) : []);
+        if (count($bens) < 2) throw invalid(['benefits' => 'Choose at least two things to show them.']);
+        if (array_key_exists('benefits', $c)) $out['benefits_json'] = json_encode($bens);
+    }
     foreach (['company', 'contact_name'] as $k) if (array_key_exists($k, $out) && $out[$k] === null) throw invalid([$k === 'company' ? 'company' : 'contactName' => 'Required.']);
     return $out;
 }
@@ -43,7 +53,10 @@ route('GET', '/api/admin/proposals', function () {
     return ['proposals' => array_map('proposal_admin', $list), 'counts' => $counts,
         'segments' => array_map(fn($k, $s) => ['key' => $k] + $s, array_keys(PROPOSAL_SEGMENTS), PROPOSAL_SEGMENTS),
         'benefits' => array_map(fn($k, $b) => ['key' => $k] + $b, array_keys(PROPOSAL_BENEFITS), PROPOSAL_BENEFITS),
-        'contactEmail' => (string) (setting('support')['email'] ?? '')];
+        'audiences' => array_map('proposal_audience', array_keys(PROPOSAL_AUDIENCES)),
+        'contactEmail' => (string) (setting('support')['email'] ?? '')]
+        // The editor previews partner, funder and sponsor pages with the saved wording.
+        + ($status === 'none' ? ['story' => proposal_story()] : []);
 });
 route('POST', '/api/admin/proposals', function () {
     $u = proposal_staff();
@@ -63,7 +76,7 @@ route('PUT', '/api/admin/proposals/:id', function ($a) {
     $u = proposal_staff();
     $p = proposal_find($a['id']);
     if (in_array($p['status'], ['opted_out', 'closed'], true)) throw conflict('This proposal is closed. Start a new one if things have changed.', 'proposal_closed');
-    $v = proposal_input(body(), true);
+    $v = proposal_input(body(), true, $p);
     if (isset($v['email']) && $v['email'] !== $p['email'] && $p['status'] !== 'draft') throw conflict('The email address of a sent proposal cannot change. Start a new proposal for the new contact.', 'proposal_sent');
     if ($v) {
         $sets = implode(', ', array_map(fn($k) => "$k = ?", array_keys($v)));
@@ -84,7 +97,7 @@ route('POST', '/api/admin/proposals/:id/send', function ($a) {
     $now = now_iso();
     q("UPDATE proposals SET status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END, sent_by = ?, sent_at = COALESCE(sent_at, ?), send_count = send_count + 1, updated_at = ? WHERE id = ?", [$u['id'], $now, $now, $p['id']]);
     $p = proposal_find($p['id']);
-    outbox_enqueue(['to' => $p['email'], 'kind' => 'transactional'] + tpl('proposal', ['proposal' => $p, 'url' => proposal_url($p), 'from' => $u['fullName'] ?? $u['full_name'] ?? 'The TicketRoom team', 'again' => (int) $p['send_count'] > 1]));
+    outbox_enqueue(['to' => $p['email'], 'kind' => 'transactional'] + tpl('proposal', ['proposal' => $p, 'url' => proposal_url($p), 'again' => (int) $p['send_count'] > 1]));
     audit('proposal.sent', ['actor' => $u, 'entityType' => 'proposal', 'entityId' => $p['id'], 'details' => ['company' => $p['company'], 'times' => (int) $p['send_count']]]);
     return ['proposal' => proposal_admin($p)];
 });

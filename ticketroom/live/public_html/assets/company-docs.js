@@ -21,29 +21,14 @@ const fill = (t) => `<mark class="doc-fill">[${esc(t)}]</mark>`;
 const MARK = `<svg class="cd-mark" viewBox="0 0 64 48" aria-hidden="true"><g transform="rotate(-24 32 24)"><path fill="#F2A93B" d="M10 10h30a3 3 0 0 1 3 3v6a4 4 0 0 0 0 8v6a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3v-6a4 4 0 0 0 0-8v-6a3 3 0 0 1 3-3z" transform="translate(-4 -3)"/></g><g transform="rotate(-14 36 26)"><path fill="#FFFFFF" d="M20 12h32a3 3 0 0 1 3 3v6.5a4.5 4.5 0 0 0 0 9V37a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3v-6.5a4.5 4.5 0 0 0 0-9V15a3 3 0 0 1 3-3z"/><path stroke="#0B1D3F" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="3.2 3.6" d="M44 16v20"/></g></svg>`;
 const WORD = `<span class="cd-word">TICKET<b>ROOM</b></span>`;
 
-// Who a proposal is for. Every offer describes something TicketRoom does or would agree with
-// that party; nothing promises numbers the records cannot show.
-const AUD = {
-  partner: { label: "Partner", title: "Partnership proposal",
-    lead: (o) => `We would like to explore a partnership between ${o} and TicketRoom.`,
-    why: "Organisers use TicketRoom to sell tickets and run their door. Ticket buyers use it to find events and keep their tickets. A partnership reaches both through pages, emails and tools they already use.",
-    offerH: "What we offer", offer: ["Access to the organisers and ticket buyers who use TicketRoom, through placements agreed with you.", "Joint marketing on TicketRoom's email, social channels and event pages, within the consent rules of POPIA.", "A technical integration built and tested with your team.", "Regular reporting on what the partnership brings in."],
-    askH: "What we ask", ask: ["A pilot with agreed goals, dates and a way to measure it.", "A named contact on your side.", "A joint announcement when the pilot goes live."] },
-  funder: { label: "Funder or investor", title: "Funding proposal",
-    lead: () => "TicketRoom is looking for funding to grow. This proposal sets out what we do, how we make money and what the funding would be used for.",
-    why: "Event organisers need ticketing, a door and payouts they can trust, at a price small events can afford. TicketRoom does all three in one system that runs on ordinary phones.",
-    funder: true },
-  sponsor: { label: "Sponsor", title: "Sponsorship proposal",
-    lead: (o) => `We invite ${o} to work with TicketRoom as a sponsor.`,
-    why: "People come to TicketRoom when they plan a night out, a race or a family day out. A sponsor reaches them while they plan, on the pages and emails they already use.",
-    offerH: "What we offer", offer: ["Your brand in TicketRoom's advertising spaces on the website, on dates agreed with you.", "A feature in TicketRoom's emails to people who asked to hear about events, within the consent rules of POPIA.", "Presence at selected events run on TicketRoom, agreed with their organisers.", "A short report after the campaign."],
-    askH: "What we ask", ask: ["A sponsorship amount or package, agreed together.", "Your logo and brand guidelines.", "A named contact for approvals."] },
-  venue: { label: "Venue", title: "A proposal for your venue",
+// Who a proposal is for. The partner, funder and sponsor wording comes from the server
+// (lib/proposals.php, PROPOSAL_AUDIENCES), the same words Proposals sends; a venue gets the
+// event-company benefits. Nothing promises numbers the records cannot show.
+const VENUE = { label: "Venue", title: "A proposal for your venue",
     lead: (o) => `We would like to invite ${o} to run its events on TicketRoom.`,
     why: "A venue runs many events a year. Each one needs tickets that cannot be copied, a quick door, a box office that balances, and a way to reach regulars again.",
     offerH: "What TicketRoom does for you", benefits: ["boxoffice", "door", "page", "team", "insight", "payouts"],
-    askH: "Next steps", ask: ["Send us your upcoming events and we will set them up with you.", "Tell us who will scan tickets and run the box office, so they get their own sign-ins.", "A short call to agree how you would like to be paid."] },
-};
+    askH: "Next steps", ask: ["Send us your upcoming events and we will set them up with you.", "Tell us who will scan tickets and run the box office, so they get their own sign-ins.", "A short call to agree how you would like to be paid."] };
 
 export async function companyDocs(main, { head, kind = "profile" }) {
   if (!KINDS.some(([k]) => k === kind)) kind = "profile";
@@ -60,6 +45,7 @@ export async function companyDocs(main, { head, kind = "profile" }) {
   const B = Object.fromEntries(data.benefits.map((b) => [b.key, b]));
   const NUMS = [["events", "Events listed"], ["tickets", "Tickets issued"], ["organisers", "Organisers"], ["cities", "Cities"], ["scans", "Tickets scanned at the door"]]
     .map(([k, l]) => [k, l, Number(data.numbers[k] || 0)]).filter(([, , v]) => v > 0);
+  const AUD = { ...Object.fromEntries((data.audiences || []).map((x) => [x.key, { ...x, lead: (o) => x.lead.replace("{org}", o) }])), venue: VENUE };
   const P = { audience: "partner", org: "", person: "", note: "", date: today };
 
   // ---- shared wording ------------------------------------------------------------------

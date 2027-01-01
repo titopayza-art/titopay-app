@@ -20,7 +20,11 @@ const PATHS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   arrow: '<path d="M5 12h14M12 5l7 7-7 7"/>',
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
 };
+const NUMS = [["events", "Events listed"], ["tickets", "Tickets issued"], ["organisers", "Organisers"], ["cities", "Cities"], ["scans", "Tickets scanned at the door"]];
+const rand = (c) => `R${(c / 100).toLocaleString("en-ZA", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const pct = (bps) => `${(bps / 100).toLocaleString("en-ZA", { maximumFractionDigits: 2 })}%`;
 
 export function proposalKit(k) {
   const { html, raw, render, $, get, post, toast, fmtDate } = k;
@@ -32,15 +36,68 @@ export function proposalKit(k) {
     stop: "Done. We will not email you about TicketRoom proposals again.",
   };
 
+  // The answer card, the same for every kind of proposal.
+  function answerCard(p, { preview, optout, ask, placeholder }) {
+    const answered = p.response && DONE[p.response];
+    return html`<div class="card prop-answer" id="answer" data-answer>
+          ${answered ? html`<h2 class="h3">${p.response === "interested" ? "You said you are interested" : p.response === "stop" ? "No more emails about this" : "You said not now"}</h2><p class="mb-0">${DONE[p.response]}</p>`
+            : optout ? html`<h2 class="h3">Stop emails about this?</h2><p>We will not email you about TicketRoom proposals again. You can still open this page.</p>
+              <div class="row"><button class="btn btn-primary" type="button" data-answer-btn="stop" ${raw(preview ? "disabled" : "")}>Yes, stop these emails</button><a class="btn btn-ghost" href="#answer" data-cancel-optout>Keep me on the list</a></div>`
+            : html`<h2 class="h3">What next?</h2><p>${ask}</p>
+              <div class="field"><label for="prop-note">Anything we should know? <span class="muted">(optional)</span></label><textarea id="prop-note" rows="3" maxlength="1000" placeholder="${placeholder}" ${raw(preview ? "disabled" : "")}></textarea></div>
+              <div class="row"><button class="btn btn-primary" type="button" data-answer-btn="interested" ${raw(preview ? "disabled" : "")}>${ico("check", 16)}I'm interested</button><button class="btn btn-ghost" type="button" data-answer-btn="not_now" ${raw(preview ? "disabled" : "")}>Not now</button></div>
+              <p class="small muted mb-0">Not the right person, or not interested? <button type="button" class="btn-link small" data-answer-btn="stop" ${raw(preview ? "disabled" : "")}>Stop emails about this</button></p>`}
+          ${preview ? html`<p class="small muted mb-0 mt">Preview: these buttons work on the company's page.</p>` : ""}
+        </div>`;
+  }
+
+  // A partner, funder or sponsor: about TicketRoom from Company documents, live numbers,
+  // then what is offered and asked (for a funder, how TicketRoom makes money and the ask).
+  function audienceBody(p, { preview = false, optout = false } = {}) {
+    const a = p.audience, s = p.story || {}, c = s.contact || {};
+    const first = String(p.contactName || "").trim().split(/\s+/)[0] || "there";
+    const nums = NUMS.map(([k, l]) => [l, Number((s.numbers || {})[k] || 0)]).filter(([, v]) => v > 0);
+    const f = s.fees;
+    const money = f ? [`Buyers pay a booking fee of ${f.percentBps ? `${rand(f.online)} plus ${pct(f.percentBps)}` : rand(f.online)} per ticket online and ${rand(f.boxOffice)} at the box office, or the organiser covers it.`,
+        `Organisers pay a commission of ${pct(f.commissionBps)}${f.commissionFixed ? ` plus ${rand(f.commissionFixed)}` : ""} on each paid ticket. Free events cost nothing.`]
+      : ["Buyers pay a booking fee on each paid ticket, or the organiser covers it.", "Organisers pay a commission on paid tickets only. Free events cost nothing."];
+    const team = (s.team || []).map((l) => { const i = l.indexOf(","); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : [l, ""]; });
+    const list = (items) => html`<ul class="prop-ticks">${items.map((x) => html`<li>${ico("check", 16)}<span>${x}</span></li>`)}</ul>`;
+    const hasAsk = a.funder && (s.askAmount || (s.askUse || []).length);
+    const site = String(c.website || "").replace(/^https?:\/\//, "").replace(/\/+$/, "");
+    const subject = encodeURIComponent(`${a.title} for ${p.company} (${p.ref})`);
+    return html`<section class="hero prop-hero"><div class="wrap"><span class="cat-label">${a.title} for ${p.company}</span>
+        <h1>${p.company} and <b>TicketRoom</b></h1><p class="lead">${a.lead}</p>
+        <p class="prop-meta small">Prepared by TicketRoom${s.companyLine ? html` (${s.companyLine})` : ""}${p.sentAt ? html` · ${fmtDate(p.sentAt)}` : ""} · Ref ${p.ref}</p></div></section>
+      <section class="section"><div class="wrap stack-lg prop">
+        ${p.message ? html`<div class="card prop-note"><h2 class="h3">Hi ${first}</h2>${paras(p.message)}<p class="mb-0 prop-sign">TicketRoom</p></div>` : ""}
+        <div class="prop-about"><h2>About TicketRoom</h2>${paras(s.about)}<p>${a.why}</p>${s.mission ? html`<p class="prop-mission">${s.mission}</p>` : ""}</div>
+        ${nums.length ? html`<div><div class="prop-nums">${nums.map(([l, v]) => html`<div class="card flat"><b>${v.toLocaleString("en-ZA")}</b><span>${l}</span></div>`)}</div>
+          <p class="small muted mb-0 prop-src" data-nums-src>From TicketRoom's records${s.asOf ? html` on ${fmtDate(`${s.asOf}T12:00:00Z`)}` : ""}. Test events are not counted.</p></div>` : ""}
+        <div><h2>What TicketRoom does</h2>
+          <div class="prop-grid">${a.does.map((b) => html`<div class="card flat prop-benefit" data-benefit="${b.key}"><span class="prop-ico">${ico(b.icon, 22)}</span><h3>${b.title}</h3><p class="muted mb-0">${b.text}</p></div>`)}</div></div>
+        ${a.funder ? html`<div class="${hasAsk ? "grid-2 prop-two" : ""}">
+            <div class="card flat"><h2 class="h3">How TicketRoom makes money</h2>${list([...money, "Organisers can pay to promote their events, and businesses can advertise on TicketRoom."])}</div>
+            ${hasAsk ? html`<div class="card flat prop-ask" data-ask><h2 class="h3">The ask</h2>${s.askAmount ? html`<p class="prop-ask-amount">${s.askAmount}</p>` : ""}
+              ${(s.askUse || []).length ? html`<h3 class="prop-sub">What the funding is for</h3>${list(s.askUse)}` : ""}</div>` : ""}</div>`
+          : html`<div class="grid-2 prop-two"><div class="card flat"><h2 class="h3">${a.offerH}</h2>${list(a.offer)}</div><div class="card flat"><h2 class="h3">${a.askH}</h2>${list(a.ask)}</div></div>`}
+        ${p.terms ? html`<div class="card flat prop-terms"><strong>Agreed with ${p.company}</strong>${paras(p.terms)}</div>` : ""}
+        ${team.length ? html`<div><h2>The people behind TicketRoom</h2><div class="prop-team">${team.map(([n, r]) => html`<div class="card flat"><span class="prop-init" aria-hidden="true">${n.split(/\s+/).map((w) => w.charAt(0)).slice(0, 2).join("").toUpperCase()}</span><span><strong>${n}</strong>${r ? html`<span class="small muted">${r}</span>` : ""}</span></div>`)}</div></div>` : ""}
+        ${answerCard(p, { preview, optout, ask: `Tell us if this interests ${p.company}. If it does, we will set up a time to talk.`, placeholder: "For example the best person to speak to, or a good time to call" })}
+        <div class="prop-cta card flat"><div><h2 class="h3 mb-0">Talk to us</h2><p class="muted mb-0">${[c.name, c.role].filter(Boolean).join(", ") || "The TicketRoom team"}${site ? html` · ${site}` : ""}</p></div>
+          <div class="row">${c.email ? html`<a class="btn btn-primary" href="mailto:${c.email}?subject=${subject}">${ico("mail", 16)}Email us</a>` : ""}${c.phone ? html`<a class="btn btn-ghost" href="tel:${String(c.phone).replace(/[^\d+]/g, "")}">${ico("phone", 16)}${c.phone}</a>` : ""}</div></div>
+      </div></section>`;
+  }
+
   // The proposal itself. In the admin preview the answer buttons are shown but do nothing.
   function body(p, { preview = false, optout = false } = {}) {
+    if (p.kind && p.kind !== "organiser" && p.audience) return audienceBody(p, { preview, optout });
     const first = String(p.contactName || "").trim().split(/\s+/)[0] || "there";
-    const answered = p.response && DONE[p.response];
     return html`<section class="hero prop-hero"><div class="wrap"><span class="cat-label">Proposal for ${p.company}</span>
         <h1>${p.company} on <b>TicketRoom</b></h1><p class="lead">${p.intro}</p>
-        <p class="prop-meta small">${p.from ? html`Prepared by ${p.from}, TicketRoom` : "Prepared by the TicketRoom team"}${p.sentAt ? html` · ${fmtDate(p.sentAt)}` : ""} · Ref ${p.ref}</p></div></section>
+        <p class="prop-meta small">Prepared by TicketRoom${p.sentAt ? html` · ${fmtDate(p.sentAt)}` : ""} · Ref ${p.ref}</p></div></section>
       <section class="section"><div class="wrap stack-lg prop">
-        ${p.message ? html`<div class="card prop-note"><h2 class="h3">Hi ${first}</h2>${paras(p.message)}${p.from ? html`<p class="mb-0 prop-sign">${p.from}</p>` : ""}</div>` : ""}
+        ${p.message ? html`<div class="card prop-note"><h2 class="h3">Hi ${first}</h2>${paras(p.message)}<p class="mb-0 prop-sign">TicketRoom</p></div>` : ""}
         <div><h2>What TicketRoom does for ${p.segmentLabel.toLowerCase()}</h2>
           <div class="prop-grid">${p.benefits.map((b) => html`<div class="card flat prop-benefit" data-benefit="${b.key}"><span class="prop-ico">${ico(b.icon, 22)}</span><h3>${b.title}</h3><p class="muted mb-0">${b.text}</p></div>`)}</div></div>
         <div class="grid-2 prop-two">
@@ -54,16 +111,7 @@ export function proposalKit(k) {
             <li>${ico("check", 16)}<span>Your exact rate is shown before you publish. Payouts are released after your event, less approved refunds.</span></li></ul>
             ${p.terms ? html`<div class="prop-terms"><strong>Agreed with ${p.company}</strong>${paras(p.terms)}</div>` : ""}</div>
         </div>
-        <div class="card prop-answer" id="answer" data-answer>
-          ${answered ? html`<h2 class="h3">${p.response === "interested" ? "You said you are interested" : p.response === "stop" ? "No more emails about this" : "You said not now"}</h2><p class="mb-0">${DONE[p.response]}</p>`
-            : optout ? html`<h2 class="h3">Stop emails about this?</h2><p>We will not email you about TicketRoom proposals again. You can still open this page.</p>
-              <div class="row"><button class="btn btn-primary" type="button" data-answer-btn="stop" ${raw(preview ? "disabled" : "")}>Yes, stop these emails</button><a class="btn btn-ghost" href="#answer" data-cancel-optout>Keep me on the list</a></div>`
-            : html`<h2 class="h3">What next?</h2><p>Tell us if TicketRoom suits ${p.company}. If it does, we will help you set up your first event.</p>
-              <div class="field"><label for="prop-note">Anything we should know? <span class="muted">(optional)</span></label><textarea id="prop-note" rows="3" maxlength="1000" placeholder="For example your next event, or the best time to call" ${raw(preview ? "disabled" : "")}></textarea></div>
-              <div class="row"><button class="btn btn-primary" type="button" data-answer-btn="interested" ${raw(preview ? "disabled" : "")}>${ico("check", 16)}I'm interested</button><button class="btn btn-ghost" type="button" data-answer-btn="not_now" ${raw(preview ? "disabled" : "")}>Not now</button></div>
-              <p class="small muted mb-0">Not the right person, or not interested? <button type="button" class="btn-link small" data-answer-btn="stop" ${raw(preview ? "disabled" : "")}>Stop emails about this</button></p>`}
-          ${preview ? html`<p class="small muted mb-0 mt">Preview: these buttons work on the company's page.</p>` : ""}
-        </div>
+        ${answerCard(p, { preview, optout, ask: `Tell us if TicketRoom suits ${p.company}. If it does, we will help you set up your first event.`, placeholder: "For example your next event, or the best time to call" })}
         <div class="prop-cta card flat"><div><h2 class="h3 mb-0">Ready when you are</h2><p class="muted mb-0">Create your organiser account and set up your first event. We are here if you need a hand.</p></div>
           <div class="row"><a class="btn btn-primary" href="/sell">Create an organiser account ${ico("arrow", 16)}</a><a class="btn btn-ghost" href="mailto:${p.contactEmail}?subject=${encodeURIComponent(`TicketRoom for ${p.company} (${p.ref})`)}">${ico("mail", 16)}Email us</a></div></div>
       </div></section>`;
@@ -80,7 +128,7 @@ export function proposalKit(k) {
       render(main, html`<div class="wrap section"><div class="card pad-lg"><h1>This link has expired</h1><p>${err.message}</p><a class="btn btn-primary" href="/sell">See what TicketRoom does</a></div></div>`);
       return;
     }
-    document.title = `${p.company} on TicketRoom`;
+    document.title = p.audience ? `${p.audience.title} for ${p.company}` : `${p.company} on TicketRoom`;
     const draw = () => {
       render(main, body(p, { optout }));
       $("[data-cancel-optout]", main)?.addEventListener("click", (e) => { e.preventDefault(); optout = false; draw(); });

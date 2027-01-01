@@ -2099,6 +2099,19 @@ body:has(.chat-fab) .site-footer .legal-line { padding-right: 150px; }
 .prop-answer textarea { width: 100%; }
 .prop-answer > * + * { margin-top: 14px; }
 .prop-cta { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+.prop-about p { max-width: 72ch; }
+.prop-mission { font-weight: 600; border-left: 4px solid var(--amber-500); padding-left: 12px; }
+.prop-nums { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.prop-nums > div { display: grid; gap: 2px; }
+.prop-nums b { font-size: 1.8rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.prop-nums span { color: var(--muted); font-size: .9rem; }
+.prop-src { margin-top: 8px; }
+.prop-ask-amount { font-size: 1.9rem; font-weight: 800; line-height: 1.15; margin: 0 0 12px; overflow-wrap: anywhere; }
+.prop-sub { font-size: 1rem; margin: 0 0 8px; }
+.prop-team { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.prop-team > div { display: flex; gap: 12px; align-items: center; }
+.prop-team > div > span:last-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.prop-init { flex: none; display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--amber-50); color: var(--amber-700); font-weight: 800; }
 .pp-kpis { margin-bottom: 16px; }
 .pp-tools { margin-bottom: 12px; }
 .pp-tools .chips { flex: 1 1 320px; min-width: 0; }

@@ -1008,20 +1008,13 @@ route('PUT', '/api/admin/settings/:key', function ($a) {
 route('GET', '/api/admin/documents', function () {
     adm_admin();
     $s = settings_all();
-    $paid = 'o.status IN ' . REPORT_PAID . ' AND o.test = 0 AND e.is_test = 0';
-    $live = "e.is_test = 0 AND e.status IN ('published','completed')";
-    $numbers = [
-        'events' => (int) val("SELECT count(*) FROM events e WHERE $live"),
-        'tickets' => (int) val("SELECT count(*) FROM tickets t JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = o.event_id WHERE $paid"),
-        'organisers' => (int) val("SELECT count(DISTINCT e.organiser_id) FROM events e WHERE $live"),
-        'cities' => (int) val("SELECT count(DISTINCT lower(trim(e.city))) FROM events e WHERE $live AND trim(e.city) <> ''"),
-        'scans' => (int) val("SELECT count(*) FROM admission_log a JOIN events e ON e.id = a.event_id WHERE a.outcome = 'admitted' AND e.is_test = 0"),
-    ];
+    $n = company_numbers(true);
     $f = $s['fees'];
-    return ['documents' => $s['documents'], 'numbers' => $numbers, 'asOf' => gmdate('Y-m-d'),
+    return ['documents' => $s['documents'], 'numbers' => $n['numbers'], 'asOf' => $n['asOf'],
         'company' => ['name' => 'TicketRoom', 'entityName' => $s['legal']['entityName'], 'registrationNumber' => $s['legal']['registrationNumber'], 'showRegistration' => (bool) ($s['legal']['showRegistration'] ?? false), 'companyLine' => $s['legal']['companyLine'] ?? '',
             'website' => $s['legal']['website'], 'email' => $s['support']['email'], 'phone' => $s['support']['phone']],
         'benefits' => array_map(fn($k, $b) => ['key' => $k, 'title' => $b['title'], 'text' => $b['text']], array_keys(PROPOSAL_BENEFITS), PROPOSAL_BENEFITS),
+        'audiences' => array_map(fn($k) => array_diff_key(proposal_audience($k), ['does' => 1]), array_keys(PROPOSAL_AUDIENCES)),
         'fees' => ['online' => (int) $f['ticketFeeFixedCents'], 'boxOffice' => (int) $f['boxOfficeFeeFixedCents'], 'percentBps' => (int) $f['ticketFeeBps'],
             'commissionBps' => (int) $f['organiserCommissionBps'], 'commissionFixed' => (int) $f['organiserCommissionFixedCents']]];
 });

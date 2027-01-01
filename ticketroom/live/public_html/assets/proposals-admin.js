@@ -2,7 +2,7 @@
 // see it exactly as they will, send it and follow what happens. The server
 // (routes/proposals.php) holds the wording of every benefit and checks every
 // rule: who may send, the opt-out list, how often, and the private link.
-import { html, raw, render, $, $$, get, post, put, del, fmtDate, fmtDateTime, toast, spinner, confirmDialog, me } from "/assets/core.js";
+import { html, raw, render, $, $$, get, post, put, del, fmtDate, fmtDateTime, toast, spinner, confirmDialog } from "/assets/core.js";
 import { proposalKit } from "/assets/proposal.js";
 
 const BASE = "/api/admin/proposals";
@@ -17,7 +17,7 @@ const tag = (s) => { const [l, c] = STATUS[s] || [s, "plain"]; return html`<span
 const filter = { status: "", q: "" };
 
 export async function proposalsPage(main, { head, id = null }) {
-  render(main, html`${head("Proposals", "Send a company a short case for TicketRoom: what it does for their kind of events, how it works and how pricing works. They answer on their own page.",
+  render(main, html`${head("Proposals", "Send a short case for TicketRoom to an event company, a partner, a funder or a sponsor. They read it on a private page and answer there.",
     html`<a class="btn btn-primary" href="#/proposals/new">New proposal</a>`)}<div id="pp-body">${spinner()}</div>`);
   const body = $("#pp-body", main);
   try {
@@ -39,13 +39,14 @@ async function listView(body) {
   const opened = sent - n("sent");
   const kpi = (k, v, s = "") => html`<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div>${s ? html`<div class="s">${s}</div>` : ""}</div>`;
   const filtered = filter.status || filter.q;
+  const forLabel = (k) => ([...data.segments, ...(data.audiences || [])].find((s) => s.key === k) || {}).label || k;
   render(body, html`
     <div class="kpis pp-kpis">${kpi("Sent", sent)}${kpi("Opened", opened, sent ? `${Math.round((opened / sent) * 100)}% of sent` : "")}${kpi("Interested", n("interested"))}${kpi("Signed up", n("won"))}</div>
     <div class="row between pp-tools"><div class="chips" role="group" aria-label="Show">${FILTERS.map(([v, l]) => html`<button type="button" class="chip" data-filter="${v}" aria-pressed="${filter.status === v ? "true" : "false"}">${l}</button>`)}</div>
       <form class="row" data-pp-search role="search"><input type="search" name="q" placeholder="Company, contact or ref" value="${filter.q}" aria-label="Search proposals"><button class="btn btn-ghost btn-sm">Search</button></form></div>
-    ${data.proposals.length ? html`<div class="table-wrap"><table class="pp-table"><thead><tr><th>Company</th><th>Events</th><th>Status</th><th>Sent</th><th>Opened</th></tr></thead><tbody>
+    ${data.proposals.length ? html`<div class="table-wrap"><table class="pp-table"><thead><tr><th>Company</th><th>For</th><th>Status</th><th>Sent</th><th>Opened</th></tr></thead><tbody>
       ${data.proposals.map((p) => html`<tr data-id="${p.id}"><td><a href="#/proposals/${p.id}"><strong>${p.company}</strong></a><div class="small muted">${p.contactName} · ${p.email}</div></td>
-        <td class="small">${(data.segments.find((s) => s.key === p.segment) || {}).label || p.segment}</td><td>${tag(p.status)}${p.optedOut && p.status !== "opted_out" ? html` <span class="badge bad">Opted out</span>` : ""}</td>
+        <td class="small">${forLabel(p.segment)}</td><td>${tag(p.status)}${p.optedOut && p.status !== "opted_out" ? html` <span class="badge bad">Opted out</span>` : ""}</td>
         <td class="small">${p.sentAt ? html`${fmtDate(p.sentAt)}${p.sendCount > 1 ? html`<div class="muted">${p.sendCount} times</div>` : ""}` : html`<span class="muted">Not yet</span>`}</td>
         <td class="small">${p.viewCount ? html`${p.viewCount} ${p.viewCount === 1 ? "time" : "times"}<div class="muted">last ${fmtDateTime(p.lastViewedAt)}</div>` : html`<span class="muted">Not yet</span>`}</td></tr>`)}
       </tbody></table></div>` : html`<div class="card flat center pad-lg"><h2 class="h3">${filtered ? "No proposals match" : "No proposals yet"}</h2><p class="muted">${filtered ? "Try another filter or search." : "Write one for a company you would like to work with. You see it exactly as they will before it goes."}</p>${filtered ? "" : html`<a class="btn btn-primary" href="#/proposals/new">New proposal</a>`}</div>`}`);
@@ -58,9 +59,10 @@ async function listView(body) {
 }
 
 async function editor(body, data, p) {
-  const user = await me();
   const segs = Object.fromEntries(data.segments.map((s) => [s.key, s]));
   const bens = Object.fromEntries(data.benefits.map((b) => [b.key, b]));
+  const auds = Object.fromEntries((data.audiences || []).map((a) => [a.key, a]));
+  const story = data.story || {};
   const locked = p && ["opted_out", "closed"].includes(p.status);
   const st = { segment: p?.segment || "", picked: p ? [...p.benefits] : [], custom: !!p };
   const val = (n) => p?.[n] ?? "";
@@ -70,11 +72,14 @@ async function editor(body, data, p) {
       ${locked ? html`<p class="callout">${p.status === "opted_out" ? "They asked not to be emailed about proposals, so this one stays as it is." : "This proposal is closed and its link no longer works."}</p>` : ""}
       <fieldset class="stack pp-fields" ${raw(locked ? "disabled" : "")}>
         <div class="grid-2"><div class="field"><label for="pp-company">Company</label><input id="pp-company" name="company" maxlength="120" required value="${val("company")}"></div>
-          <div class="field"><label for="pp-segment">Kind of events</label><select id="pp-segment" name="segment" required><option value="">Choose</option>${data.segments.map((s) => html`<option value="${s.key}" ${raw(st.segment === s.key ? "selected" : "")}>${s.label}</option>`)}</select></div></div>
+          <div class="field"><label for="pp-segment">Who it is for</label><select id="pp-segment" name="segment" required><option value="">Choose</option>
+            <optgroup label="Event companies">${data.segments.map((s) => html`<option value="${s.key}" ${raw(st.segment === s.key ? "selected" : "")}>${s.label}</option>`)}</optgroup>
+            <optgroup label="Partners and funders">${(data.audiences || []).map((a) => html`<option value="${a.key}" ${raw(st.segment === a.key ? "selected" : "")}>${a.label}</option>`)}</optgroup></select></div></div>
         <div class="grid-2"><div class="field"><label for="pp-contact">Contact person</label><input id="pp-contact" name="contactName" maxlength="120" required value="${val("contactName")}"></div>
           <div class="field"><label for="pp-email">Their email</label><input id="pp-email" name="email" type="email" maxlength="254" required value="${val("email")}" ${raw(p && p.status !== "draft" ? "readonly" : "")}>
           ${p?.optedOut ? html`<span class="hint bad">This address asked not to be emailed about proposals.</span>` : ""}</div></div>
-        <div class="field"><span class="label">What to show them</span><span class="hint">Choose what matters for their events. Kind of events ticks a good starting set.</span>
+        <p class="callout small" data-aud-hint hidden>The page uses the wording, team and contact details saved in <a href="#/documents/proposal">Company documents</a>, and numbers from live records.<span data-aud-ask hidden> No amount is saved for the ask yet, so the page leaves it out.</span></p>
+        <div class="field" data-bens-field><span class="label">What to show them</span><span class="hint">Choose what matters for their events. The kind of events ticks a good starting set.</span>
           <div class="pp-bens" data-bens>${data.benefits.map((b) => html`<label class="check pp-ben"><input type="checkbox" value="${b.key}" ${raw(st.picked.includes(b.key) ? "checked" : "")}><span><strong>${b.title}</strong><span class="small muted">${b.text}</span></span></label>`)}</div></div>
         <div class="field"><label for="pp-message">A note from you <span class="muted">(optional)</span></label><textarea id="pp-message" name="message" rows="5" maxlength="1500" placeholder="Why you are writing to them: an event of theirs you saw, someone who introduced you, what you can help with.">${val("message")}</textarea><span class="hint">Shown at the top of the page and in the email. Leave it blank for a short standard opening.</span></div>
         <div class="field"><label for="pp-terms">Terms agreed with them <span class="muted">(optional)</span></label><textarea id="pp-terms" name="terms" rows="2" maxlength="1000" placeholder="Only what you have agreed with this company, for example a rate for their season.">${val("terms")}</textarea></div>
@@ -97,26 +102,38 @@ async function editor(body, data, p) {
   const form = $("#pp-form", body);
   const F = form.elements;
   const picked = () => $$("[data-bens] input:checked", body).map((x) => x.value);
+  // A partner, funder or sponsor gets the Company documents wording, not the benefits list.
+  const kindShown = () => {
+    const a = auds[F.segment.value];
+    $("[data-bens-field]", body).hidden = !!a;
+    $("[data-aud-hint]", body).hidden = !a;
+    $("[data-aud-ask]", body).hidden = !(a && a.funder && !story.askAmount);
+  };
   const preview = () => {
+    const a = auds[F.segment.value];
     const seg = segs[F.segment.value] || segs.other;
-    const v = { ref: p?.ref || "PR-NEW", company: F.company.value.trim() || "Their company", contactName: F.contactName.value.trim(), segmentLabel: seg.label, intro: seg.intro,
-      message: F.message.value.trim(), terms: F.terms.value.trim(), benefits: picked().map((k) => ({ key: k, ...bens[k] })), from: p?.sentBy?.full_name || user?.full_name || null,
-      sentAt: p?.sentAt || null, response: p?.response || null, contactEmail: data.contactEmail };
+    const company = F.company.value.trim() || "Their company";
+    const v = { ref: p?.ref || "PR-NEW", company, contactName: F.contactName.value.trim(), segmentLabel: a ? a.label : seg.label, intro: a ? a.lead.replace("{org}", company) : seg.intro,
+      message: F.message.value.trim(), terms: F.terms.value.trim(), benefits: a ? [] : picked().map((k) => ({ key: k, ...bens[k] })),
+      sentAt: p?.sentAt || null, response: p?.response || null, contactEmail: data.contactEmail,
+      ...(a ? { kind: a.key, audience: { ...a, lead: a.lead.replace("{org}", company) }, story } : { kind: "organiser" }) };
     render($("[data-preview]", body), kit.body(v, { preview: true }));
     $("[data-pp-who]", body).textContent = v.contactName ? v.contactName.split(/\s+/)[0] : "they";
   };
   let t = null;
   form.addEventListener("input", () => { clearTimeout(t); t = setTimeout(preview, 150); });
   F.segment.addEventListener("change", () => {
+    kindShown();
     // Until staff pick benefits themselves, the kind of events chooses them.
     if (st.custom || !segs[F.segment.value]) return preview();
     $$("[data-bens] input", body).forEach((x) => { x.checked = segs[F.segment.value].benefits.includes(x.value); });
     preview();
   });
   $("[data-bens]", body).addEventListener("change", () => { st.custom = true; });
+  kindShown();
   preview();
 
-  const payload = () => ({ company: F.company.value, contactName: F.contactName.value, email: F.email.value, segment: F.segment.value, benefits: picked(), message: F.message.value, terms: F.terms.value });
+  const payload = () => ({ company: F.company.value, contactName: F.contactName.value, email: F.email.value, segment: F.segment.value, benefits: auds[F.segment.value] ? [] : picked(), message: F.message.value, terms: F.terms.value });
   const save = async () => {
     if (p) { const r = await put(`${BASE}/${p.id}`, payload()); return r.proposal; }
     const r = await post(BASE, payload());
@@ -124,7 +141,7 @@ async function editor(body, data, p) {
   };
   const errorOut = (err) => {
     const f = err.details && typeof err.details === "object" ? Object.entries(err.details)[0] : null;
-    toast(f ? `${{ company: "Company", contactName: "Contact person", email: "Their email", segment: "Kind of events", benefits: "What to show them", message: "Note", terms: "Terms" }[f[0]] || f[0]}: ${f[1]}` : err.message, "bad");
+    toast(f ? `${{ company: "Company", contactName: "Contact person", email: "Their email", segment: "Who it is for", benefits: "What to show them", message: "Note", terms: "Terms" }[f[0]] || f[0]}: ${f[1]}` : err.message, "bad");
   };
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
