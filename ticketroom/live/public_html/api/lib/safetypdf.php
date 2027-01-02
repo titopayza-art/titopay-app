@@ -1,7 +1,8 @@
 <?php
-// Event safety tips as a PDF (the download on the Event Safety page, /safety): two A4
-// pages with the same wording as the page, so people can print it, save it or send it to
-// their group. Made here with the ticket PDF writer (lib/ticketpdf.php): real text, no
+// Event safety tips as a PDF (the download on the Event Safety page, /safety, and in the
+// organiser portal): page 1 is six steps at a glance, as numbered circles along a path, with
+// the emergency numbers; pages 2 and 3 are all the tips, with the same wording as the page,
+// so people can print it, save it or send it to their group. Made here with the ticket PDF writer (lib/ticketpdf.php): real text, no
 // outside library or service. When the tips on the page change, change them here too
 // (dev/tests/safetypdf.js checks that every tip on the page is in the PDF).
 declare(strict_types=1);
@@ -42,6 +43,63 @@ const SAFETY_STREET = [
     ['Meeting your ride', "Use a trusted transport service, confirm the number plate and driver before getting in, and wait in a well-lit public pickup area. Share your trip with someone you trust when possible. Don't accept an unsolicited lift or share a ride PIN with anyone except your verified driver."],
 ];
 
+// The six steps on page 1 of the PDF and on the organiser portal's Event safety tips page
+// (GET /api/public/safety-steps): the highlighted words are in amber. Each part break is at
+// a space. Icons are drawn on a 24-unit grid, y pointing down, with M, L, C, H, V and Z only.
+const SAFETY_STEPS = [
+    ['route', [['Check the venue', true], [' and ', false], ['your route home', true], [' before you leave.', false]]],
+    ['phone', [['Charge your phone', true], [' and ', false], ['tell someone you trust', true], [" where you're going.", false]]],
+    ['group', [['Agree on a meeting point', true], [' with your friends in case you get separated.', false]]],
+    ['drink', [['Keep your drink with you.', true], [' If you lose sight of it, ', false], ["don't drink it.", true]]],
+    ['exit', [['Notice the exits', true], [' and where to find ', false], ['security and first aid.', true]]],
+    ['home', [['Leave together,', true], [' use ', false], ['trusted transport', true], [' and never drive after drinking.', false]]],
+];
+const SAFETY_ICONS = [
+    'route' => [['p', 'M12 21 C12 21 5 14.6 5 9.8 C5 5.9 8.1 3 12 3 C15.9 3 19 5.9 19 9.8 C19 14.6 12 21 12 21 Z'], ['c', 12, 9.8, 2.6]],
+    'phone' => [['p', 'M9.2 2 H14.8 C16 2 17 3 17 4.2 V19.8 C17 21 16 22 14.8 22 H9.2 C8 22 7 21 7 19.8 V4.2 C7 3 8 2 9.2 2 Z'], ['p', 'M11 18.5 H13']],
+    'group' => [['c', 9, 8, 3.2], ['p', 'M3 20 C3 16.4 5.7 14 9 14 C12.3 14 15 16.4 15 20'], ['c', 16.5, 8.6, 2.6], ['p', 'M17 14 C19.5 14.3 21 16.6 21 19.5']],
+    'drink' => [['p', 'M5 4 H19 L12 12 Z'], ['p', 'M12 12 V20'], ['p', 'M8 20 H16'], ['p', 'M15.5 2 L14 6.5']],
+    'exit' => [['p', 'M13 4 H18 C18.6 4 19 4.4 19 5 V19 C19 19.6 18.6 20 18 20 H13'], ['p', 'M15 12 H4'], ['p', 'M8 8 L4 12 L8 16']],
+    'home' => [['p', 'M3 11 L12 4 L21 11'], ['p', 'M5.5 9.5 V20 H18.5 V9.5'], ['p', 'M10 20 V14.5 H14 V20']],
+];
+// An icon's path (absolute M, L, C, H, V, Z) as PDF path operators.
+function safety_path(string $d): string
+{
+    $out = ''; $x = 0.0; $y = 0.0;
+    preg_match_all('/([MLCHVZ])([^MLCHVZ]*)/', $d, $m, PREG_SET_ORDER);
+    foreach ($m as [, $cmd, $args]) {
+        $n = array_map('floatval', preg_split('/[\s,]+/', trim($args), -1, PREG_SPLIT_NO_EMPTY));
+        if ($cmd === 'M' || $cmd === 'L') for ($i = 0; $i + 1 < count($n); $i += 2) { [$x, $y] = [$n[$i], $n[$i + 1]]; $out .= sprintf('%.2F %.2F %s ', $x, $y, $cmd === 'M' && $i === 0 ? 'm' : 'l'); }
+        elseif ($cmd === 'H') { $x = $n[0]; $out .= sprintf('%.2F %.2F l ', $x, $y); }
+        elseif ($cmd === 'V') { $y = $n[0]; $out .= sprintf('%.2F %.2F l ', $x, $y); }
+        elseif ($cmd === 'C') for ($i = 0; $i + 5 < count($n); $i += 6) { $out .= vsprintf('%.2F %.2F %.2F %.2F %.2F %.2F c ', array_slice($n, $i, 6)); [$x, $y] = [$n[$i + 4], $n[$i + 5]]; }
+        else $out .= 'h ';
+    }
+    return $out;
+}
+// An icon with its top-left corner at ($x, $top), $size points wide, as strokes in $colour.
+function safety_icon(string $key, float $x, float $top, float $size, string $colour): string
+{
+    $k = $size / 24;
+    $s = 'q ' . sprintf('%.4F 0 0 %.4F %.2F %.2F cm', $k, -$k, $x, $top) . ' ' . pdf_rgb($colour) . " RG 2 w 1 J 1 j\n";
+    foreach (SAFETY_ICONS[$key] as $sh) $s .= ($sh[0] === 'c' ? pdf_circle($sh[1], $sh[2], $sh[3]) : safety_path($sh[1])) . "S\n";
+    return $s . "Q\n";
+}
+// A step's words in lines no wider than $max: each line is a list of [word, highlighted].
+function safety_rich_lines(array $parts, float $size, float $max): array
+{
+    $words = [];
+    foreach ($parts as [$t, $hi]) foreach (preg_split('/\s+/', trim($t), -1, PREG_SPLIT_NO_EMPTY) as $w) $words[] = [$w, $hi];
+    $lines = []; $cur = []; $curW = 0.0; $sp = pdf_tw(' ', $size, true);
+    foreach ($words as $wd) {
+        $w = pdf_tw($wd[0], $size, true);
+        if ($cur && $curW + $sp + $w > $max) { $lines[] = $cur; $cur = []; $curW = 0.0; }
+        $curW += ($cur ? $sp : 0) + $w; $cur[] = $wd;
+    }
+    if ($cur) $lines[] = $cur;
+    return $lines;
+}
+
 // The TicketRoom mark for a dark background (white second ticket, navy tear line), as in
 // assets/logo-mark-dark.svg; pdf_logo_mark draws the version for light paper.
 function safety_mark_on_dark(float $x, float $top, float $h): string
@@ -65,13 +123,20 @@ function safety_wrap(string $s, float $size, float $max, bool $bold = false): ar
     return $out;
 }
 
+// Whose tips these are: the copyright line on the PDF and on the organiser portal page.
+function safety_owner(array $s): array
+{
+    $host = preg_replace('#^https?://(www\.)?#i', '', rtrim((string) ($s['legal']['website'] ?: 'ticketroom.co.za'), '/'));
+    return ['owner' => (string) ($s['legal']['entityName'] ?: 'TicketRoom'), 'year' => (int) date('Y'),
+        'site' => strtolower($host) === 'ticketroom.co.za' ? 'www.TicketRoom.co.za' : 'www.' . $host];
+}
+
 function safety_pdf(): string
 {
     $s = settings_all();
     $L = 42.0; $W = 595 - 2 * $L; $TOP = 842.0; $FOOT = 58.0;
     $INK = '#0B1A33'; $NAVY = '#0B1D3F'; $AMBER = '#F2A93B'; $MUTED = '#556074'; $LINE = '#E1E6EE';
-    $host = preg_replace('#^https?://(www\.)?#i', '', rtrim((string) ($s['legal']['website'] ?: 'ticketroom.co.za'), '/'));
-    $site = strtolower($host) === 'ticketroom.co.za' ? 'www.TicketRoom.co.za' : 'www.' . $host;
+    ['site' => $site, 'year' => $year] = safety_owner($s);
     $line = trim((string) ($s['legal']['companyLine'] ?? ''));
 
     $pages = []; $c = ''; $y = 0.0;
@@ -103,38 +168,63 @@ function safety_pdf(): string
         $y -= 4;
     };
 
-    // ---- page 1: the cover band ----
-    $c = pdf_rgb($NAVY) . ' rg ' . sprintf('0 %.2F 595 %.2F re f', $TOP - 202, 202) . "\n"
-        // Quiet rings on the right, as on TicketRoom's other documents.
-        . 'q ' . sprintf('0 %.2F 595 %.2F re W n ', $TOP - 202, 202) . pdf_rgb('#1D3566') . " RG 0.9 w\n"
-        . implode('', array_map(fn($r) => pdf_circle(548, $TOP - 64, $r) . "S\n", [34, 62, 90, 118, 146])) . "Q\n"
-        . pdf_rgb($AMBER) . ' rg ' . sprintf('0 %.2F 595 4 re f', $TOP - 206) . "\n"
-        . safety_mark_on_dark($L, $TOP - 38, 22) . $word($L + 36, $TOP - 55, 13.5);
-    if ($line !== '') $c .= pdf_text($L, $TOP - 74, 'F2', 7, strtoupper($line), $AMBER, 0.9);
-    $c .= pdf_text($L, $TOP - 96, 'F2', 8, 'EVENT SAFETY TIPS', $AMBER, 1.3)
-        . pdf_text($L, $TOP - 124, 'F2', 27, 'Have a good night.', '#FFFFFF')
-        . pdf_text($L, $TOP - 154, 'F2', 27, 'Get home safe.', $AMBER);
-    $y = $TOP - 168;
-    $para('A little planning makes it easier to enjoy the event and look out for the people around you.', 10.5, 14, $L, 360, '#C8D4EA');
-    // The latest tips, a scan away.
-    $q = 66; $qx = $L + $W - $q - 8; $qy = $TOP - 190;
-    $c .= "1 1 1 rg " . pdf_rrect($qx - 7, $qy - 7, $q + 14, $q + 14, 6) . "f\n" . pdf_qr(base_url() . '/safety', $qx, $qy, $q)
-        . pdf_center($qx + $q / 2, $qy + $q + 14, 'F2', 6.5, 'SCAN FOR THE LATEST TIPS', '#C8D4EA', 0.6);
-    $y = $TOP - 234;
-
-    // ---- emergency numbers ----
-    $heading('Save these numbers', 'Need urgent help?');
-    $para('If someone is in immediate danger, alert venue security or the medical team and call for help.', 9.5, 13, $L, $W, $MUTED);
-    $y -= 6;
-    $gap = 10; $cw = ($W - 2 * $gap) / 3; $ch = 60;
-    foreach (SAFETY_NUMBERS as $i => [$num, $label, $desc]) {
-        $x = $L + $i * ($cw + $gap); $dark = $i === 0;
-        $c .= pdf_rgb($dark ? $NAVY : '#F3F5F9') . ' rg ' . pdf_rrect($x, $y - $ch, $cw, $ch, 8) . "f\n"
-            . pdf_text($x + 12, $y - 16, 'F2', 6.8, strtoupper($label), $AMBER, 0.8)
-            . pdf_text($x + 12, $y - 39, 'F2', 21, $num, $dark ? '#FFFFFF' : $INK)
-            . pdf_text($x + 12, $y - 52, 'F1', 7.8, $desc, $dark ? '#C8D4EA' : $MUTED);
+    // ---- page 1: six steps as numbered circles along a winding path ----
+    $c = pdf_logo_mark($L, $TOP - 34, 20) . $word($L + 32, $TOP - 48.5, 12, $INK);
+    if ($line !== '') $c .= pdf_text($L + 32, $TOP - 60, 'F2', 6.5, strtoupper($line), $MUTED, 0.8);
+    $q = 50; $qx = $L + $W - $q; $qy = $TOP - 34 - $q;
+    $c .= pdf_qr(base_url() . '/safety', $qx, $qy, $q)
+        . pdf_right($qx - 8, $qy + $q - 8, 'F2', 6.5, 'SCAN FOR', $MUTED) . pdf_right($qx - 8, $qy + $q - 17, 'F2', 6.5, 'THE LATEST TIPS', $MUTED)
+        . pdf_center(297.5, $TOP - 118, 'F2', 26, 'Have a good night.', $NAVY)
+        . pdf_center(297.5, $TOP - 148, 'F2', 26, 'Get home safe.', $AMBER)
+        . pdf_center(297.5, $TOP - 168, 'F1', 10, 'Six habits for a great event, from leaving home to getting back.', $MUTED);
+    $r = 72.0; $cxL = $L + $r + 14; $cxR = 595 - $cxL; $c1 = $TOP - 184 - $r;
+    $pts = array_map(fn($i, $o) => [$i % 2 ? $cxR : $cxL, $c1 - $o], range(0, 5), [0, 52, 162, 214, 324, 376]);
+    // The path behind the circles.
+    $c .= pdf_rgb('#E2EAF6') . ' RG 28 w 1 J 1 j ' . sprintf('%.2F %.2F m ', $pts[0][0], $pts[0][1]);
+    for ($i = 1; $i < 6; $i++) {
+        [$x1, $y1] = $pts[$i - 1]; [$x2, $y2] = $pts[$i]; $dx = ($x2 - $x1) * 0.55;
+        $c .= sprintf('%.2F %.2F %.2F %.2F %.2F %.2F c ', $x1 + $dx, $y1, $x2 - $dx, $y2, $x2, $y2);
     }
-    $y -= $ch + 14;
+    $c .= "S\n";
+    foreach (SAFETY_STEPS as $i => [$ico, $parts]) {
+        [$cx, $cy] = $pts[$i]; $right = $i % 2 === 1;
+        $c .= pdf_rgb($NAVY) . ' rg ' . pdf_circle($cx, $cy, $r) . "f\n";
+        foreach ([9.4, 9.0, 8.6, 8.2] as $size) { $lines = safety_rich_lines($parts, $size, 104); if (count($lines) <= 5) break; }
+        $lh = $size * 1.32; $block = 21 + 6 + count($lines) * $lh;
+        $top = $cy + $block / 2;
+        $c .= pdf_center($cx, $top - 18, 'F2', 21, sprintf('%02d', $i + 1), $AMBER);
+        $ly = $top - 27 - $size;
+        foreach ($lines as $ln) {
+            $sp = pdf_tw(' ', $size, true);
+            $w = array_sum(array_map(fn($wd) => pdf_tw($wd[0], $size, true), $ln)) + $sp * (count($ln) - 1);
+            $x = $cx - $w / 2;
+            // Words of the same colour go out together.
+            foreach (array_reduce($ln, function ($runs, $wd) { $k = count($runs) - 1; if ($k >= 0 && $runs[$k][1] === $wd[1]) $runs[$k][0] .= ' ' . $wd[0]; else $runs[] = $wd; return $runs; }, []) as [$t, $hi]) {
+                $c .= pdf_text($x, $ly, 'F2', $size, $t, $hi ? $AMBER : '#FFFFFF');
+                $x += pdf_tw($t, $size, true) + $sp;
+            }
+            $ly -= $lh;
+        }
+        // The icon on the rim, on the side facing the middle.
+        $bx = $cx + ($right ? -1 : 1) * $r * 0.766; $by = $cy + $r * 0.643;
+        $c .= '1 1 1 rg ' . pdf_rgb($AMBER) . ' RG 2 w ' . pdf_circle($bx, $by, 21) . "B\n" . safety_icon($ico, $bx - 11, $by + 11, 22, $NAVY);
+    }
+    // In an emergency: the three numbers.
+    $by = 68.0; $bh = 60.0;
+    $c .= pdf_rgb($NAVY) . ' rg ' . pdf_rrect($L, $by, $W, $bh, 10) . "f\n"
+        . pdf_text($L + 18, $by + 35, 'F2', 7, 'IN AN EMERGENCY', $AMBER, 1.1)
+        . pdf_text($L + 18, $by + 17, 'F2', 13, 'Call for help', '#FFFFFF');
+    $colW = ($W - 170 - 14) / 3;
+    foreach (SAFETY_NUMBERS as $i => [$num, $label]) {
+        $x = $L + 170 + $i * $colW;
+        $c .= pdf_text($x, $by + 29, 'F2', 19, $num, '#FFFFFF') . pdf_text($x, $by + 15, 'F1', 7.5, $label, '#C8D4EA');
+    }
+
+    // ---- pages 2 and 3: all the tips ----
+    $newPage();
+    $heading('Save these numbers', 'Need urgent help?');
+    $para('If someone is in immediate danger, alert venue security or the medical team and call for help. Cellphone emergency 112, police 10111, ambulance 10177.', 9.5, 13, $L, $W, $MUTED);
+    $y -= 8;
     $c .= pdf_text($L, $y - 9.5, 'F2', 9.5, 'Private ambulance providers:', $INK)
         . pdf_text($L + pdf_tw('Private ambulance providers: ', 9.5, true), $y - 9.5, 'F1', 9.5, "ER24 \u{00B7} 084 124     Netcare 911 \u{00B7} 082 911", $INK);
     $y -= 15;
@@ -203,7 +293,7 @@ function safety_pdf(): string
     $pages[] = $c;
 
     // ---- footers, now that the page count is known ----
-    $legal = $s['legal']['entityName'] . (($s['legal']['showRegistration'] ?? false) && $s['legal']['registrationNumber'] ? "  \u{00B7}  Reg. no. " . $s['legal']['registrationNumber'] : '') . "  \u{00B7}  $site";
+    $legal = "\u{00A9} $year " . $s['legal']['entityName'] . (($s['legal']['showRegistration'] ?? false) && $s['legal']['registrationNumber'] ? "  \u{00B7}  Reg. no. " . $s['legal']['registrationNumber'] : '') . "  \u{00B7}  $site";
     $n = count($pages);
     foreach ($pages as $i => &$p) {
         $p .= pdf_rgb($LINE) . ' RG 0.8 w ' . sprintf('%.2F %.2F m %.2F %.2F l S', $L, 50, $L + $W, 50) . "\n"

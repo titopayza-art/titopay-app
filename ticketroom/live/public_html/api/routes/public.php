@@ -464,6 +464,12 @@ route('GET', '/api/public/safety-tips.pdf', function () {
     return raw_out(safety_pdf(), 'application/pdf', 200, ['Content-Disposition' => 'attachment; filename="TicketRoom-event-safety-tips.pdf"', 'Cache-Control' => 'public, max-age=3600', 'X-Content-Type-Options' => 'nosniff']);
 });
 
+// The six safety steps (page 1 of the PDF), for the organiser portal's Event safety tips page.
+route('GET', '/api/public/safety-steps', function () {
+    return ['steps' => array_map(fn($s) => ['icon' => $s[0], 'parts' => $s[1]], SAFETY_STEPS), 'icons' => SAFETY_ICONS,
+        'numbers' => array_map(fn($n) => ['number' => $n[0], 'label' => $n[1]], SAFETY_NUMBERS)] + safety_owner(settings_all());
+});
+
 // All the valid tickets of an order as one PDF (the same as the email attachment).
 route('GET', '/api/public/orders/:ref/tickets.pdf', function ($a) {
     limit('orderpdf', 30, 3600);
